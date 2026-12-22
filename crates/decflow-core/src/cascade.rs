@@ -1,13 +1,14 @@
 use crate::chunker::{
     chunk_evidence_items_overlap, group_chunks_balanced, select_neighbor_window,
 };
+use crate::facts::{apply_rules, Facts, RuleOutcome};
 use crate::ledger::{lane1_heading, safe_source_label, wrap_by_trust, EvidenceItem, EvidenceTrust, ProvenanceLedger};
 use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, top_margin};
 use crate::provider::{
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, FrontierProvider,
     FrontierRequest, ProviderError,
 };
-use crate::spec::{CascadePack, CheckSpec};
+use crate::spec::{CascadePack, CheckSpec, OnDisagreement};
 use crate::telemetry::Telemetry;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -76,6 +77,12 @@ pub fn run_cascade(
     frontier_provider: &dyn FrontierProvider,
 ) -> Result<CascadeResult, ProviderError> {
     let cfg = &pack.config;
+    for ch in &pack.checks {
+        ch.validate().map_err(ProviderError::Protocol)?;
+    }
+    if let Some(k) = cfg.min_confidence.keys().find(|k| !pack.checks.iter().any(|c| c.key() == k.as_str())) {
+        return Err(ProviderError::Protocol(format!("min_confidence names '{k}', which is not a check in '{}'", pack.name)));
+    }
     let mut telemetry = Telemetry::default();
     let raw_ev_chars = ledger.total_evidence_chars();
     let bypassed = cfg.bypass_above_chars.map(|lim| raw_ev_chars > lim).unwrap_or(false);
@@ -107,7 +114,7 @@ pub fn run_cascade(
         // 1. Single-prefill coalesced batch for ALL checks (Noul, Bipolar, PermutedChoice)
         let mut questions: BTreeMap<String, DecisionQuestion> = BTreeMap::new();
         for ch in &pack.checks {
-            questions.extend(fast_questions(ch)?);
+            questions.extend(fast_questions(ch));
         }
 
         let req = DecisionRequest {
@@ -126,7 +133,12 @@ pub fn run_cascade(
         // 2. Apply answers & select uncertain subset U
         for ch in &pack.checks {
             let key = ch.key().to_string();
-            let fast = read_fast_answer(ch, &res.answers, cfg);
+            let mut fast = read_fast_answer(ch, &res.answers, cfg);
+            let confidence = fast.scores.get("confidence").copied().unwrap_or(0.0);
+            if let Some(min) = cfg.min_confidence.get(&key).filter(|min| confidence < **min) {
+                fast.escalate_because
+                    .get_or_insert_with(|| format!("confidence {confidence:.2} is below {min:.2}"));
+            }
             if fast.escalate_because.is_some() {
                 flagged.push(key.clone());
             }
@@ -310,7 +322,7 @@ pub fn run_cascade(
 }
 
 /// The questions one check adds to the batched fast call.
-fn fast_questions(ch: &CheckSpec) -> Result<Vec<(String, DecisionQuestion)>, ProviderError> {
+fn fast_questions(ch: &CheckSpec) -> Vec<(String, DecisionQuestion)> {
     let noul = |key: String, instructions: &str| {
         (key, DecisionQuestion::Noul { instructions: instructions.to_string() })
     };
@@ -331,11 +343,6 @@ fn fast_questions(ch: &CheckSpec) -> Result<Vec<(String, DecisionQuestion)>, Pro
             tension_neg_instructions,
             ..
         } => {
-            if tension_pos_instructions.is_some() != tension_neg_instructions.is_some() {
-                return Err(ProviderError::Protocol(format!(
-                    "PermutedChoice '{key}' must specify both tension_pos_instructions and tension_neg_instructions together"
-                )));
-            }
             for (oi, pairs) in permute_criteria(criteria, *n_orders, *seed).into_iter().enumerate() {
                 out.push((
                     format!("{key}__p{oi}"),
@@ -350,8 +357,18 @@ fn fast_questions(ch: &CheckSpec) -> Result<Vec<(String, DecisionQuestion)>, Pro
                 out.push(noul(format!("{key}__tneg"), neg));
             }
         }
+        CheckSpec::Composed { key, instructions, criteria, facts, .. } => {
+            out.push((
+                format!("{key}__direct"),
+                DecisionQuestion::Choice {
+                    instructions: instructions.clone(),
+                    criteria: criteria.clone().into_iter().collect(),
+                },
+            ));
+            out.extend(facts.iter().map(|(f, q)| noul(format!("{key}__fact_{f}"), q)));
+        }
     }
-    Ok(out)
+    out
 }
 
 /// What the fast tier says about one check.
@@ -476,6 +493,51 @@ fn read_fast_answer(
                 }
             }
             FastAnswer { value: winner, escalate_because, scores: sc }
+        }
+        CheckSpec::Composed { key, criteria, facts, rules, fact_yes, fact_no, on_disagreement, .. } => {
+            let mut known = Facts::new();
+            // The weakest known fact limits how sure the rules can be.
+            let mut facts_confidence: f64 = 1.0;
+            for f in facts.keys() {
+                // A skipped fact stays unknown.
+                let Some(p) = noul_answer(answers, &format!("{key}__fact_{f}")) else {
+                    continue;
+                };
+                sc.insert(format!("fact:{f}"), round4(p));
+                if p >= *fact_yes || p <= *fact_no {
+                    known.insert(f.clone(), p >= *fact_yes);
+                    facts_confidence = facts_confidence.min((2.0 * (p - 0.5).abs()).min(1.0));
+                }
+            }
+            let direct = read_choice(answers, criteria, std::iter::once(format!("{key}__direct")));
+            let direct_label = direct.as_ref().map(|d| d.winner.clone());
+            let direct_margin = direct.as_ref().map_or(0.0, |d| d.margin);
+            sc.insert("direct_margin".into(), round4(direct_margin));
+
+            let (value, escalate_because, confidence) = match apply_rules(rules, &known) {
+                RuleOutcome::Settled(label) => {
+                    let agrees = direct_label.as_ref() == Some(&label);
+                    sc.insert("direct_agrees".into(), if agrees { 1.0 } else { 0.0 });
+                    match (agrees, on_disagreement) {
+                        (true, OnDisagreement::Escalate) => (label, None, facts_confidence.min(direct_margin)),
+                        (_, OnDisagreement::UseRules) => (label, None, facts_confidence),
+                        (false, OnDisagreement::Escalate) => {
+                            let said = direct_label.as_deref().unwrap_or("nothing usable");
+                            let why = format!("the rules give `{label}`, the direct answer is `{said}`");
+                            (label, Some(why), 0.0)
+                        }
+                    }
+                }
+                open => {
+                    let why = match open {
+                        RuleOutcome::Open(f) => format!("the label still depends on: {}", f.join(", ")),
+                        _ => "no rule covers these facts".to_string(),
+                    };
+                    (direct_label.unwrap_or_else(|| UNRESOLVED.to_string()), Some(why), 0.0)
+                }
+            };
+            sc.insert("confidence".into(), round4(confidence));
+            FastAnswer { value, escalate_because, scores: sc }
         }
     }
 }

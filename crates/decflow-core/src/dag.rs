@@ -116,6 +116,10 @@ pub fn run_dag(
     frontier_provider: &dyn FrontierProvider,
 ) -> Result<DagResult, ProviderError> {
     let plan = compile_dag(pack)?;
+    let has_check = |k: &str| pack.nodes.iter().any(|n| n.check.key() == k);
+    if let Some(k) = pack.config.min_confidence.keys().find(|k| !has_check(k)) {
+        return Err(ProviderError::Protocol(format!("min_confidence names '{k}', which is not a check in '{}'", pack.name)));
+    }
     let by_id: BTreeMap<&str, &DagNode> = pack.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let mut outcomes: BTreeMap<String, CheckOutcome> = BTreeMap::new();
     let mut skipped: Vec<String> = Vec::new();
@@ -160,10 +164,12 @@ pub fn run_dag(
         if checks.is_empty() {
             continue;
         }
+        let mut config = pack.config.clone();
+        config.min_confidence.retain(|k, _| checks.iter().any(|c| c.key() == k));
         let sub_pack = CascadePack {
             name: format!("{}::wave_{}", pack.name, executed_waves.len()),
             description: pack.description.clone(),
-            config: pack.config.clone(),
+            config,
             checks,
         };
         let res = run_cascade(&sub_pack, ledger, decision_provider, frontier_provider)?;

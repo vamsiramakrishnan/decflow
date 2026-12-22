@@ -4,6 +4,7 @@ pub mod config;
 pub mod dag;
 pub mod engine;
 pub mod eval;
+pub mod facts;
 pub mod hash;
 pub mod hooks;
 pub mod ledger;
@@ -31,6 +32,7 @@ pub use eval::{
     calibrate_binary_thresholds, confusion_summary, paired_bootstrap_macro_f1, BootstrapResult,
     CalibrationPoint, CalibrationReport, ConfusionSummary,
 };
+pub use facts::{apply_rules, FactRule, Facts, RuleOutcome};
 pub use hash::{compute_execution_id, sha256, sha256_hex};
 pub use hooks::{
     glob_match, matches_outcome_predicate, HookAction, HookBackend, HookChain, HookContext,
@@ -59,7 +61,7 @@ pub use router::{
 pub use session::{MemorySessionStore, SessionEvent, SessionRecorder, SessionStore};
 pub use spec::{
     parse_pack, required_inputs_from_json_schema, AxisSpec, CascadeConfig, CascadePack, CheckSpec,
-    DomainPackSpec, ExpansionRule, GatePolicy, RequiredInputSpec, RouterPack, SlotSpec, ToolKind,
+    DomainPackSpec, ExpansionRule, GatePolicy, OnDisagreement, RequiredInputSpec, RouterPack, SlotSpec, ToolKind,
     ToolSpec, ToolTransport,
 };
 pub use telemetry::{model_pricing, ApiUsage, CallCost, Telemetry};

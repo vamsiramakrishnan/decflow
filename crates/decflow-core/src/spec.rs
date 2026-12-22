@@ -1,3 +1,4 @@
+use crate::facts::{validate_rules, FactRule};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -52,6 +53,37 @@ pub enum CheckSpec {
         #[serde(default = "default_true")]
         tension_only: bool,
     },
+    /// A direct question plus smaller yes/no facts, all asked in the same call. Written rules
+    /// turn the facts into a label. If the rules and the direct answer disagree, something is
+    /// wrong even when both look sure, so the check is escalated.
+    Composed {
+        key: String,
+        /// The direct question.
+        instructions: String,
+        /// Allowed labels and what each one means.
+        criteria: BTreeMap<String, String>,
+        /// Fact name to yes/no question.
+        facts: BTreeMap<String, String>,
+        rules: Vec<FactRule>,
+        /// A fact is true at or above this probability.
+        #[serde(default = "default_fact_yes")]
+        fact_yes: f64,
+        /// A fact is false at or below this probability. Between the two it is unknown.
+        #[serde(default = "default_fact_no")]
+        fact_no: f64,
+        #[serde(default)]
+        on_disagreement: OnDisagreement,
+    },
+}
+
+/// What to do when the rules are settled but the direct answer is a different label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnDisagreement {
+    #[default]
+    Escalate,
+    /// Trust the rules. The disagreement is still visible in `scores["direct_agrees"]`.
+    UseRules,
 }
 
 impl CheckSpec {
@@ -59,7 +91,8 @@ impl CheckSpec {
         match self {
             CheckSpec::Noul { key, .. }
             | CheckSpec::Bipolar { key, .. }
-            | CheckSpec::PermutedChoice { key, .. } => key,
+            | CheckSpec::PermutedChoice { key, .. }
+            | CheckSpec::Composed { key, .. } => key,
         }
     }
 
@@ -70,8 +103,37 @@ impl CheckSpec {
             CheckSpec::Bipolar { pos_label, neg_label, default_label, .. } => {
                 vec![pos_label, neg_label, default_label]
             }
-            CheckSpec::PermutedChoice { criteria, .. } => criteria.keys().map(String::as_str).collect(),
+            CheckSpec::PermutedChoice { criteria, .. } | CheckSpec::Composed { criteria, .. } => {
+                criteria.keys().map(String::as_str).collect()
+            }
         }
+    }
+
+    /// Find mistakes in the check itself, before any model call.
+    pub fn validate(&self) -> Result<(), String> {
+        let problem = match self {
+            CheckSpec::PermutedChoice { tension_pos_instructions: p, tension_neg_instructions: n, .. }
+                if p.is_some() != n.is_some() =>
+            {
+                Err("must specify both tension_pos_instructions and tension_neg_instructions together".to_string())
+            }
+            CheckSpec::PermutedChoice { criteria, .. } if criteria.is_empty() => {
+                Err("needs at least one label in criteria".to_string())
+            }
+            CheckSpec::Composed { criteria, facts, rules, fact_yes, fact_no, .. } => {
+                if fact_no >= fact_yes {
+                    Err(format!("fact_no ({fact_no}) must be below fact_yes ({fact_yes})"))
+                } else {
+                    validate_rules(
+                        rules,
+                        &facts.keys().map(String::as_str).collect(),
+                        &criteria.keys().map(String::as_str).collect(),
+                    )
+                }
+            }
+            _ => Ok(()),
+        };
+        problem.map_err(|e| format!("check '{}' {e}", self.key()))
     }
 
     /// The whole question as the frontier model needs it: full instructions, and what each
@@ -99,6 +161,21 @@ impl CheckSpec {
                 let labels: Vec<String> = criteria.iter().map(|(k, v)| format!("Label `{k}`: {v}")).collect();
                 format!("{instructions}\n{}", labels.join("\n"))
             }
+            CheckSpec::Composed { instructions, criteria, facts, rules, .. } => {
+                let labels = criteria.iter().map(|(k, v)| format!("Label `{k}`: {v}"));
+                let facts = facts.iter().map(|(k, v)| format!("- {k}: {v}"));
+                let rules = rules.iter().map(|r| {
+                    let when: Vec<String> = r.when.iter().map(|(f, v)| format!("{f} is {v}")).collect();
+                    format!("- Label `{}` when {}.", r.label, when.join(" and "))
+                });
+                let join = |lines: Vec<String>| lines.join("\n");
+                format!(
+                    "{instructions}\n{}\nDecide these facts first:\n{}\nThen apply these rules:\n{}",
+                    join(labels.collect()),
+                    join(facts.collect()),
+                    join(rules.collect())
+                )
+            }
         }
     }
 
@@ -106,6 +183,11 @@ impl CheckSpec {
         match self {
             CheckSpec::Noul { instructions, .. } | CheckSpec::PermutedChoice { instructions, .. } => {
                 instructions.chars().take(240).collect()
+            }
+            CheckSpec::Composed { instructions, facts, .. } => {
+                let facts: Vec<String> = facts.values().map(|f| f.chars().take(140).collect()).collect();
+                let question: String = instructions.chars().take(240).collect();
+                format!("{question} | Facts: {}", facts.join(" "))
             }
             CheckSpec::Bipolar {
                 hint: Some(h), ..
@@ -187,6 +269,11 @@ pub struct CascadeConfig {
     /// out-of-context false positives on isolated boilerplate or defined-term references.
     #[serde(default = "default_true")]
     pub slice_preamble_anchor: bool,
+    /// Lowest `scores["confidence"]` at which the fast answer to a check is accepted, by check
+    /// key. A less sure answer is escalated. A value above 1 always escalates.
+    /// `decflow eval --target-error` can choose these from labelled data.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub min_confidence: BTreeMap<String, f64>,
 }
 
 impl Default for CascadeConfig {
@@ -216,6 +303,7 @@ impl Default for CascadeConfig {
             slice_overlap_chars: default_slice_overlap_chars(),
             slice_max_questions_per_call: default_slice_max_q(),
             slice_preamble_anchor: true,
+            min_confidence: BTreeMap::new(),
         }
     }
 }
@@ -560,6 +648,19 @@ pub struct DomainPackSpec {
     pub dependencies: BTreeMap<String, Vec<String>>,
 }
 
+impl CascadePack {
+    /// The same pack with only the named checks, or an error naming one it does not have.
+    pub fn only(&self, keys: &[String]) -> Result<CascadePack, String> {
+        if let Some(k) = keys.iter().find(|k| !self.checks.iter().any(|c| c.key() == k.as_str())) {
+            return Err(format!("pack '{}' has no check '{k}'", self.name));
+        }
+        let mut pack = self.clone();
+        pack.checks.retain(|c| keys.iter().any(|k| k == c.key()));
+        pack.config.min_confidence.retain(|k, _| keys.contains(k));
+        Ok(pack)
+    }
+}
+
 /// Parse TOML or JSON by file extension (defaults to TOML if ambiguous).
 pub fn parse_pack<T: for<'de> Deserialize<'de>>(content: &str, hint_ext: &str) -> Result<T, String> {
     if hint_ext.eq_ignore_ascii_case("json") || content.trim_start().starts_with('{') {
@@ -571,6 +672,8 @@ pub fn parse_pack<T: for<'de> Deserialize<'de>>(content: &str, hint_ext: &str) -
 
 fn default_true() -> bool { true }
 fn default_half() -> f64 { 0.50 }
+fn default_fact_yes() -> f64 { 0.80 }
+fn default_fact_no() -> f64 { 0.20 }
 fn default_one() -> f64 { 1.0 }
 fn default_th_pos() -> f64 { 0.40 }
 fn default_th_neg() -> f64 { 0.70 }

@@ -91,3 +91,87 @@ fn the_frontier_sees_the_whole_question_and_what_each_label_means() {
     cascade(&YES_NO.replace("'i'", &format!("'{long}'")), &unsure, &large);
     assert!(large.1.borrow().contains("END_OF_QUESTION"));
 }
+
+const CONSENT: &str = r#"[[checks]]
+kind = "composed"
+key = "k"
+instructions = "Which covenants does the promise cover?"
+criteria = { all = "every covenant", some = "only named covenants" }
+facts = { limited = "Is the promise limited to named clauses?", cut = "Is part of the sentence missing?" }
+[[checks.rules]]
+when = { limited = true }
+label = "some"
+[[checks.rules]]
+when = { limited = false, cut = false }
+label = "all"
+"#;
+fn consent(limited: f64, cut: f64, direct: &str) -> Fast {
+    Fast::new(&[("k__fact_limited", limited), ("k__fact_cut", cut)], &[("k__direct", direct, 0.9)])
+}
+
+#[test]
+fn a_composed_check_accepts_the_label_when_rules_and_direct_answer_agree() {
+    let r = cascade(CONSENT, &consent(0.95, 0.5, "some"), &Large::new(""));
+    let o = &r.outcomes["k"];
+    assert_eq!((o.answer(), o.escalated), (Some("some"), false), "`cut` is unknown but cannot change the label");
+    assert_eq!(r.telemetry.frontier_calls, 0);
+    assert_eq!(o.scores["confidence"], 0.9);
+}
+#[test]
+fn two_sure_answers_that_disagree_are_escalated() {
+    let large = Large::new(r#"{"k":"some"}"#);
+    let r = cascade(CONSENT, &consent(0.99, 0.01, "all"), &large);
+    let o = &r.outcomes["k"];
+    assert!(o.escalated);
+    assert_eq!(o.escalation_reason.as_deref(), Some("the rules give `some`, the direct answer is `all`"));
+    let seen = large.1.borrow();
+    assert!(seen.contains("Is the promise limited to named clauses?") && seen.contains("Label `some` when limited is true."));
+    assert!(!seen.contains("0.99") && !seen.contains("disagree"), "fast-tier scores reached a prompt: {seen}");
+}
+#[test]
+fn use_rules_takes_the_rule_label_and_still_records_the_disagreement() {
+    let pack = CONSENT.replace("key = \"k\"", "key = \"k\"\non_disagreement = \"use_rules\"");
+    let r = cascade(&pack, &consent(0.99, 0.01, "all"), &Large::new(""));
+    let o = &r.outcomes["k"];
+    assert_eq!((o.answer(), o.escalated, o.scores["direct_agrees"]), (Some("some"), false, 0.0));
+}
+#[test]
+fn an_undecided_or_skipped_fact_is_escalated_and_named() {
+    for fast in [consent(0.5, 0.0, "all"), Fast::new(&[("k__fact_cut", 0.0)], &[("k__direct", "all", 0.9)])] {
+        let r = cascade(CONSENT, &fast, &Large::new(r#"{"k":"all"}"#));
+        assert_eq!(r.outcomes["k"].escalation_reason.as_deref(), Some("the label still depends on: limited"));
+    }
+    let r = cascade(CONSENT, &consent(0.0, 1.0, "all"), &Large::new("no answer"));
+    assert_eq!(r.outcomes["k"].escalation_reason.as_deref(), Some("no rule covers these facts"));
+    assert!(r.outcomes["k"].is_unresolved());
+}
+#[test]
+fn a_broken_pack_is_rejected_before_any_model_call() {
+    struct Never;
+    impl DecisionProvider for Never {
+        fn decide(&self, _: &DecisionRequest) -> Result<DecisionResponse, ProviderError> { panic!("called the model") }
+    }
+    let overlap = CONSENT.replace("limited = false, cut = false", "cut = true");
+    let typo = format!("[config.min_confidence]\nkk = 0.9\n{YES_NO}");
+    for (checks, why) in [(overlap.as_str(), "same facts"), (typo.as_str(), "not a check")] {
+        let pack: CascadePack = parse_pack(&format!("name='c'\n{checks}"), "toml").unwrap();
+        let err = run_cascade(&pack, &mut ProvenanceLedger::new(), &Never, &Large::new("")).unwrap_err().to_string();
+        assert!(err.contains(why), "{err}");
+    }
+}
+#[test]
+fn min_confidence_escalates_a_less_sure_answer() {
+    for (min, escalated) in [(0.5, false), (0.95, true), (1.1, true)] {
+        let checks = format!("[config.min_confidence]\nk = {min}\n{YES_NO}");
+        let r = cascade(&checks, &Fast::new(&[("k", 0.95)], &[]), &Large::new(r#"{"k":"yes"}"#));
+        assert_eq!(r.outcomes["k"].escalated, escalated, "min {min}");
+    }
+}
+#[test]
+fn a_dag_applies_min_confidence_in_the_wave_that_has_the_check() {
+    let src = "name='d'\n[config.min_confidence]\nk2 = 1.1\n[[nodes]]\nid='a'\n[nodes.check]\nkind='noul'\nkey='k1'\ninstructions='i'\n[[nodes]]\nid='b'\ndepends_on=['a']\n[nodes.check]\nkind='noul'\nkey='k2'\ninstructions='i'\n";
+    let dag: DagPack = parse_pack(src, "toml").unwrap();
+    let fast = Fast::new(&[("k1", 1.0), ("k2", 1.0)], &[]);
+    let r = run_dag(&dag, &mut ProvenanceLedger::new(), &fast, &Large::new(r#"{"k2":"yes"}"#)).unwrap();
+    assert_eq!((r.outcomes["a"].escalated, r.outcomes["b"].escalated), (false, true));
+}
