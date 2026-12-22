@@ -591,3 +591,13 @@ fn dag_blocks_branches_that_depend_on_an_unresolved_node() {
     assert_eq!(r.skipped, ["not_taken"], "`known` is a definite no, so this branch is decided");
     assert_eq!(r.outcomes.keys().collect::<Vec<_>>(), ["known", "root"]);
 }
+#[test]
+#[ignore = "PermutedChoice never permutes: criteria is a BTreeMap, which re-sorts every order"]
+fn permuted_choice_sends_different_orders() {
+    let p: CascadePack = parse_pack("name='c'\n[[checks]]\nkind='permuted_choice'\nkey='k'\ninstructions='i'\nn_orders=5\ncriteria={a='1',b='2',c='3',d='4'}", "toml").unwrap();
+    let d = Dec::new(&[("a", 1.0)]);
+    run_cascade(&p, &mut ProvenanceLedger::new(), &d, &Front("{}")).unwrap();
+    let q = d.questions.borrow();
+    let distinct: std::collections::BTreeSet<String> = q[0].as_object().unwrap().values().map(|v| v.to_string()).collect();
+    assert!(distinct.len() > 1, "5 questions sent, {} distinct", distinct.len());
+}
