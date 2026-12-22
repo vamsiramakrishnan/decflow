@@ -4,7 +4,8 @@ use decflow_core::{
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -55,6 +56,16 @@ impl<P> VcrProvider<P> {
     }
 }
 
+/// Write through a temporary file, so an interrupted run never leaves half a cache entry.
+fn write_whole(path: &Path, text: &str) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}.{n}.tmp", std::process::id()));
+    if fs::write(&tmp, text).and_then(|_| fs::rename(&tmp, path)).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
 impl<P: DecisionProvider> DecisionProvider for VcrProvider<P> {
     fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
         if self.mode == VcrMode::Off {
@@ -79,7 +90,7 @@ impl<P: DecisionProvider> DecisionProvider for VcrProvider<P> {
             let _ = fs::create_dir_all(parent);
         }
         if let Ok(text) = serde_json::to_string(&resp) {
-            let _ = fs::write(&path, text);
+            write_whole(&path, &text);
         }
         Ok(resp)
     }
@@ -109,7 +120,7 @@ impl<P: FrontierProvider> FrontierProvider for VcrProvider<P> {
             let _ = fs::create_dir_all(parent);
         }
         if let Ok(text) = serde_json::to_string(&resp) {
-            let _ = fs::write(&path, text);
+            write_whole(&path, &text);
         }
         Ok(resp)
     }

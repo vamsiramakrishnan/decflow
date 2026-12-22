@@ -10,6 +10,7 @@ pub mod hooks;
 pub mod ledger;
 pub mod math;
 pub mod provider;
+pub mod refine;
 pub mod registry;
 pub mod router;
 pub mod session;
@@ -29,8 +30,9 @@ pub use config::{
 pub use dag::{compile_dag, run_dag, DagNode, DagPack, DagResult};
 pub use engine::{run_domain_pack, EngineResult};
 pub use eval::{
-    calibrate_binary_thresholds, confusion_summary, paired_bootstrap_macro_f1, BootstrapResult,
-    CalibrationPoint, CalibrationReport, ConfusionSummary,
+    calibrate_binary_thresholds, choose_min_confidence, confusion_summary, error_upper_bound,
+    paired_bootstrap_macro_f1, sign_test_p, BootstrapResult, CalibrationPoint, CalibrationReport,
+    ConfusionSummary, ScoredDecision, ThresholdChoice,
 };
 pub use facts::{apply_rules, FactRule, Facts, RuleOutcome};
 pub use hash::{compute_execution_id, sha256, sha256_hex};
@@ -53,6 +55,7 @@ pub use provider::{
     ExecutionContext, FrontierProvider, FrontierRequest, FrontierResponse, ProviderError,
     ToolExecutor, ToolOutput,
 };
+pub use refine::{judge, parse_proposals, refine_prompt, Example, Proposals, Verdict};
 pub use registry::{parse_node_pack, ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
 pub use router::{
     replay_router, replay_router_with_hooks, run_router, run_router_ctx, run_router_with_resume,

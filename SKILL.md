@@ -19,6 +19,9 @@ decflow route --pack packs/vendor_review.toml --hooks packs/hooks_example.toml -
 decflow replay s1 --pack vendor_review --hooks packs/hooks_example.toml
 decflow dag --pack packs/vendor_review_dag.toml -i nda.txt --vcr auto
 decflow eval --pack packs/vendor_review_dag.toml --dataset data.jsonl --vcr auto
+decflow eval --pack p.toml --dataset data.jsonl --rows-out rows.jsonl       # which questions are wrong, and where
+decflow refine --pack p.toml --dataset train.jsonl --out better.toml       # repair the worst questions from labels
+decflow eval --pack better.toml --dataset train.jsonl --target-error 0.05 --pack-out tuned.toml
 decflow calibrate --dataset scores.jsonl --steps 40
 decflow mcp list --url http://127.0.0.1:8080/mcp --mode stateless
 decflow a2a card http://127.0.0.1:8001
@@ -32,6 +35,8 @@ decflow serve --hooks packs/hooks_example.toml
 - Long-doc cascades (`>16k` chars) use overlapping chunks, zero-truncation balanced sections, per-check quota selection, `CHUNK 0` preamble anchoring, and a partial-excerpt confirmation-bias guard; `gemini.rs` sanitizes question IDs to `[A-Za-z0-9_-]{1,64}`.
 - If the frontier gives no valid answer for a flagged check, `final_value` is `unresolved` with an `unresolved_reason`; it is listed in `unresolved_checks` (cascade) or `unresolved` (DAG). `fast_value` is only the fast tier's guess. A `decision_pack` hook with an unresolved check denies or escalates.
 - `--resume` re-runs an interrupted idempotent tool under its original `execution_id`. An interrupted non-idempotent tool, or tool output a `post_tool_call` hook escalated, stops the resumed run and is listed in `escalated`.
+- Never give `refine` or `--target-error` the data you will use for the final test. Read the pack `refine` writes before using it.
+- A check the decision model does not answer is escalated. It is never read as "no".
 - Permissions are dynamically definable via fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`, `post_tool_call`, `pre_stop`, `on_step`).
 - `.decflow.toml` cannot override `model`/`provider` and cannot enable `allow_mutating` or repo hooks until `decflow config trust`.
 - Plaintext secrets are rejected by `ConfigStore`; store only env var names in `auth_env`.

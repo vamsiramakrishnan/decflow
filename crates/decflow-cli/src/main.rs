@@ -1,6 +1,8 @@
 mod config_cli;
+mod dataset;
 mod eval_cli;
 mod human_cli;
+mod refine_cli;
 mod inline_ui;
 mod serve;
 
@@ -241,6 +243,54 @@ enum Cmd {
         vcr_dir: Option<PathBuf>,
         #[arg(long, default_value_t = 1000)]
         resamples: usize,
+        /// Rows to run at the same time.
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
+        /// Write one JSON line per labelled decision, with the answer, route and scores.
+        #[arg(long)]
+        rows_out: Option<PathBuf>,
+        /// Choose, for each check, the confidence below which it must be escalated so that
+        /// automatic answers stay under this error rate (for example 0.05).
+        #[arg(long)]
+        target_error: Option<f64>,
+        /// Write the pack with the thresholds from --target-error filled in.
+        #[arg(long)]
+        pack_out: Option<PathBuf>,
+        #[arg(long)]
+        progress: bool,
+    },
+    /// Repair the questions a cascade pack gets wrong, using labelled data. The large model
+    /// proposes changes from half of the documents. A change is kept only if it makes clearly
+    /// fewer mistakes on the other half. Writes a new pack for you to review.
+    Refine {
+        #[arg(long)]
+        pack: PathBuf,
+        /// Labelled JSONL, as for `eval`. Keep your final test data out of it.
+        #[arg(long)]
+        dataset: PathBuf,
+        /// Where to write the new pack.
+        #[arg(long)]
+        out: PathBuf,
+        /// Check to work on. Repeat for several. Default: the ones with the most errors.
+        #[arg(long = "check")]
+        checks: Vec<String>,
+        #[arg(long, default_value_t = 3)]
+        max_checks: usize,
+        /// Proposals to ask for, for each check.
+        #[arg(long, default_value_t = 3)]
+        candidates: usize,
+        /// Model that writes the proposals. Default: the pack's frontier model.
+        #[arg(long)]
+        model: Option<String>,
+        /// Thinking level for writing proposals. The pack's own level is not changed.
+        #[arg(long, default_value = "high")]
+        thinking: String,
+        #[arg(long, default_value = "auto")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
         #[arg(long)]
         progress: bool,
     },
@@ -967,12 +1017,22 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&json!({"session_id": session_id, "replayed": true, "events": events.len(), "result": res}))?);
             }
         }
-        Cmd::Eval { pack, dataset, frontier_provider, frontier_url, frontier_auth_env, vcr, vcr_dir, resamples, progress } => {
-            let out = eval_cli::exec_eval(
-                &pack, &dataset, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir),
-                resamples, frontier_provider, frontier_url, frontier_auth_env, progress,
-            )?;
+        Cmd::Eval {
+            pack, dataset, frontier_provider, frontier_url, frontier_auth_env, vcr, vcr_dir, resamples, jobs,
+            rows_out, target_error, pack_out, progress,
+        } => {
+            let out = eval_cli::exec_eval(eval_cli::EvalArgs {
+                pack, dataset, vcr_mode: VcrMode::parse(&vcr), vcr_dir: resolve_vcr_dir(vcr_dir), resamples,
+                frontier_provider, frontier_url, frontier_auth_env, jobs, rows_out, target_error, pack_out, progress,
+            })?;
             println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        Cmd::Refine { pack, dataset, out, checks, max_checks, candidates, model, thinking, vcr, vcr_dir, jobs, progress } => {
+            let report = refine_cli::exec_refine(refine_cli::RefineArgs {
+                pack, dataset, out, checks, max_checks, candidates, model, thinking,
+                vcr_mode: VcrMode::parse(&vcr), vcr_dir: resolve_vcr_dir(vcr_dir), jobs, progress,
+            })?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Cmd::Calibrate { dataset, steps } => {
             println!("{}", serde_json::to_string_pretty(&eval_cli::exec_calibrate(&dataset, steps)?)?);

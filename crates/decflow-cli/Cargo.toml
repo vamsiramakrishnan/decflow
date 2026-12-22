@@ -17,3 +17,4 @@ decflow-core = { path = "../decflow-core" }
 decflow-providers = { path = "../decflow-providers" }
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true

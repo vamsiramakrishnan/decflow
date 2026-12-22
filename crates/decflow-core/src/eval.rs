@@ -230,9 +230,174 @@ pub fn calibrate_binary_thresholds(records: &[(bool, f64)], steps: usize) -> Cal
     }
 }
 
+/// One-sided upper confidence bound on an error rate, given `errors` in `n` trials
+/// (Clopper-Pearson). With no errors in 300 trials the 95% bound is just under 1%.
+pub fn error_upper_bound(errors: usize, n: usize, alpha: f64) -> f64 {
+    if errors >= n {
+        return 1.0;
+    }
+    // Probability of seeing at most `errors` errors if the true rate were p.
+    let at_most = |p: f64| {
+        let odds = (p / (1.0 - p)).ln();
+        let mut ln_term = n as f64 * (1.0 - p).ln();
+        let mut sum = ln_term.exp();
+        for i in 1..=errors {
+            ln_term += ((n - i + 1) as f64 / i as f64).ln() + odds;
+            sum += ln_term.exp();
+        }
+        sum
+    };
+    let (mut lo, mut hi) = (errors as f64 / n as f64, 1.0 - 1e-12);
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0;
+        if at_most(mid) > alpha {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
+}
+
+/// One fast answer that could be accepted automatically.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScoredDecision {
+    /// Document the decision came from. Decisions on one document are not independent.
+    pub group: String,
+    pub confidence: f64,
+    pub wrong: bool,
+    /// The pack already escalates this one, whatever the threshold.
+    pub escalated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThresholdChoice {
+    /// Lowest confidence that meets the error target, or `None` if the data cannot show it.
+    pub min_confidence: Option<f64>,
+    /// Share of all decisions accepted at that confidence.
+    pub automatic_share: f64,
+    /// Documents with an accepted decision, and how many of them had a wrong one.
+    pub documents: usize,
+    pub documents_with_errors: usize,
+    /// Upper bound on the error rate at that confidence.
+    pub error_upper_bound: f64,
+    /// Documents with no errors needed before the target can be shown at all.
+    pub documents_needed: usize,
+}
+
+const CONFIDENCE_LEVELS: [f64; 6] = [0.0, 0.3, 0.5, 0.7, 0.8, 0.9];
+
+/// Choose the lowest confidence threshold whose error rate is shown to be under `target`, with
+/// overall error probability `alpha`. The bound is shared between the thresholds tried, so
+/// trying several does not weaken it. Counts documents, not decisions.
+pub fn choose_min_confidence(decisions: &[ScoredDecision], target: f64, alpha: f64) -> ThresholdChoice {
+    let alpha = alpha / CONFIDENCE_LEVELS.len() as f64;
+    let needed = (alpha.ln() / (1.0 - target.clamp(1e-6, 1.0 - 1e-6)).ln()).ceil() as usize;
+    for level in CONFIDENCE_LEVELS {
+        let accepted: Vec<&ScoredDecision> =
+            decisions.iter().filter(|d| !d.escalated && d.confidence >= level).collect();
+        let mut documents: BTreeMap<&str, bool> = BTreeMap::new();
+        for d in &accepted {
+            *documents.entry(&d.group).or_default() |= d.wrong;
+        }
+        let errors = documents.values().filter(|wrong| **wrong).count();
+        let bound = error_upper_bound(errors, documents.len(), alpha);
+        if !documents.is_empty() && bound <= target {
+            return ThresholdChoice {
+                min_confidence: Some(level),
+                automatic_share: round4(accepted.len() as f64 / decisions.len() as f64),
+                documents: documents.len(),
+                documents_with_errors: errors,
+                error_upper_bound: round4(bound),
+                documents_needed: needed,
+            };
+        }
+    }
+    ThresholdChoice {
+        min_confidence: None,
+        automatic_share: 0.0,
+        documents: decisions.iter().map(|d| &d.group).collect::<std::collections::BTreeSet<_>>().len(),
+        documents_with_errors: 0,
+        error_upper_bound: 1.0,
+        documents_needed: needed,
+    }
+}
+
+/// Exact one-sided sign test: the chance of at least `better` improvements among
+/// `better + worse` changed documents if the change made no difference.
+pub fn sign_test_p(better: usize, worse: usize) -> f64 {
+    let n = better + worse;
+    let mut ln_term = -(n as f64) * std::f64::consts::LN_2;
+    let mut p = if better == 0 { ln_term.exp() } else { 0.0 };
+    for i in 1..=n {
+        ln_term += ((n - i + 1) as f64 / i as f64).ln();
+        if i >= better {
+            p += ln_term.exp();
+        }
+    }
+    p.min(1.0)
+}
+
+fn round4(x: f64) -> f64 {
+    (x * 10000.0).round() / 10000.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_bound_matches_known_values() {
+        let close = |a: f64, b: f64| (a - b).abs() < 5e-4;
+        assert!(close(error_upper_bound(0, 300, 0.05), 0.0099));
+        assert!(close(error_upper_bound(0, 10, 0.05), 0.2589));
+        assert!(close(error_upper_bound(3, 100, 0.05), 0.0757));
+        assert!(close(error_upper_bound(50, 5000, 0.05), 0.0127));
+        assert_eq!(error_upper_bound(0, 0, 0.05), 1.0);
+        assert_eq!(error_upper_bound(4, 4, 0.05), 1.0);
+    }
+
+    #[test]
+    fn sign_test_matches_known_values() {
+        assert_eq!(sign_test_p(0, 0), 1.0);
+        assert!((sign_test_p(5, 0) - 0.03125).abs() < 1e-12);
+        assert!((sign_test_p(8, 1) - 10.0 / 512.0).abs() < 1e-12);
+        assert!(sign_test_p(1, 8) > 0.99);
+    }
+
+    fn decisions(n: usize, confidence: f64, wrong: bool, tag: &str) -> Vec<ScoredDecision> {
+        (0..n)
+            .map(|i| ScoredDecision { group: format!("{tag}{i}"), confidence, wrong, escalated: false })
+            .collect()
+    }
+
+    #[test]
+    fn picks_the_lowest_confidence_that_meets_the_target() {
+        let mut d = decisions(200, 0.95, false, "sure");
+        d.extend(decisions(20, 0.6, true, "shaky"));
+        let c = choose_min_confidence(&d, 0.05, 0.05);
+        assert_eq!(c.min_confidence, Some(0.7), "0.7 is the first level above the shaky ones");
+        assert_eq!((c.documents, c.documents_with_errors), (200, 0));
+        assert!((c.automatic_share - 200.0 / 220.0).abs() < 1e-4);
+        assert!(c.error_upper_bound <= 0.05);
+    }
+
+    #[test]
+    fn too_little_data_gives_no_threshold_and_says_how_much_is_needed() {
+        let c = choose_min_confidence(&decisions(50, 1.0, false, "d"), 0.05, 0.05);
+        assert_eq!((c.min_confidence, c.documents_needed), (None, 94));
+        assert!(choose_min_confidence(&decisions(94, 1.0, false, "d"), 0.05, 0.05).min_confidence.is_some());
+    }
+
+    #[test]
+    fn many_decisions_on_one_document_count_once_and_escalated_ones_do_not_count() {
+        let mut same = decisions(500, 1.0, false, "d");
+        same.iter_mut().for_each(|d| d.group = "one".into());
+        assert_eq!(choose_min_confidence(&same, 0.05, 0.05).min_confidence, None);
+        let mut escalated = decisions(500, 1.0, false, "d");
+        escalated.iter_mut().for_each(|d| d.escalated = true);
+        assert_eq!(choose_min_confidence(&escalated, 0.05, 0.05).min_confidence, None);
+    }
 
     #[test]
     fn calibrates_threshold_and_ev_margin() {

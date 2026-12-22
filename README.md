@@ -32,6 +32,10 @@ Tiny, open, modular, embeddable, durable **decision-model harness** and single n
   - Static compiled **`dag`** mode (`DagPack`: topological wave batching, conditional `when` guards, zero router overhead).
   - Speculative **`parallel_wave`** read-only `VoI` execution (`std::thread::scope`) and append-only prefix-stable prompts.
   - Content-addressed **`--vcr`**, **`eval`** (paired bootstrap CIs vs baseline), **`calibrate`** (risk-coverage + EV gate), and offline shadow-mode **`replay --hooks`**.
+- **Packs that improve from labelled data:**
+  - **`composed`** checks ask a direct question and a few yes/no facts in one call. Written rules turn the facts into a label. If the rules and the direct answer disagree, the check is escalated even when both look sure.
+  - **`decflow eval`** shows which questions cause the errors, and how many errors no uncertainty signal caught. `--target-error 0.05 --pack-out tuned.toml` sets each check's confidence threshold from labelled data, or escalates the check if the data cannot show the target is met.
+  - **`decflow refine`** lets the large model rewrite the worst questions from half of the documents, and keeps a rewrite only if it makes clearly fewer mistakes on the other half.
 - **Compile-time safety & durability:**
   - `DelegateEnvelope` (`decflow.delegate.v1`) physically omits Lane 3 (`scratchpad`, scores, traces) and includes deterministic `execution_id` + closed-set `args`.
   - Tool outputs are stamped `EvidenceTrust::ExternalUntrusted` and wrapped inside `<untrusted_external_data>` delimiters in Lane 1.

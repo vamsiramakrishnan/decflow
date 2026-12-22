@@ -1,8 +1,8 @@
-use anyhow::{anyhow, Context, Result};
+use crate::dataset::{load_rows, run_rows, Decision, Row};
+use anyhow::{anyhow, bail, Context, Result};
 use decflow_core::{
-    calibrate_binary_thresholds, confusion_summary, paired_bootstrap_macro_f1, parse_node_pack,
-    run_cascade, run_dag, EvidenceItem, NodeRef, ProvenanceLedger, Telemetry,
-    UNRESOLVED,
+    calibrate_binary_thresholds, choose_min_confidence, confusion_summary, paired_bootstrap_macro_f1,
+    parse_node_pack, NodeRef, ScoredDecision, ThresholdChoice, UNRESOLVED,
 };
 use decflow_providers::{MultiFrontierProvider, VcrMode, VcrProvider};
 use serde_json::{json, Value};
@@ -11,151 +11,189 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// Run `decflow eval --pack <cascade_or_dag.toml> --dataset <file.jsonl>`.
-/// JSONL schema per row:
-///   `{"id": "row-1", "input": "text...", "group": "doc-1", "gold": {"check_k": "label"}, "baseline": {"check_k": "label"}}`
-#[allow(clippy::too_many_arguments)]
-pub fn exec_eval(
-    pack_path: &Path,
-    dataset_path: &Path,
-    vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
-    n_resamples: usize,
-    frontier_provider: Option<String>,
-    frontier_url: Option<String>,
-    frontier_auth_env: Option<String>,
-    progress: bool,
-) -> Result<Value> {
-    let raw_pack = fs::read_to_string(pack_path)
-        .with_context(|| format!("reading pack {}", pack_path.display()))?;
-    let ext = pack_path.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-    let node = parse_node_pack(&raw_pack, ext).map_err(|e| anyhow!("{}: {e}", pack_path.display()))?;
+/// Overall chance that a chosen threshold does not meet its error target.
+const ALPHA: f64 = 0.05;
+
+pub struct EvalArgs {
+    pub pack: PathBuf,
+    pub dataset: PathBuf,
+    pub vcr_mode: VcrMode,
+    pub vcr_dir: PathBuf,
+    pub resamples: usize,
+    pub frontier_provider: Option<String>,
+    pub frontier_url: Option<String>,
+    pub frontier_auth_env: Option<String>,
+    pub jobs: usize,
+    pub rows_out: Option<PathBuf>,
+    pub target_error: Option<f64>,
+    pub pack_out: Option<PathBuf>,
+    pub progress: bool,
+}
+
+pub fn load_eval_pack(path: &Path) -> Result<NodeRef> {
+    let raw = fs::read_to_string(path).with_context(|| format!("reading pack {}", path.display()))?;
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("toml");
+    let node = parse_node_pack(&raw, ext).map_err(|e| anyhow!("{}: {e}", path.display()))?;
     if !matches!(node, NodeRef::Cascade(_) | NodeRef::Dag(_)) {
-        return Err(anyhow!("`decflow eval` currently supports CascadePack and DagPack"));
+        bail!("{}: only cascade and dag packs can be evaluated", path.display());
     }
+    Ok(node)
+}
 
-    let ds_raw = fs::read_to_string(dataset_path)
-        .with_context(|| format!("reading dataset {}", dataset_path.display()))?;
-    let rows: Vec<Value> = ds_raw
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(|l| serde_json::from_str(l).context("parsing dataset JSONL line"))
-        .collect::<Result<_>>()?;
-
+/// Run `decflow eval`. See `dataset::Row` for the dataset format.
+pub fn exec_eval(args: EvalArgs) -> Result<Value> {
+    let mut node = load_eval_pack(&args.pack)?;
+    let rows = load_rows(&args.dataset)?;
+    if let Some(t) = args.target_error {
+        if !(t > 0.0 && t < 1.0) {
+            bail!("--target-error must be between 0 and 1, for example 0.05");
+        }
+        // Old thresholds would hide the decisions the new ones are chosen from.
+        match &mut node {
+            NodeRef::Cascade(p) => p.config.min_confidence.clear(),
+            NodeRef::Dag(p) => p.config.min_confidence.clear(),
+            _ => {}
+        }
+    }
+    if args.pack_out.is_some() && !(args.target_error.is_some() && matches!(node, NodeRef::Cascade(_))) {
+        bail!("--pack-out needs --target-error and a cascade pack");
+    }
     let inner = MultiFrontierProvider::from_env().with_defaults(
-        frontier_provider,
-        frontier_url,
-        frontier_auth_env,
+        args.frontier_provider,
+        args.frontier_url,
+        args.frontier_auth_env,
     );
-    let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
-
-    let mut golds_by_key: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut preds_by_key: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut base_by_key: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut groups_by_key: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut telemetry = Telemetry::default();
-    let mut escalated_rows = 0usize;
+    let provider = VcrProvider::new(inner, args.vcr_dir, args.vcr_mode);
     let t0 = Instant::now();
+    let run = run_rows(&node, &rows, &provider, args.jobs, args.progress)?;
 
-    for (idx, row) in rows.iter().enumerate() {
-        let text = row
-            .get("input")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| anyhow!("dataset row {idx} missing string 'input'"))?;
-        let group = row
-            .get("group")
-            .or_else(|| row.get("id"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("doc")
-            .to_string();
-        if progress {
-            eprint!("\reval {}/{}...", idx + 1, rows.len());
-        }
-
-        let mut ledger = ProvenanceLedger::new();
-        ledger.add_evidence(EvidenceItem::new("dataset", text));
-
-        let outcomes: BTreeMap<String, String> = match &node {
-            NodeRef::Cascade(p) => {
-                let res = run_cascade(p, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
-                telemetry.merge(&res.telemetry);
-                if !res.flagged_checks.is_empty() {
-                    escalated_rows += 1;
-                }
-                res.outcomes
-                    .into_iter()
-                    .map(|(k, v)| (k, v.final_value))
-                    .collect()
-            }
-            NodeRef::Dag(p) => {
-                let res = run_dag(p, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
-                telemetry.merge(&res.telemetry);
-                if res.outcomes.values().any(|v| v.escalated) {
-                    escalated_rows += 1;
-                }
-                res.outcomes
-                    .into_iter()
-                    .map(|(k, v)| (k, v.final_value))
-                    .collect()
-            }
-            _ => unreachable!(),
-        };
-
-        if let Some(Value::Object(gold_map)) = row.get("gold") {
-            let base_map = row.get("baseline").and_then(|v| v.as_object());
-            for (k, gv) in gold_map {
-                let Some(gs) = gv.as_str() else { continue };
-                let ps = outcomes.get(k).map(|s| s.as_str()).unwrap_or("");
-                golds_by_key.entry(k.clone()).or_default().push(gs.to_string());
-                preds_by_key.entry(k.clone()).or_default().push(ps.to_string());
-                groups_by_key.entry(k.clone()).or_default().push(group.clone());
-                if let Some(bm) = base_map {
-                    if let Some(bs) = bm.get(k).and_then(|v| v.as_str()) {
-                        base_by_key.entry(k.clone()).or_default().push(bs.to_string());
-                    }
-                }
-            }
-        }
-    }
-    if progress {
-        eprintln!();
+    if let Some(path) = &args.rows_out {
+        let lines: Vec<String> = run.decisions.iter().map(serde_json::to_string).collect::<Result<_, _>>()?;
+        fs::write(path, lines.join("\n") + "\n").with_context(|| format!("writing {}", path.display()))?;
     }
 
+    let mut by_check: BTreeMap<&str, Vec<&Decision>> = BTreeMap::new();
+    for d in &run.decisions {
+        by_check.entry(&d.check).or_default().push(d);
+    }
+    let baselines = baseline_labels(&rows);
+    let mut thresholds: BTreeMap<String, ThresholdChoice> = BTreeMap::new();
     let mut per_check = BTreeMap::new();
-    for (k, gs) in &golds_by_key {
-        let ps = preds_by_key.get(k).map(|v| v.as_slice()).unwrap_or(&[]);
-        let mut label_set: BTreeSet<&str> = BTreeSet::new();
-        // An unresolved check counts as a wrong answer, but it is not a class to score.
-        for s in gs.iter().chain(ps.iter().filter(|p| *p != UNRESOLVED)) {
-            label_set.insert(s.as_str());
+    let mut ranked: Vec<(usize, &str, usize)> = Vec::new();
+    for (check, decisions) in &by_check {
+        let (mut report, errors) = check_report(decisions, &baselines, args.resamples);
+        if let Some(target) = args.target_error {
+            let choice = choose_min_confidence(&decisions.iter().map(|d| scored(d)).collect::<Vec<_>>(), target, ALPHA);
+            report["threshold"] = serde_json::to_value(&choice)?;
+            thresholds.insert(check.to_string(), choice);
         }
-        let labels: Vec<&str> = label_set.into_iter().collect();
-        let summary = confusion_summary(gs, ps, &labels);
-        let bootstrap = base_by_key.get(k).filter(|b| b.len() == gs.len()).map(|bs| {
-            let grps = groups_by_key.get(k).map(|v| v.as_slice());
-            paired_bootstrap_macro_f1(gs, ps, bs, &labels, grps, n_resamples, 42)
-        });
-        per_check.insert(
-            k.clone(),
-            json!({
-                "summary": summary,
-                "unresolved": ps.iter().filter(|p| *p == UNRESOLVED).count(),
-                "vs_baseline": bootstrap,
-            }),
-        );
+        ranked.push((errors, check, decisions.len()));
+        per_check.insert(check.to_string(), report);
+    }
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let questions_by_errors: Vec<Value> = ranked
+        .iter()
+        .filter(|(errors, ..)| *errors > 0)
+        .map(|(errors, check, n)| json!({"check": check, "errors": errors, "decisions": n}))
+        .collect();
+
+    if let (Some(path), NodeRef::Cascade(pack)) = (&args.pack_out, &mut node) {
+        // A check whose target could not be shown is always escalated.
+        pack.config.min_confidence = thresholds
+            .iter()
+            .filter(|(k, _)| pack.checks.iter().any(|c| c.key() == k.as_str()))
+            .map(|(k, t)| (k.clone(), t.min_confidence.unwrap_or(1.1)))
+            .collect();
+        fs::write(path, toml::to_string_pretty(pack)?).with_context(|| format!("writing {}", path.display()))?;
     }
 
+    let all: Vec<&Decision> = run.decisions.iter().collect();
+    let escalated_rows: BTreeSet<&str> = all.iter().filter(|d| d.escalated).map(|d| d.row.as_str()).collect();
     Ok(json!({
         "pack": node.name(),
         "pack_kind": node.kind_str(),
         "rows": rows.len(),
-        "escalated_rows": escalated_rows,
+        "escalated_rows": escalated_rows.len(),
         "elapsed_ms": t0.elapsed().as_millis(),
-        "vcr_mode": vcr_mode,
-        "telemetry": telemetry.rounded(),
+        "vcr_mode": args.vcr_mode,
+        "telemetry": run.telemetry.rounded(),
+        "totals": routes(&all),
+        "questions_by_errors": questions_by_errors,
         "per_check": per_check,
     }))
+}
+
+fn scored(d: &Decision) -> ScoredDecision {
+    ScoredDecision {
+        group: d.group.clone(),
+        confidence: d.confidence,
+        wrong: d.fast != d.gold,
+        escalated: d.escalated,
+    }
+}
+
+/// Where decisions were made and where the errors are. `automatic_errors` are the ones no
+/// uncertainty signal caught: escalation cannot fix them, but a better question may.
+fn routes(decisions: &[&Decision]) -> Value {
+    let count = |f: &dyn Fn(&Decision) -> bool| decisions.iter().filter(|d| f(d)).count();
+    let had_fast_answer = |d: &Decision| d.fast != "bypassed";
+    json!({
+        "decisions": decisions.len(),
+        "errors": count(&|d| d.wrong()),
+        "automatic": count(&|d| !d.escalated),
+        "automatic_errors": count(&|d| !d.escalated && d.wrong()),
+        "escalated": count(&|d| d.escalated),
+        "escalated_errors": count(&|d| d.escalated && d.wrong()),
+        "escalation_fixed": count(&|d| d.escalated && had_fast_answer(d) && d.fast != d.gold && !d.wrong()),
+        "escalation_broke": count(&|d| d.escalated && had_fast_answer(d) && d.fast == d.gold && d.wrong()),
+        "unresolved": count(&|d| d.unresolved),
+    })
+}
+
+type Baselines = BTreeMap<(String, String), String>;
+
+/// Baseline labels by (row id, check).
+fn baseline_labels(rows: &[Row]) -> Baselines {
+    rows.iter()
+        .enumerate()
+        .flat_map(|(i, r)| r.baseline.iter().map(move |(k, v)| ((r.id_or(i), k.clone()), v.clone())))
+        .collect()
+}
+
+/// Report for one check, and its number of errors.
+fn check_report(decisions: &[&Decision], baselines: &Baselines, resamples: usize) -> (Value, usize) {
+    let golds: Vec<String> = decisions.iter().map(|d| d.gold.clone()).collect();
+    let preds: Vec<String> = decisions.iter().map(|d| d.final_value.clone()).collect();
+    // An unresolved check counts as a wrong answer, but it is not a class to score.
+    let labels: BTreeSet<&str> =
+        golds.iter().chain(preds.iter().filter(|p| *p != UNRESOLVED)).map(String::as_str).collect();
+    let labels: Vec<&str> = labels.into_iter().collect();
+    let base: Vec<String> = decisions
+        .iter()
+        .filter_map(|d| baselines.get(&(d.row.clone(), d.check.clone())).cloned())
+        .collect();
+    let bootstrap = (base.len() == golds.len()).then(|| {
+        let groups: Vec<String> = decisions.iter().map(|d| d.group.clone()).collect();
+        paired_bootstrap_macro_f1(&golds, &preds, &base, &labels, Some(&groups), resamples, 42)
+    });
+
+    let wrong: Vec<&&Decision> = decisions.iter().filter(|d| d.wrong()).collect();
+    let mut confusions: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for d in &wrong {
+        *confusions.entry((&d.gold, &d.final_value)).or_default() += 1;
+    }
+    let common = confusions
+        .iter()
+        .max_by_key(|(_, n)| **n)
+        .map(|((gold, said), n)| json!({"gold": gold, "answered": said, "count": n}));
+    let report = json!({
+        "summary": confusion_summary(&golds, &preds, &labels),
+        "routes": routes(decisions),
+        "most_common_error": common,
+        "wrong_rows": wrong.iter().take(5).map(|d| &d.row).collect::<Vec<_>>(),
+        "vs_baseline": bootstrap,
+    });
+    (report, wrong.len())
 }
 
 /// Run `decflow calibrate --dataset <scores.jsonl> --steps <n>`.

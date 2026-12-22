@@ -60,7 +60,7 @@ fn a_skipped_question_is_escalated_not_read_as_no() {
         assert!(o.escalated, "{checks}");
         assert_eq!(o.fast_value, UNRESOLVED);
         assert!(o.escalation_reason.as_ref().unwrap().contains("no usable answer"));
-        assert_eq!(o.answer().is_some(), true);
+        assert!(o.answer().is_some());
     }
 }
 #[test]
