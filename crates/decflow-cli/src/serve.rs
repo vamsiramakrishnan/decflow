@@ -128,7 +128,8 @@ where
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or(json!({}));
 
-        let result: Result<Value> = match method {
+        // `?` inside a method ends that request with an error reply, not the server.
+        let result: Result<Value> = (|| match method {
             "initialize" => Ok(json!({
                 "protocolVersion": "2026-01",
                 "serverInfo": {"name": "decflow", "version": env!("CARGO_PKG_VERSION")},
@@ -235,7 +236,7 @@ where
                 exec_run_fn(&pack, input, None, verbose)
             }
             other => Err(anyhow!("unknown method '{other}'")),
-        };
+        })();
 
         let resp = match result {
             Ok(val) => json!({"jsonrpc": "2.0", "id": id, "result": val}),
