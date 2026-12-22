@@ -1,0 +1,25 @@
+name = "insurance_tension_example"
+description = "Demonstrates tension-aware PermutedChoice routing: pairs Choice with Bipolar conflict probes in 1 shared-prefill call so genuinely ambiguous labels (e.g. C / maybe) stay on the calibrated fast tier instead of hitting frontier over-commitment."
+
+[config]
+decision_model = "gemini-decision-2"
+frontier_model = "gemini-4-helium"
+thinking_level = "low"
+min_tension = 0.20
+max_norm_entropy = 0.55
+
+[[checks]]
+kind = "permuted_choice"
+key = "verdict"
+instructions = "Determine whether the claim is covered under the insurance policy. Choose A (Yes), B (No), or C (Ambiguous — genuinely open to conflicting reasonable interpretations)."
+n_orders = 1
+seed = 42
+tension_pos_instructions = "Does the insurance policy text provide concrete support that this claim IS covered?"
+tension_neg_instructions = "Does the insurance policy text provide concrete support that this claim is EXCLUDED or NOT covered?"
+tension_threshold = 0.20
+tension_only = true
+
+[checks.criteria]
+A = "Yes — the claim is clearly covered under the policy."
+B = "No — the claim is clearly excluded or not covered."
+C = "Ambiguous — genuinely open to conflicting reasonable interpretations."

@@ -36,6 +36,21 @@ pub enum CheckSpec {
         n_orders: usize,
         #[serde(default = "default_seed")]
         seed: u64,
+        /// Optional paired Bipolar affirmative probe issued in the SAME single-prefill call
+        /// to compute `tension = min(p_pos, p_neg)` and distinguish epistemic boundary conflict
+        /// from genuine abstention/ambiguity (`maybe` / `C`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tension_pos_instructions: Option<String>,
+        /// Optional paired Bipolar negative/counter-evidence probe (must be set with `tension_pos_instructions`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tension_neg_instructions: Option<String>,
+        /// Optional per-check override for the tension escalation threshold (defaults to `config.min_tension`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tension_threshold: Option<f64>,
+        /// When tension probes are set and `tension_only = true` (default), suppress scalar
+        /// entropy/margin escalation so ambiguous ground-truth classes stay on the calibrated fast tier.
+        #[serde(default = "default_true")]
+        tension_only: bool,
     },
 }
 

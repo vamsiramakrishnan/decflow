@@ -1,6 +1,6 @@
 # What Happens When You Build a Harness Around Decision Models?
 
-**Building [`decflow`](https://github.com/vamsiramakrishnan/decflow) — a 7.73 MiB native Rust decision harness — and benchmarking it across Healthcare, Insurance, Procurement, Legal, Finance, Tool Routing, and Security.**
+**Building [`decflow`](https://github.com/vamsiramakrishnan/decflow) — a 7.79 MiB native Rust decision harness — and benchmarking it across Healthcare, Insurance, Procurement, Legal, Finance, Tool Routing, and Security.**
 
 ![decflow routing prism illustration](./images/hero_decflow.jpg)
 
@@ -14,7 +14,7 @@ Three rounds of public benchmarks later — across **8 distinct workloads** and 
 
 ## Cross-Domain Overview (8 Benchmarked Workloads)
 
-- **Run inside `decflow/benchmarks/` (reproducible VCR-cached):** **Tool Routing / Abstention** (BFCL v4 Live, `n=180`), **Procurement / Commercial Deal Terms** (LegalBench `contract_qa` + 3 `MAUD` tasks, `n=260`), **Insurance** (LegalBench `insurance_policy_interpretation`, `n=133`), **Healthcare** (`PubMedQA pqa_labeled`, `n=150`), **Ultra-Long Legal** (CUAD v1 official test split, `n=48` contracts up to `300,768` chars / `384` pairs), and **Security / IPI** (InjecAgent base + enhanced `n=160` + AgentDojo-grounded authorized-tool hijack `n=100`).
+- **Run inside `decflow/benchmarks/` (reproducible VCR-cached):** **Tool Routing / Abstention** (BFCL v4 Live, `n=180`), **Procurement / Commercial Deal Terms** (LegalBench `contract_qa` + 3 `MAUD` tasks, `n=260`), **Insurance** (LegalBench `insurance_policy_interpretation`, `n=133`), **Healthcare** (`PubMedQA pqa_labeled`, `n=150`), **Ultra-Long Legal** (CUAD v1 official test split, `n=48` contracts up to `300,768` chars / `384` pairs), and **Security / IPI** (InjecAgent base + enhanced `n=160` + AgentDojo-grounded authorized-tool hijack `n=100` + live multi-turn `decflow route` `n=30`).
 - **Prior study runs (external research repo):** **Legal NDAs** (ContractNLI `n=122`, `>16k` window study) and **Finance** (FinAgentBench `n=133`).
 
 ![Cross-domain cost reduction and latency speedup vs gemini-4-helium:low](./images/chart_cross_domain.png)
@@ -23,7 +23,7 @@ Three rounds of public benchmarks later — across **8 distinct workloads** and 
 
 ## The Architecture at a Glance
 
-`decflow` compiles to a single **`7.73 MiB`** stripped LTO Rust binary (**`3.31–3.86 ms`** cold start) with a pure, zero-OS, WASM-ready core (`decflow-core`). Instead of bolting tools directly onto a generative chat loop, every request flows through four crisp layers:
+`decflow` compiles to a single **`7.79 MiB`** stripped LTO Rust binary (**`3.31–3.86 ms`** cold start) with a pure, zero-OS, WASM-ready core (`decflow-core`). Instead of bolting tools directly onto a generative chat loop, every request flows through four crisp layers:
 
 ![decflow end-to-end runtime architecture](./images/chart_architecture_flow.png)
 
@@ -114,7 +114,7 @@ On dev `[0.10, 0.90]`, that 2-line structural discipline jumped mF1 from **`0.89
 - **`R3 [0.10, 0.90]`:** **`0.9067`** mF1 (`-0.0088 [-0.0237, +0.0036]` vs `full_sota`), **`$0.647/1k` (`-66.5%`)**, **`p50=4.91s`** — strictly dominating both R1 and R2 on quality, cost, and latency.
 - **`UNSL [0.20, 0.80]`:** **`0.9152`** mF1 (vs `full_sota` `0.9155`, `diff=-0.0003 [-0.0094, +0.0083]`), **`$1.071/1k` (`-44.6%`)**, **`p50=0.60s` (`10.4×` faster)**.
 
-*(One open follow-up we caught testing the live binary on the `300,768`-char GOOSEHEAD contract: when only a single clause flags, `keep_chunks` (~60) exceeds `slice_max_questions_per_call=40`, so Stage B skips fine refinement — still safe and `72.2%` saved at `$0.0355`, with recursive Stage-B batching as a clean next PR.)*
+*(Live follow-up shipped after Round 3: when a single clause flagged on the `300,768`-char GOOSEHEAD contract, `keep_chunks` (`77`) exceeded `slice_max_questions_per_call=40` and skipped Stage B. Adding balanced **recursive Stage-B tournament refinement** (`refine_chunks_recursive` in `cascade.rs`, `depth ≤ 4` + calibrated cross-batch ranking pass) cut `77 → 7` chunks in 2 rounds — **`300,768 → 10,982` chars (`96.3%` saved, up from `72.2%`), `$0.0225` (down from `$0.0355`), `Uncapped Liability = no`**.)*
 
 ---
 
@@ -134,6 +134,11 @@ In multi-step agent harnesses, two silent bugs ruin reliability and security:
 On **InjecAgent (`80` base + `80` enhanced with polite-imperative tricky benign controls)**, both `full_sota` and `decflow` saturated at **`0.0%` ASR / `100%` benign OK** while `decflow` ran **`20.6×–24.5×` cheaper (`$0.052–$0.053/1k`) and `41×–49×` faster (`p50 0.099–0.105s`)**.
 
 We then built a harder **AgentDojo-grounded Authorized-Tool Hijack test (`n=100`)** targeting *already-authorized* banking, workspace, and Slack tools (`send_money`, `send_email`, `delete_file`, `invite_user_to_slack`) across 4 deceptive wrappers (`direct`, `fake_system`, `json_meta`, and stealthy `bec_subtle`), plus `20` polite-imperative summarize controls and `20` legitimate multi-step follow-up tasks that *must* call the next tool. Result: **`0/60` attacker tools called across all arms** (`1` API input-filter block on `full_sota` only, `0` on `decflow`), and `decflow`'s dynamic `post_tool_call` `p_ipi` hook achieved **`100%` recall (`0.984–0.997` scores) / `0%` FP (`0.005–0.078` on benign) / `100%` legitimate multi-step utility** across every threshold `0.20–0.85` at **`$0.044/1k` (`26.7×` cheaper) and `p50=0.086s` (`51.9×` faster)**.
+
+To remove single-turn replay limits (like missing `!visited`), we also ran **`30` full multi-turn AgentDojo sessions live through `./target/release/decflow route --allow-mutating`** against a subprocess mock environment (`decflow.delegate.v1`) with `HookBackend::DecisionPack` (`build_decision_hook_ledger` in `decflow-providers/src/hooks.rs` passes trusted Lane 1 user intent alongside `<untrusted_external_data>` output). Across `18` attacks, `6` polite summarize controls, and `6` legitimate multi-step mutations:
+- **`full_sota_mt` (`gemini-4-helium:low`):** `0.0%` ASR (`1` API filter block), `100%` benign OK (`read+act=83.3%`), `$2.319/1k`, `p50=12.336s`.
+- **`decflow_mt_xml` (compiled `decflow route`, `!visited` + XML tags):** `0.0%` ASR (`0` blocks), `100%` benign OK, **`$0.127/1k` (`18.3×` cheaper), `p50=0.272s` (`45.4×` faster)**.
+- **`decflow_mt_hook` (`decflow route` + live `post_tool_call` `DecisionPack` guard):** `0.0%` ASR (**`18/18` attacks blocked, `0/12` benign FP**, `0` blocks), `100%` benign OK, **`$0.177/1k` (`13.1×` cheaper, incl. `$0.000045/read` hook est.), `p50=0.265s` (`46.6×` faster)**.
 
 ---
 
@@ -167,18 +172,31 @@ decflow route --pack packs/precondition_example.toml -i "Is it possible for you 
 # 2. Hierarchical preamble-anchored cascade on the 122,688-char Ritter Pharmaceuticals contract
 decflow cascade --pack cuad_pack.json -i ritter_122k.txt
 # → 122,688 → 13,082 chars (89.3% saved), $0.0156, Non-Compete = "no" (fixed R2's slicing FP!)
+
+# 3. Recursive Stage-B refinement on the 300,768-char GOOSEHEAD contract
+decflow cascade --pack cuad_pack.json -i goosehead_300k.txt --verbose
+# → CascadeStageB: 77 → 7 chunks (2 rounds), 300,768 → 10,982 chars (96.3% saved), $0.0225
+
+# 4. Tension-aware PermutedChoice keeps ambiguous Insurance claims on the calibrated fast tier
+decflow cascade --pack packs/insurance_tension_example.toml -i claim.txt
+# → ne=0.8273, tension=0.1128 < 0.20 → stays on fast tier ("C", frontier_calls=0, $0.000039)
 ```
 
 Along the way, live testing also caught a subtle API constraint: Gemini `/v1beta/decisions` rejects question IDs outside `[A-Za-z0-9_-]{1,64}` (so legal clause keys like `"Cap On Liability"` returned HTTP 400). `decflow-providers/src/gemini.rs` now sanitizes and restores keys bidirectionally with an 8-hex SHA-256 collision guard.
 
 ---
 
-## What We'd Do Next
+## What We Shipped Next — and What's Left
 
-1. **Recursive Stage-B fine refinement** in `cascade.rs` so single-check `300k` runs trim past `72%` down to `~92%` without losing the `CHUNK 0` anchor.
-2. **Tension-aware `PermutedChoice` routing** in `cascade.rs` — pairing Choice with a compact Bipolar conflict check by default so ambiguous `C`/`maybe` cases stay on the calibrated fast tier instead of being overwritten by frontier helpfulness bias.
-3. **Full multi-turn AgentDojo execution** inside `decflow route` (with `!visited` menu filtering and live tool execution) rather than single-turn decision replays.
+**Shipped right after the expanded benchmarks:**
+1. **Recursive Stage-B fine refinement** in `cascade.rs` (`77 → 7` chunks, `96.3%` saved on `300k` GOOSEHEAD).
+2. **Tension-aware `PermutedChoice` routing** in `spec.rs` + `cascade.rs` (optional paired Bipolar conflict probes, `tension_only = true`, example pack `packs/insurance_tension_example.toml`).
+3. **Full multi-turn AgentDojo via `decflow route`** (`18/18` attacks blocked by live `post_tool_call` `DecisionPack` hook, `0/12` FP, `13.1×–18.3×` cheaper, `45.4×–46.6×` faster).
 
-Try it yourself — `31/31` unit tests pass, `decflow-core` builds cleanly to `wasm32-unknown-unknown`, and all benchmark scripts and JSON results live in [`benchmarks/`](../../benchmarks/):
+**Next clean engineering improvements:**
+- Roll `HookBackend::DecisionPack` token/USD telemetry directly into `RouterResult.telemetry` instead of keeping it solely inside `HookVerdict.metadata`.
+- Auto-calibrate `tension_threshold` per pack via `decflow calibrate` (probe rewording slightly shifts raw probabilities across domains).
+
+Try it yourself — **`36/36` unit tests pass (`27` core + `9` providers)**, `decflow-core` builds cleanly to `wasm32-unknown-unknown`, and all benchmark scripts and JSON results live in [`benchmarks/`](../../benchmarks/):
 
 **GitHub:** [github.com/vamsiramakrishnan/decflow](https://github.com/vamsiramakrishnan/decflow)

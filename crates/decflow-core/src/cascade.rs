@@ -116,7 +116,15 @@ pub fn run_cascade(
                     criteria,
                     n_orders,
                     seed,
+                    tension_pos_instructions,
+                    tension_neg_instructions,
+                    ..
                 } => {
+                    if tension_pos_instructions.is_some() != tension_neg_instructions.is_some() {
+                        return Err(ProviderError::Protocol(format!(
+                            "PermutedChoice '{key}' must specify both tension_pos_instructions and tension_neg_instructions together"
+                        )));
+                    }
                     let orders = permute_criteria(criteria, *n_orders, *seed);
                     perm_orders.insert(key.clone(), orders.len());
                     for (oi, pairs) in orders.into_iter().enumerate() {
@@ -126,6 +134,22 @@ pub fn run_cascade(
                             DecisionQuestion::Choice {
                                 instructions: instructions.clone(),
                                 criteria: cmap,
+                            },
+                        );
+                    }
+                    if let (Some(pos_inst), Some(neg_inst)) =
+                        (tension_pos_instructions, tension_neg_instructions)
+                    {
+                        questions.insert(
+                            format!("{key}__tpos"),
+                            DecisionQuestion::Noul {
+                                instructions: pos_inst.clone(),
+                            },
+                        );
+                        questions.insert(
+                            format!("{key}__tneg"),
+                            DecisionQuestion::Noul {
+                                instructions: neg_inst.clone(),
                             },
                         );
                     }
@@ -218,7 +242,15 @@ pub fn run_cascade(
                         },
                     );
                 }
-                CheckSpec::PermutedChoice { key, criteria, .. } => {
+                CheckSpec::PermutedChoice {
+                    key,
+                    criteria,
+                    tension_pos_instructions,
+                    tension_neg_instructions,
+                    tension_threshold,
+                    tension_only,
+                    ..
+                } => {
                     let n = perm_orders.get(key).copied().unwrap_or(1);
                     let mut votes: BTreeMap<String, usize> = BTreeMap::new();
                     let mut prob_sums: BTreeMap<String, f64> =
@@ -261,15 +293,43 @@ pub fn run_cascade(
                         (w, conf_sum / n as f64, 1.0 - agr)
                     };
                     let agr = votes.get(&winner).copied().unwrap_or(0) as f64 / n as f64;
-                    let esc = ne >= cfg.max_norm_entropy || (agr < 1.0 && margin < 0.35);
-                    if esc {
-                        flagged.push(key.clone());
-                    }
                     let mut sc = BTreeMap::new();
                     sc.insert("conf".into(), round4(conf_sum / n as f64));
                     sc.insert("margin".into(), round4(margin));
                     sc.insert("norm_entropy".into(), round4(ne));
                     sc.insert("agreement".into(), round4(agr));
+
+                    let has_tension =
+                        tension_pos_instructions.is_some() && tension_neg_instructions.is_some();
+                    let esc = if has_tension {
+                        let p_pos = res
+                            .answers
+                            .get(&format!("{key}__tpos"))
+                            .map(|a| a.as_noul())
+                            .unwrap_or(0.0);
+                        let p_neg = res
+                            .answers
+                            .get(&format!("{key}__tneg"))
+                            .map(|a| a.as_noul())
+                            .unwrap_or(0.0);
+                        let tension = p_pos.min(p_neg);
+                        let coverage = p_pos.max(p_neg);
+                        let th = tension_threshold.unwrap_or(cfg.min_tension);
+                        sc.insert("p_pos".into(), round4(p_pos));
+                        sc.insert("p_neg".into(), round4(p_neg));
+                        sc.insert("tension".into(), round4(tension));
+                        sc.insert("coverage".into(), round4(coverage));
+                        if *tension_only {
+                            tension >= th
+                        } else {
+                            tension >= th || ne >= cfg.max_norm_entropy || (agr < 1.0 && margin < 0.35)
+                        }
+                    } else {
+                        ne >= cfg.max_norm_entropy || (agr < 1.0 && margin < 0.35)
+                    };
+                    if esc {
+                        flagged.push(key.clone());
+                    }
                     outcomes.insert(
                         key.clone(),
                         CheckOutcome {
@@ -290,14 +350,31 @@ pub fn run_cascade(
         if let Some(ev_th) = cfg.doc_ev_threshold {
             let max_unc = flagged
                 .iter()
-                .filter_map(|k| outcomes.get(k))
-                .map(|o| {
-                    o.scores
-                        .get("norm_entropy")
-                        .copied()
-                        .or_else(|| o.scores.get("tension").copied())
-                        .or_else(|| o.scores.get("p").map(|p| (1.0 - 2.0 * (p - 0.5).abs()).clamp(0.0, 1.0)))
-                        .unwrap_or(1.0)
+                .filter_map(|k| outcomes.get(k).map(|o| (k, o)))
+                .map(|(k, o)| {
+                    let tension_only_choice = matches!(
+                        check_map.get(k.as_str()),
+                        Some(CheckSpec::PermutedChoice {
+                            tension_pos_instructions: Some(_),
+                            tension_neg_instructions: Some(_),
+                            tension_only: true,
+                            ..
+                        })
+                    );
+                    if tension_only_choice {
+                        o.scores.get("tension").copied().unwrap_or(1.0)
+                    } else {
+                        o.scores
+                            .get("norm_entropy")
+                            .copied()
+                            .or_else(|| o.scores.get("tension").copied())
+                            .or_else(|| {
+                                o.scores
+                                    .get("p")
+                                    .map(|p| (1.0 - 2.0 * (p - 0.5).abs()).clamp(0.0, 1.0))
+                            })
+                            .unwrap_or(1.0)
+                    }
                 })
                 .fold(0.0f64, f64::max);
             if max_unc < ev_th {
@@ -591,78 +668,30 @@ fn slice_evidence(
         }
     }
 
-    // Stage B (coarse-to-fine refinement): when Stage A grouped >1 chunk per section and kept
-    // >12k chars, refine down to individual overlapping chunks inside the selected sections!
+    // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
+    // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
+    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs!).
     let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
     if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
         let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
-        if fine_list.len() <= max_q {
-            let fine_input = fine_list
-                .iter()
-                .map(|&ci| format!("[CHUNK {ci} | source={}]\n{}", chunks[ci].0, chunks[ci].1))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            let mut refined = BTreeSet::new();
-            let checks_per_batch = (64 / fine_list.len().max(1)).max(1);
-            for batch in hints.chunks(checks_per_batch) {
-                let mut questions = BTreeMap::new();
-                for (bi, (ckey, chint)) in batch.iter().enumerate() {
-                    for &ci in &fine_list {
-                        questions.insert(
-                            format!("f{bi}_c{ci}"),
-                            DecisionQuestion::Noul {
-                                instructions: format!(
-                                    "Is [CHUNK {ci}] directly relevant evidence (or carve-out/definition) \
-                                     for check `{ckey}`: {chint}?"
-                                ),
-                            },
-                        );
-                    }
-                }
-                let res = decision_provider.decide(&DecisionRequest {
-                    model: cfg.decision_model.clone(),
-                    input: fine_input.clone(),
-                    questions,
-                })?;
-                telemetry.record_decision(&cfg.decision_model, &res.usage);
-
-                let k_quota = cfg.slice_per_check_k.max(1);
-                for (bi, _) in batch.iter().enumerate() {
-                    let mut scored: Vec<(f64, usize)> = fine_list
-                        .iter()
-                        .map(|&ci| {
-                            let p = res
-                                .answers
-                                .get(&format!("f{bi}_c{ci}"))
-                                .map(|a| a.as_noul())
-                                .unwrap_or(0.0);
-                            (p, ci)
-                        })
-                        .collect();
-                    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-                    let mut hits = Vec::new();
-                    for (p, ci) in &scored {
-                        if *p >= cfg.slice_threshold && hits.len() < k_quota {
-                            hits.push(*ci);
-                        }
-                    }
-                    if hits.is_empty() {
-                        if let Some(&(_, best_ci)) = scored.first() {
-                            hits.push(best_ci);
-                        }
-                    }
-                    for s in hits {
-                        let lo = s.saturating_sub(cfg.slice_neighbor_window);
-                        let hi = (s + cfg.slice_neighbor_window + 1).min(chunks.len());
-                        for idx in lo..hi {
-                            refined.insert(idx);
-                        }
-                    }
-                }
-            }
-            if !refined.is_empty() {
-                keep_chunks = refined;
-            }
+        let (refined, rounds) = refine_chunks_recursive(
+            fine_list,
+            chunks.as_slice(),
+            &hints,
+            cfg,
+            max_q,
+            decision_provider,
+            telemetry,
+        )?;
+        if !refined.is_empty() {
+            ledger.log(json!({
+                "node": "CascadeStageB",
+                "candidates_in": keep_chunks.len(),
+                "chunks_out": refined.len(),
+                "rounds": rounds,
+                "max_q": max_q,
+            }));
+            keep_chunks = refined;
         }
     }
 
@@ -682,6 +711,227 @@ fn slice_evidence(
     let raw_total = raw_ev_chars + lane2_extra;
     let sent_total = sliced.chars().count();
     Ok((sliced, raw_total, sent_total, was_sliced))
+}
+
+/// Recursively refine candidate chunk indices via balanced fine-chunk tournament batching.
+///
+/// Guarantees:
+/// - Zero silent truncation: every candidate chunk is scored in balanced batches `<= max_q`.
+/// - Per-check quota preservation: each check keeps up to `slice_per_check_k` clearing hits
+///   per batch (plus a global top-1 fallback across all batches when none clears threshold).
+/// - Shared-prefill cross-batch calibration: when multiple batches return more than `k_quota`
+///   winners for a check and total winners fit inside `max_q`, runs one calibrated pass over
+///   all winners together before expanding `±slice_neighbor_window` ONCE at the end.
+/// - Strict termination: bounded depth (`4`) and stops immediately if a round does not shrink.
+fn refine_chunks_recursive(
+    mut candidates: Vec<usize>,
+    chunks: &[(String, String)],
+    hints: &[(String, String)],
+    cfg: &crate::spec::CascadeConfig,
+    max_q: usize,
+    decision_provider: &dyn DecisionProvider,
+    telemetry: &mut Telemetry,
+) -> Result<(std::collections::BTreeSet<usize>, usize), ProviderError> {
+    use std::collections::BTreeSet;
+
+    let k_quota = cfg.slice_per_check_k.max(1);
+    let mut rounds = 0usize;
+    let mut final_seeds: BTreeSet<usize> = BTreeSet::new();
+
+    for _depth in 0..4 {
+        let total_chars: usize = candidates.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
+        if candidates.len() <= 4 || total_chars <= 12_000 {
+            final_seeds = candidates.into_iter().collect();
+            break;
+        }
+        rounds += 1;
+        if candidates.len() <= max_q {
+            final_seeds = score_fine_batch(&candidates, chunks, hints, cfg, k_quota, decision_provider, telemetry)?;
+            break;
+        }
+
+        let n_batches = candidates.len().div_ceil(max_q);
+        let batch_size = candidates.len().div_ceil(n_batches);
+        let mut per_check_hits: Vec<Vec<usize>> = vec![Vec::new(); hints.len()];
+        let mut per_check_best: Vec<Option<(f64, usize)>> = vec![None; hints.len()];
+
+        for batch_cids in candidates.chunks(batch_size) {
+            let (batch_hits, batch_best) = score_fine_batch_raw(
+                batch_cids,
+                chunks,
+                hints,
+                cfg,
+                k_quota,
+                decision_provider,
+                telemetry,
+            )?;
+            for hi in 0..hints.len() {
+                per_check_hits[hi].extend(batch_hits[hi].iter().copied());
+                if let Some((bp, bci)) = batch_best[hi] {
+                    match per_check_best[hi] {
+                        Some((prev_p, _)) if prev_p >= bp => {}
+                        _ => per_check_best[hi] = Some((bp, bci)),
+                    }
+                }
+            }
+        }
+
+        let mut next_set = BTreeSet::new();
+        let mut needs_cross_batch_rank = false;
+        for hi in 0..hints.len() {
+            if per_check_hits[hi].is_empty() {
+                if let Some((_, best_ci)) = per_check_best[hi] {
+                    next_set.insert(best_ci);
+                }
+            } else {
+                let unique: BTreeSet<usize> = per_check_hits[hi].iter().copied().collect();
+                if unique.len() > k_quota {
+                    needs_cross_batch_rank = true;
+                }
+                next_set.extend(unique);
+            }
+        }
+
+        if next_set.is_empty() {
+            final_seeds = candidates.into_iter().collect();
+            break;
+        }
+        if next_set.len() >= candidates.len() {
+            // Non-shrinking guard: stop recursion without dropping evidence.
+            final_seeds = next_set;
+            break;
+        }
+        let next_vec: Vec<usize> = next_set.iter().copied().collect();
+        if next_vec.len() <= max_q {
+            if needs_cross_batch_rank {
+                rounds += 1;
+                final_seeds = score_fine_batch(
+                    &next_vec,
+                    chunks,
+                    hints,
+                    cfg,
+                    k_quota,
+                    decision_provider,
+                    telemetry,
+                )?;
+            } else {
+                final_seeds = next_set;
+            }
+            break;
+        }
+        candidates = next_vec;
+        final_seeds = next_set;
+    }
+
+    if final_seeds.is_empty() {
+        return Ok((BTreeSet::new(), rounds));
+    }
+    let mut expanded = BTreeSet::new();
+    for s in final_seeds {
+        let lo = s.saturating_sub(cfg.slice_neighbor_window);
+        let hi = (s + cfg.slice_neighbor_window + 1).min(chunks.len());
+        for idx in lo..hi {
+            expanded.insert(idx);
+        }
+    }
+    Ok((expanded, rounds))
+}
+
+#[allow(clippy::type_complexity)]
+fn score_fine_batch_raw(
+    fine_list: &[usize],
+    chunks: &[(String, String)],
+    hints: &[(String, String)],
+    cfg: &crate::spec::CascadeConfig,
+    k_quota: usize,
+    decision_provider: &dyn DecisionProvider,
+    telemetry: &mut Telemetry,
+) -> Result<(Vec<Vec<usize>>, Vec<Option<(f64, usize)>>), ProviderError> {
+    let fine_input = fine_list
+        .iter()
+        .map(|&ci| format!("[CHUNK {ci} | source={}]\n{}", chunks[ci].0, chunks[ci].1))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let mut all_hits: Vec<Vec<usize>> = Vec::with_capacity(hints.len());
+    let mut all_best: Vec<Option<(f64, usize)>> = Vec::with_capacity(hints.len());
+    let checks_per_batch = (64 / fine_list.len().max(1)).max(1);
+    for batch in hints.chunks(checks_per_batch) {
+        let mut questions = BTreeMap::new();
+        for (bi, (ckey, chint)) in batch.iter().enumerate() {
+            for &ci in fine_list {
+                questions.insert(
+                    format!("f{bi}_c{ci}"),
+                    DecisionQuestion::Noul {
+                        instructions: format!(
+                            "Is [CHUNK {ci}] directly relevant evidence (or carve-out/definition) \
+                             for check `{ckey}`: {chint}?"
+                        ),
+                    },
+                );
+            }
+        }
+        let res = decision_provider.decide(&DecisionRequest {
+            model: cfg.decision_model.clone(),
+            input: fine_input.clone(),
+            questions,
+        })?;
+        telemetry.record_decision(&cfg.decision_model, &res.usage);
+
+        for (bi, _) in batch.iter().enumerate() {
+            let mut scored: Vec<(f64, usize)> = fine_list
+                .iter()
+                .map(|&ci| {
+                    let p = res
+                        .answers
+                        .get(&format!("f{bi}_c{ci}"))
+                        .map(|a| a.as_noul())
+                        .unwrap_or(0.0);
+                    (p, ci)
+                })
+                .collect();
+            scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+            let hits: Vec<usize> = scored
+                .iter()
+                .filter(|(p, _)| *p >= cfg.slice_threshold)
+                .take(k_quota)
+                .map(|(_, ci)| *ci)
+                .collect();
+            all_hits.push(hits);
+            all_best.push(scored.first().copied());
+        }
+    }
+    Ok((all_hits, all_best))
+}
+
+fn score_fine_batch(
+    fine_list: &[usize],
+    chunks: &[(String, String)],
+    hints: &[(String, String)],
+    cfg: &crate::spec::CascadeConfig,
+    k_quota: usize,
+    decision_provider: &dyn DecisionProvider,
+    telemetry: &mut Telemetry,
+) -> Result<std::collections::BTreeSet<usize>, ProviderError> {
+    let (hits, best) = score_fine_batch_raw(
+        fine_list,
+        chunks,
+        hints,
+        cfg,
+        k_quota,
+        decision_provider,
+        telemetry,
+    )?;
+    let mut seeds = std::collections::BTreeSet::new();
+    for hi in 0..hints.len() {
+        if hits[hi].is_empty() {
+            if let Some((_, best_ci)) = best[hi] {
+                seeds.insert(best_ci);
+            }
+        } else {
+            seeds.extend(hits[hi].iter().copied());
+        }
+    }
+    Ok(seeds)
 }
 
 fn build_allowed_labels_block(flagged: &[String], check_map: &BTreeMap<&str, &CheckSpec>) -> String {
@@ -888,5 +1138,259 @@ mod tests {
         assert!(seen.contains("RARE_NEEDLE_SEC_20"), "rare check section must not be starved!");
         assert!(seen.contains("selected from a longer document"), "partial-excerpt framing guard must be present!");
         assert_eq!(res.outcomes["rare"].final_value, "yes");
+    }
+
+    #[test]
+    fn tension_aware_permuted_choice_suppresses_entropy_and_escalates_on_conflict() {
+        struct ChoiceTensionDec {
+            p_pos: f64,
+            p_neg: f64,
+        }
+        impl DecisionProvider for ChoiceTensionDec {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                let mut answers = BTreeMap::new();
+                for k in req.questions.keys() {
+                    if k.ends_with("__tpos") {
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: self.p_pos, confidence: 0.9 });
+                    } else if k.ends_with("__tneg") {
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: self.p_neg, confidence: 0.9 });
+                    } else {
+                        // High entropy (~0.99), tiny margin (0.06) simulating genuinely ambiguous label "C"
+                        let mut probs = BTreeMap::new();
+                        probs.insert("A".into(), 0.32);
+                        probs.insert("B".into(), 0.30);
+                        probs.insert("C".into(), 0.38);
+                        answers.insert(
+                            k.clone(),
+                            DecisionAnswer::Choice {
+                                choice: "C".into(),
+                                confidence: 0.38,
+                                probabilities: probs,
+                            },
+                        );
+                    }
+                }
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        struct OverrideFront;
+        impl FrontierProvider for OverrideFront {
+            fn generate(&self, _req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
+                Ok(FrontierResponse {
+                    text: r#"{"verdict":"A"}"#.into(),
+                    usage: ApiUsage::default(),
+                    model: "gemini-4-helium".into(),
+                })
+            }
+        }
+
+        let mut criteria = BTreeMap::new();
+        criteria.insert("A".into(), "Covered".into());
+        criteria.insert("B".into(), "Not covered".into());
+        criteria.insert("C".into(), "Ambiguous".into());
+        let mk_pack = |doc_ev: Option<f64>| CascadePack {
+            name: "ins_tension".into(),
+            description: String::new(),
+            config: CascadeConfig {
+                max_norm_entropy: 0.50,
+                min_tension: 0.25,
+                doc_ev_threshold: doc_ev,
+                ..Default::default()
+            },
+            checks: vec![CheckSpec::PermutedChoice {
+                key: "verdict".into(),
+                instructions: "Is claim covered?".into(),
+                criteria: criteria.clone(),
+                n_orders: 1,
+                seed: 7,
+                tension_pos_instructions: Some("Evidence supports coverage?".into()),
+                tension_neg_instructions: Some("Evidence supports exclusion?".into()),
+                tension_threshold: Some(0.20),
+                tension_only: true,
+            }],
+        };
+
+        // 1. High entropy, low tension -> stays on fast tier ("C"), zero frontier calls!
+        let mut l1 = ProvenanceLedger::new();
+        l1.add_evidence(EvidenceItem::new("policy", "ambiguous wording"));
+        let r1 = run_cascade(&mk_pack(None), &mut l1, &ChoiceTensionDec { p_pos: 0.05, p_neg: 0.02 }, &OverrideFront).unwrap();
+        assert!(r1.flagged_checks.is_empty());
+        assert_eq!(r1.outcomes["verdict"].final_value, "C");
+        assert_eq!(r1.outcomes["verdict"].scores["tension"], 0.02);
+        assert_eq!(r1.telemetry.frontier_calls, 0);
+
+        // 2. High entropy, high tension (0.38 >= 0.20) -> escalates to frontier ("A")!
+        let mut l2 = ProvenanceLedger::new();
+        l2.add_evidence(EvidenceItem::new("policy", "conflicting clauses"));
+        let r2 = run_cascade(&mk_pack(None), &mut l2, &ChoiceTensionDec { p_pos: 0.42, p_neg: 0.38 }, &OverrideFront).unwrap();
+        assert_eq!(r2.flagged_checks, vec!["verdict".to_string()]);
+        assert_eq!(r2.outcomes["verdict"].final_value, "A");
+        assert_eq!(r2.telemetry.frontier_calls, 1);
+
+        // 3. doc_ev_threshold uses tension (0.22 < 0.25), NOT norm_entropy (0.99)!
+        let mut l3 = ProvenanceLedger::new();
+        l3.add_evidence(EvidenceItem::new("policy", "mild conflict"));
+        let r3 = run_cascade(&mk_pack(Some(0.25)), &mut l3, &ChoiceTensionDec { p_pos: 0.30, p_neg: 0.22 }, &OverrideFront).unwrap();
+        assert!(r3.flagged_checks.is_empty());
+        assert_eq!(r3.outcomes["verdict"].final_value, "C");
+        assert_eq!(r3.telemetry.frontier_calls, 0);
+    }
+
+    #[test]
+    fn permuted_choice_rejects_half_configured_tension_probe() {
+        let mut criteria = BTreeMap::new();
+        criteria.insert("A".into(), "Yes".into());
+        criteria.insert("B".into(), "No".into());
+        let pack = CascadePack {
+            name: "bad".into(),
+            description: String::new(),
+            config: CascadeConfig::default(),
+            checks: vec![CheckSpec::PermutedChoice {
+                key: "q".into(),
+                instructions: "pick".into(),
+                criteria,
+                n_orders: 1,
+                seed: 1,
+                tension_pos_instructions: Some("pos?".into()),
+                tension_neg_instructions: None,
+                tension_threshold: None,
+                tension_only: true,
+            }],
+        };
+        let mut ledger = ProvenanceLedger::new();
+        ledger.add_evidence(EvidenceItem::new("doc", "hello"));
+        let err = run_cascade(&pack, &mut ledger, &FakeDec { calls: RefCell::new(0) }, &FakeFront).unwrap_err();
+        assert!(err.to_string().contains("tension_pos_instructions"));
+    }
+
+    #[test]
+    fn recursive_stage_b_refines_over_budget_candidates_and_rescues_batch2_needle() {
+        struct StageBDec {
+            stage_b_calls: RefCell<usize>,
+        }
+        impl DecisionProvider for StageBDec {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                let mut answers = BTreeMap::new();
+                for k in req.questions.keys() {
+                    if k == "audit" {
+                        // Uncertain -> triggers slicing
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: 0.50, confidence: 0.50 });
+                    } else if let Some(rest) = k.strip_prefix('c') {
+                        // Stage A: keep ~20 sections (indices 10..=29 => 60 fine chunks > max_q=40!)
+                        let gi: usize = rest.parse().unwrap_or(0);
+                        let p = if (15..=34).contains(&gi) { 0.80 } else { 0.01 };
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: p, confidence: 0.9 });
+                    } else if let Some(rest) = k.strip_prefix("f0_c") {
+                        // Stage B fine scoring: 2 weak hits in batch 1 (chunks 46, 52),
+                        // 2 weak hits in batch 2 (chunks 78, 82), and true needle at chunk 95!
+                        *self.stage_b_calls.borrow_mut() += 0; // counted below
+                        let ci: usize = rest.parse().unwrap_or(0);
+                        let p = match ci {
+                            95 => 0.98,
+                            46 => 0.30,
+                            52 => 0.25,
+                            78 => 0.22,
+                            82 => 0.21,
+                            _ => 0.02,
+                        };
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: p, confidence: 0.9 });
+                    } else {
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: 0.02, confidence: 0.9 });
+                    }
+                }
+                if req.questions.keys().any(|k| k.starts_with("f0_c")) {
+                    *self.stage_b_calls.borrow_mut() += 1;
+                }
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        struct CaptureFront {
+            seen: RefCell<String>,
+        }
+        impl FrontierProvider for CaptureFront {
+            fn generate(&self, req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
+                *self.seen.borrow_mut() = req.input.clone();
+                Ok(FrontierResponse {
+                    text: r#"{"audit":"yes"}"#.into(),
+                    usage: ApiUsage::default(),
+                    model: "gemini-4-helium".into(),
+                })
+            }
+        }
+
+        let mut ledger = ProvenanceLedger::new();
+        let long_doc = (0..120)
+            .map(|i| {
+                if i == 0 {
+                    format!("PREAMBLE_ANCHOR_0 agreement {}", "header ".repeat(110))
+                } else if i == 95 {
+                    format!("NEEDLE_CHUNK_95 explicit audit rights {}", "terms ".repeat(110))
+                } else {
+                    format!("Chunk_{i} filler {}", "boilerplate ".repeat(65))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        ledger.add_evidence(EvidenceItem::new("contract", long_doc));
+
+        let pack = CascadePack {
+            name: "stage_b_test".into(),
+            description: String::new(),
+            config: CascadeConfig {
+                slice_min_chars: 10_000,
+                slice_chunk_chars: 850,
+                slice_overlap_chars: 0,
+                slice_max_questions_per_call: 40,
+                slice_per_check_k: 2,
+                slice_neighbor_window: 1,
+                max_slice_chunks: 25,
+                slice_preamble_anchor: true,
+                ..Default::default()
+            },
+            checks: vec![CheckSpec::Noul {
+                key: "audit".into(),
+                instructions: "Has audit rights?".into(),
+                threshold: 0.5,
+            }],
+        };
+
+        let dec = StageBDec { stage_b_calls: RefCell::new(0) };
+        let front = CaptureFront { seen: RefCell::new(String::new()) };
+        let res = run_cascade(&pack, &mut ledger, &dec, &front).unwrap();
+        let seen = front.seen.borrow();
+        assert!(*dec.stage_b_calls.borrow() >= 3, "expected 2 tournament batches + 1 calibrated cross-batch pass");
+        assert!(seen.contains("PREAMBLE_ANCHOR_0"), "chunk 0 preamble must stay anchored!");
+        assert!(seen.contains("NEEDLE_CHUNK_95"), "batch-2 needle must survive recursive Stage-B tournament!");
+        assert!(res.chars_saved_pct > 85.0, "expected >85% chars saved, got {}", res.chars_saved_pct);
+        assert!(res.trace.iter().any(|ev| ev.get("node").and_then(|v| v.as_str()) == Some("CascadeStageB")));
+    }
+
+    #[test]
+    fn recursive_stage_b_terminates_when_candidates_do_not_shrink() {
+        struct AllHighDec;
+        impl DecisionProvider for AllHighDec {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                let answers = req
+                    .questions
+                    .keys()
+                    .map(|k| (k.clone(), DecisionAnswer::Noul { noul: 0.90, confidence: 0.90 }))
+                    .collect();
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        let chunks: Vec<(String, String)> = (0..10)
+            .map(|i| ("doc".into(), format!("Chunk {i} {}", "text ".repeat(300))))
+            .collect();
+        let cands: Vec<usize> = (0..10).collect();
+        let hints = vec![("k".into(), "hint".into())];
+        let cfg = CascadeConfig {
+            slice_per_check_k: 10,
+            slice_neighbor_window: 0,
+            ..Default::default()
+        };
+        let mut tel = Telemetry::default();
+        let (out, rounds) = refine_chunks_recursive(cands, &chunks, &hints, &cfg, 8, &AllHighDec, &mut tel).unwrap();
+        assert_eq!(rounds, 1);
+        assert_eq!(out.len(), 10);
     }
 }

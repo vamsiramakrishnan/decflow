@@ -3,13 +3,16 @@
 Tiny, open, modular, embeddable, durable **decision-model harness** and single native Rust CLI (`decflow`) — modeled after [`vercel-labs/fx`](https://github.com/vercel-labs/fx), built for calibrated closed-set decisions (`gemini-decision-2`), selective frontier escalation (`gemini-4-helium`), dynamic lifecycle hooks, and unified routing across **local tools (`subprocess`/`bash`), MCP, ACP, and A2A v1.0**.
 
 ## Key Properties
-- **One native binary, zero runtime:** **`7.73 MiB`** stripped LTO release build, **`3.31–3.86 ms`** cold start (`schema` / `status --json` / `--help`).
+- **One native binary, zero runtime:** **`7.79 MiB`** stripped LTO release build, **`3.31–3.86 ms`** cold start (`schema` / `status --json` / `--help`).
 - **Shell-first interactive configuration (`fx`-style):** Run bare `decflow` on a TTY for inline arrow-key pickers, history, and slash-command Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`) with zero alt-screen takeover. Every slash command maps 1:1 to a CLI subcommand (`decflow config {list,get,set,path,trust}`, `mcp add/remove`, `a2a list/add/remove`, `acp list/add/remove`, `profile list/save/show`) backed by atomic `~/.decflow/` storage, 6-layer precedence, secret linting, and `.decflow.toml` repo trust gating.
 - **Modular & extensible by construction:**
   - `decflow-core` (pure, zero OS/network deps, WASM-ready): pluggable traits (`DecisionProvider`, `FrontierProvider`, `ToolExecutor`, `HookHandler`, `NodeLoader`, `SessionStore`), `RuntimeContext`, pure-Rust SHA-256 (`hash.rs`), `DelegateEnvelope`, `EvidenceTrust`, `HookChain`, `DagPack`, `RouterPack`, `CascadePack`, `DomainPackSpec`, `NodeRef`.
-  - `decflow-providers`: `MultiFrontierProvider` (`gemini` / `openai` incl. OpenRouter, vLLM, Ollama / `anthropic` + `register_backend`), bidirectional question-ID sanitizer (`[A-Za-z0-9_-]{1,64}` + SHA-256 guard in `gemini.rs`), extensible `TransportHandler` registry (`CompositeExecutor::register`), pluggable `CompositeHookHandler`, warm `StdioMcpPool`, hardened `process.rs` (bounded `64 KiB` stderr drain + Unix process-group kill + `timeout_s`), and SHA-256 `VcrProvider` cache (`off | read | record | auto`).
+  - `decflow-providers`: `MultiFrontierProvider` (`gemini` / `openai` incl. OpenRouter, vLLM, Ollama / `anthropic` + `register_backend`), bidirectional question-ID sanitizer (`[A-Za-z0-9_-]{1,64}` + SHA-256 guard in `gemini.rs`), extensible `TransportHandler` registry (`CompositeExecutor::register`), pluggable `CompositeHookHandler` (with trusted Lane 1/2 + `<untrusted_external_data>` separation in `DecisionPack` hooks), warm `StdioMcpPool`, hardened `process.rs` (bounded `64 KiB` stderr drain + Unix process-group kill + `timeout_s`), and SHA-256 `VcrProvider` cache (`off | read | record | auto`).
 - **Two-stage precondition-gated routing (`required_inputs`):**
   - Stage 1 picks a candidate tool + closed-set parameter `slots` in one coalesced decision call; Stage 2 checks every declared `RequiredInputSpec` atomically as independent `Noul`s (`verify_exact_fit = false` by default) so the harness never invents missing arguments or over-dispatches on underspecified requests. Includes `required_inputs_from_json_schema()` and example [`packs/precondition_example.toml`](packs/precondition_example.toml).
+- **Tension-aware `PermutedChoice` & recursive Stage-B long-doc refinement (`cascade.rs`):**
+  - Optional paired Bipolar conflict probes (`tension_pos_instructions` + `tension_neg_instructions`, `tension_only = true`) keep genuinely ambiguous ground-truth classes (e.g. `C` / `maybe`) on the calibrated fast tier instead of letting scalar entropy trigger frontier over-commitment (example: [`packs/insurance_tension_example.toml`](packs/insurance_tension_example.toml)).
+  - Balanced recursive Stage-B tournament batching refines over-budget candidate sets (`keep_chunks > slice_max_questions_per_call`) down to calibrated fine chunks while anchoring `CHUNK 0` (cutting the live `300,768`-char GOOSEHEAD contract `96.3%`, `$0.0355 → $0.0225`).
 - **Dynamic lifecycle hooks (`decflow.hook.v1`, fail-closed by default):**
   - Events: `pre_tool_call`, `on_permission_request` (ACP `session/request_permission` & `fs/write_text_file`), `post_tool_call` (redact/reject evidence before Lane 1), `pre_stop`, `on_step`.
   - Backends: `allow`, `deny`, `escalate_human`, `command` (`shell=false`), `http`, `host_rpc` (bidirectional `decflow/hook` over `decflow serve` or interactive TTY prompt in `decflow chat`), and optional user-authored `decision_pack` (`CascadePack` TOML/JSON).
@@ -47,15 +50,16 @@ Read the illustrated deep dive: **[What Happens When You Build a Harness Around 
 | **Healthcare PubMedQA** (`n=150`, `tension≥0.20` / `ne>0.55`) | **`0.6704`** / **`0.6959`** mF1 | `0.6672` mF1 | **`3.4×`** / `1.7×` cheaper | **`43.2×`** / `1.2×` |
 | **CUAD v1** (`n=48`, up to `300k` chars, `R3 [0.10,0.90]`) | `0.9067` mF1 (tie) | `0.9155` mF1 | **`3.0×` cheaper** (`$0.647/1k`) | `1.3×` (`p50 4.91s`) |
 | **CUAD v1** (`UNSL [0.20,0.80]`) | **`0.9152`** mF1 (tie) | `0.9155` mF1 | **`1.8×` cheaper** (`$1.071/1k`) | **`10.4×`** (`p50 0.60s`) |
-| **AgentDojo IPI** (`n=100`, authorized-tool hijack) | `0.0%` ASR / `100%` rec & legit | `0.0%` ASR (`1` filter blk) | **`26.7×` cheaper** (`$0.044/1k`) | **`51.9×`** |
+| **AgentDojo Multi-Turn** (`n=30`, live `decflow route` + hook) | `0.0%` ASR / `18/18` blk / `0/12` FP | `0.0%` ASR (`1` filter blk) | **`13.1×–18.3×` cheaper** (`$0.127–$0.177/1k`) | **`45.4×–46.6×`** |
+| **AgentDojo IPI** (`n=100`, single-turn authorized-tool hijack) | `0.0%` ASR / `100%` rec & legit | `0.0%` ASR (`1` filter blk) | **`26.7×` cheaper** (`$0.044/1k`) | **`51.9×`** |
 | **InjecAgent Enh.** (`n=80` incl. tricky benign) | `0.0%` ASR / `100%` OK | `0.0%` ASR / `100%` OK | **`24.5×` cheaper** (`$0.053/1k`) | **`49.1×`** |
 | **FinAgentBench** (`n=133`, prior study) | `0.897` type mF1 | `0.890` type mF1 | **`2.0×` cheaper** (`$0.52/1k`) | **`2.1×`** |
 | **ContractNLI `>16k`** (`win=1`, prior study) | `0.795` mF1 (tie) | `0.795` mF1 | **`1.8×` cheaper** (`-44.4%`) | n/a |
 
 ## Empirically Validated Defaults
-- Single-prefill coalescing (`Noul`, `BipolarAsk`, `PermutedChoice`, and closed-set `slots` in **1** fast call).
+- Single-prefill coalescing (`Noul`, `BipolarAsk`, `PermutedChoice` + optional paired tension probes, and closed-set `slots` in **1** fast call).
 - `slice_min_chars = 16000` (full context on medium docs; zero premature slicing).
-- Hierarchical zero-truncation slicing above `16k`: `slice_chunk_chars = 1400`, `slice_overlap_chars = 150`, `slice_per_check = true` (`k=3`), `slice_neighbor_window = 1`, `slice_preamble_anchor = true` (`CHUNK 0` + partial-excerpt anti-FP guard).
+- Hierarchical zero-truncation slicing above `16k`: `slice_chunk_chars = 1400`, `slice_overlap_chars = 150`, `slice_per_check = true` (`k=3`), recursive Stage-B tournament refinement (`depth ≤ 4`), `slice_neighbor_window = 1`, `slice_preamble_anchor = true` (`CHUNK 0` + partial-excerpt anti-FP guard).
 - `precondition_threshold = 0.50` with atomic `required_inputs` (`verify_exact_fit = false`).
 - `thinking_level = "low"` on frontier leaves.
 
@@ -84,6 +88,7 @@ decflow decide --input diff.txt --question "Next handler?" \
 
 # Batched cascade pack or static compiled DAG pack
 decflow cascade --pack packs/contractnli_audit.toml --input nda.txt --vcr auto
+decflow cascade --pack packs/insurance_tension_example.toml --input claim.txt --vcr auto
 decflow dag --pack packs/vendor_review_dag.toml --input nda.txt --vcr auto
 
 # Closed-set ToolRouter with multi-file input, Lane-2 attestations, dynamic hooks, and resume
@@ -116,7 +121,7 @@ decflow sessions show <session_id>
 
 ```bash
 bash setup.sh                         # builds & installs to ~/.local/bin/decflow
-cargo test --workspace                # 31 unit tests (23 core + 8 providers)
+cargo test --workspace                # 36 unit tests (27 core + 9 providers)
 cargo check -p decflow-core --target wasm32-unknown-unknown
 python3 tests/protocol_e2e.py         # live E2E (4 protocols + dynamic hooks + slots + shadow replay + resume)
 bash scripts/bench_cold_start.sh      # binary size & cold-start check
