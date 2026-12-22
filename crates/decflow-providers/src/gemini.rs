@@ -48,26 +48,8 @@ impl GeminiProvider {
 
     fn post_json(&self, path: &str, body: &Value) -> Result<Value, ProviderError> {
         let url = format!("{}{path}", self.base_url);
-        let resp = self
-            .agent
-            .post(&url)
-            .set("x-goog-api-key", &self.api_key)
-            .set("Content-Type", "application/json")
-            .send_json(body.clone());
-
-        match resp {
-            Ok(ok) => ok
-                .into_json::<Value>()
-                .map_err(|e| ProviderError::Protocol(format!("invalid JSON body: {e}"))),
-            Err(ureq::Error::Status(code, r)) => {
-                let text = r.into_string().unwrap_or_default();
-                let snippet: String = text.chars().take(500).collect();
-                Err(ProviderError::Transport(format!("HTTP {code} from {path}: {snippet}")))
-            }
-            Err(ureq::Error::Transport(t)) => {
-                Err(ProviderError::Transport(format!("request to {path} failed: {t}")))
-            }
-        }
+        let request = self.agent.post(&url).set("x-goog-api-key", &self.api_key);
+        crate::http::post_json(request, body, path)
     }
 }
 

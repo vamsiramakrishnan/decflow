@@ -214,7 +214,7 @@ impl FrontierBackend for OpenAiCompatBackend {
             .timeout_connect(Duration::from_secs(10))
             .timeout_read(Duration::from_secs(120))
             .build();
-        let mut http_req = agent.post(&url).set("Content-Type", "application/json");
+        let mut http_req = agent.post(&url);
         if let Some(tok) = api_key {
             http_req = http_req.set("Authorization", &format!("Bearer {tok}"));
         }
@@ -231,20 +231,7 @@ impl FrontierBackend for OpenAiCompatBackend {
             }
         }
 
-        let raw: Value = match http_req.send_json(body) {
-            Ok(r) => r
-                .into_json()
-                .map_err(|e| ProviderError::Protocol(format!("invalid OpenAI-compat JSON: {e}")))?,
-            Err(ureq::Error::Status(code, r)) => {
-                return Err(ProviderError::Transport(format!(
-                    "OpenAI-compat HTTP {code} from {url}: {}",
-                    r.into_string().unwrap_or_default()
-                )));
-            }
-            Err(ureq::Error::Transport(t)) => {
-                return Err(ProviderError::Transport(format!("POST {url} failed: {t}")));
-            }
-        };
+        let raw = crate::http::post_json(http_req, &body, &url)?;
 
         let text = raw
             .get("choices")
@@ -311,26 +298,11 @@ impl FrontierBackend for AnthropicBackend {
             "max_tokens": 2048,
             "messages": [{ "role": "user", "content": req.input }],
         });
-        let raw: Value = match agent
+        let request = agent
             .post(&url)
-            .set("Content-Type", "application/json")
             .set("x-api-key", &api_key)
-            .set("anthropic-version", "2023-06-01")
-            .send_json(body)
-        {
-            Ok(r) => r
-                .into_json()
-                .map_err(|e| ProviderError::Protocol(format!("invalid Anthropic JSON: {e}")))?,
-            Err(ureq::Error::Status(code, r)) => {
-                return Err(ProviderError::Transport(format!(
-                    "Anthropic HTTP {code} from {url}: {}",
-                    r.into_string().unwrap_or_default()
-                )));
-            }
-            Err(ureq::Error::Transport(t)) => {
-                return Err(ProviderError::Transport(format!("POST {url} failed: {t}")));
-            }
-        };
+            .set("anthropic-version", "2023-06-01");
+        let raw = crate::http::post_json(request, &body, &url)?;
 
         let text = raw
             .get("content")

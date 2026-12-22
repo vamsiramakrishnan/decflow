@@ -5,6 +5,7 @@ pub mod composite;
 pub mod config_store;
 pub mod gemini;
 pub mod hooks;
+mod http;
 pub mod llm;
 pub mod mcp;
 pub mod pool;
