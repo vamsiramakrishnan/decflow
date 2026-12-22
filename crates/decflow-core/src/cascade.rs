@@ -13,13 +13,32 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
 
+/// `CheckOutcome::final_value` when the frontier was asked and gave no valid answer.
+pub const UNRESOLVED: &str = "unresolved";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckOutcome {
     pub key: String,
+    /// The fast tier's guess. It is not an answer when the check is unresolved.
     pub fast_value: String,
+    /// One of the check's allowed labels, or `UNRESOLVED`.
     pub final_value: String,
     pub escalated: bool,
     pub scores: BTreeMap<String, f64>,
+    /// Why there is no answer. Present only when the check is unresolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresolved_reason: Option<String>,
+}
+
+impl CheckOutcome {
+    pub fn is_unresolved(&self) -> bool {
+        self.unresolved_reason.is_some()
+    }
+
+    /// The answer, or `None` if the check is unresolved.
+    pub fn answer(&self) -> Option<&str> {
+        (!self.is_unresolved()).then_some(self.final_value.as_str())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +46,9 @@ pub struct CascadeResult {
     pub pack: String,
     pub total_checks: usize,
     pub flagged_checks: Vec<String>,
+    /// Flagged checks the frontier did not answer with an allowed label.
+    #[serde(default)]
+    pub unresolved_checks: Vec<String>,
     pub bypassed_fast: bool,
     pub raw_chars: usize,
     pub sent_chars: usize,
@@ -72,6 +94,7 @@ pub fn run_cascade(
                     final_value: "pending".to_string(),
                     escalated: true,
                     scores: BTreeMap::new(),
+                    unresolved_reason: None,
                 },
             );
         }
@@ -190,6 +213,7 @@ pub fn run_cascade(
                             final_value: val.to_string(),
                             escalated: esc,
                             scores: sc,
+                            unresolved_reason: None,
                         },
                     );
                 }
@@ -239,6 +263,7 @@ pub fn run_cascade(
                             final_value: b.choice,
                             escalated: esc,
                             scores: sc,
+                            unresolved_reason: None,
                         },
                     );
                 }
@@ -338,6 +363,7 @@ pub fn run_cascade(
                             final_value: winner,
                             escalated: esc,
                             scores: sc,
+                            unresolved_reason: None,
                         },
                     );
                 }
@@ -397,6 +423,8 @@ pub fn run_cascade(
     // 4. Batched frontier escalation (unsliced <= slice_min_chars or bypass; ±window sliced > slice_min_chars)
     let mut raw_chars = ledger.render_for_model().chars().count();
     let mut sent_chars = 0usize;
+
+    let mut unresolved: Vec<String> = Vec::new();
 
     if !flagged.is_empty() {
         let (context_text, was_sliced) = if bypassed {
@@ -458,13 +486,18 @@ pub fn run_cascade(
             "usage": fcost,
         }));
 
-        if let Some(obj) = extract_json_object(&fresp.text) {
-            for k in &flagged {
-                if let Some(val) = obj.get(k).and_then(|v| v.as_str()) {
-                    let clean = val.trim().to_string();
-                    if let Some(out) = outcomes.get_mut(k) {
-                        out.final_value = clean;
-                    }
+        let reply = extract_json_object(&fresp.text);
+        for k in &flagged {
+            let (Some(check), Some(out)) = (check_map.get(k.as_str()), outcomes.get_mut(k)) else {
+                continue;
+            };
+            match frontier_label(check, reply.as_ref()) {
+                Ok(label) => out.final_value = label,
+                Err(reason) => {
+                    ledger.log(json!({"node": "CascadeUnresolved", "check": k, "reason": reason}));
+                    out.final_value = UNRESOLVED.to_string();
+                    out.unresolved_reason = Some(reason);
+                    unresolved.push(k.clone());
                 }
             }
         }
@@ -490,6 +523,7 @@ pub fn run_cascade(
         pack: pack.name.clone(),
         total_checks: pack.checks.len(),
         flagged_checks: flagged,
+        unresolved_checks: unresolved,
         bypassed_fast: bypassed,
         raw_chars,
         sent_chars,
@@ -953,22 +987,34 @@ fn build_allowed_labels_block(flagged: &[String], check_map: &BTreeMap<&str, &Ch
     let mut lines = Vec::new();
     for k in flagged {
         if let Some(ch) = check_map.get(k.as_str()) {
-            let lbls = match ch {
-                CheckSpec::Noul { .. } => "yes | no".to_string(),
-                CheckSpec::Bipolar {
-                    pos_label,
-                    neg_label,
-                    default_label,
-                    ..
-                } => format!("{pos_label} | {neg_label} | {default_label}"),
-                CheckSpec::PermutedChoice { criteria, .. } => {
-                    criteria.keys().cloned().collect::<Vec<_>>().join(" | ")
-                }
-            };
+            let lbls = ch.allowed_labels().join(" | ");
             lines.push(format!("- {k}: [{lbls}]"));
         }
     }
     format!("ALLOWED LABELS:\n{}\n", lines.join("\n"))
+}
+
+/// The allowed label the frontier gave for `check`, in the pack's own spelling, or why there
+/// is none. Case and surrounding spaces are ignored if that leaves exactly one match.
+fn frontier_label(
+    check: &CheckSpec,
+    reply: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Result<String, String> {
+    let reply = reply.ok_or("frontier reply was not a JSON object")?;
+    let value = reply.get(check.key()).ok_or("frontier reply omitted this check")?;
+    let given = value.as_str().ok_or("frontier value was not a string label")?.trim();
+    let labels: std::collections::BTreeSet<&str> = check.allowed_labels().into_iter().collect();
+    if labels.contains(given) {
+        return Ok(given.to_string());
+    }
+    let mut close = labels.iter().filter(|l| l.trim().to_lowercase() == given.to_lowercase());
+    match (close.next(), close.next()) {
+        (Some(label), None) => Ok(label.to_string()),
+        _ => Err(format!(
+            "frontier label {:?} is not allowed",
+            given.chars().take(80).collect::<String>()
+        )),
+    }
 }
 
 pub fn extract_json_object(raw: &str) -> Option<serde_json::Map<String, serde_json::Value>> {

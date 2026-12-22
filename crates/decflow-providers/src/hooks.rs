@@ -2,7 +2,7 @@ use crate::gemini::GeminiProvider;
 use crate::llm::MultiFrontierProvider;
 use crate::process::run_command_with_timeout;
 use decflow_core::{
-    matches_outcome_predicate, parse_pack, run_cascade, CascadePack, EvidenceItem, EvidenceTrust,
+    matches_outcome_predicate, parse_pack, run_cascade, CascadePack, CascadeResult, EvidenceItem, EvidenceTrust,
     HookBackend, HookContext, HookEventKind, HookHandler, HookSpec, HookVerdict, ProvenanceLedger,
     ProviderError,
 };
@@ -199,46 +199,62 @@ impl HookHandler for CompositeHookHandler {
                 })?;
                 let mut ledger = build_decision_hook_ledger(ctx);
                 let res = run_cascade(&cpack, &mut ledger, provider.as_ref(), provider.as_ref())?;
-                let values: BTreeMap<String, String> = res
-                    .outcomes
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.final_value.clone()))
-                    .collect();
-                let mut meta = BTreeMap::new();
-                meta.insert("outcomes".into(), serde_json::to_value(&res.outcomes).unwrap_or(Value::Null));
-                meta.insert("telemetry".into(), serde_json::to_value(&res.telemetry).unwrap_or(Value::Null));
-
-                if deny_if_any.iter().any(|p| matches_outcome_predicate(p, &values)) {
-                    let mut v = HookVerdict::deny(&hook.id, format!("matched deny predicate in {}", cpack.name));
-                    v.metadata = meta;
-                    return Ok(v);
-                }
-                if escalate_if_any.iter().any(|p| matches_outcome_predicate(p, &values)) {
-                    let mut v = HookVerdict::escalate(&hook.id, format!("matched escalate predicate in {}", cpack.name));
-                    v.metadata = meta;
-                    return Ok(v);
-                }
-                if *escalate_on_uncertain && !res.flagged_checks.is_empty() {
-                    let mut v = HookVerdict::escalate(
-                        &hook.id,
-                        format!("uncertain checks in {}: {:?}", cpack.name, res.flagged_checks),
-                    );
-                    v.metadata = meta;
-                    return Ok(v);
-                }
-                if !pass_if_all.is_empty()
-                    && pass_if_all.iter().all(|p| matches_outcome_predicate(p, &values))
-                {
-                    let mut v = HookVerdict::allow(&hook.id);
-                    v.metadata = meta;
-                    return Ok(v);
-                }
-                let mut v = HookVerdict::defer(&hook.id);
-                v.metadata = meta;
-                Ok(v)
+                Ok(decision_pack_verdict(
+                    &hook.id,
+                    &res,
+                    pass_if_all,
+                    deny_if_any,
+                    escalate_if_any,
+                    *escalate_on_uncertain,
+                ))
             }
         }
     }
+}
+
+/// Turn a hook pack's result into a verdict. A check without an answer cannot satisfy any
+/// predicate, and the hook escalates instead of allowing or deferring, whatever
+/// `escalate_on_uncertain` says.
+fn decision_pack_verdict(
+    hook_id: &str,
+    res: &CascadeResult,
+    pass_if_all: &[String],
+    deny_if_any: &[String],
+    escalate_if_any: &[String],
+    escalate_on_uncertain: bool,
+) -> HookVerdict {
+    let values: BTreeMap<String, String> = res
+        .outcomes
+        .iter()
+        .filter_map(|(k, o)| o.answer().map(|a| (k.clone(), a.to_string())))
+        .collect();
+    let matches_any = |preds: &[String]| preds.iter().any(|p| matches_outcome_predicate(p, &values));
+    let mut verdict = if matches_any(deny_if_any) {
+        HookVerdict::deny(hook_id, format!("matched deny predicate in {}", res.pack))
+    } else if !res.unresolved_checks.is_empty() {
+        HookVerdict::escalate(
+            hook_id,
+            format!("no valid answer for checks in {}: {:?}", res.pack, res.unresolved_checks),
+        )
+    } else if matches_any(escalate_if_any) {
+        HookVerdict::escalate(hook_id, format!("matched escalate predicate in {}", res.pack))
+    } else if escalate_on_uncertain && !res.flagged_checks.is_empty() {
+        HookVerdict::escalate(
+            hook_id,
+            format!("uncertain checks in {}: {:?}", res.pack, res.flagged_checks),
+        )
+    } else if !pass_if_all.is_empty()
+        && pass_if_all.iter().all(|p| matches_outcome_predicate(p, &values))
+    {
+        HookVerdict::allow(hook_id)
+    } else {
+        HookVerdict::defer(hook_id)
+    };
+    verdict.metadata = BTreeMap::from([
+        ("outcomes".into(), serde_json::to_value(&res.outcomes).unwrap_or(Value::Null)),
+        ("telemetry".into(), serde_json::to_value(&res.telemetry).unwrap_or(Value::Null)),
+    ]);
+    verdict
 }
 
 /// Build a quarantined `ProvenanceLedger` for `HookBackend::DecisionPack`.
@@ -298,7 +314,56 @@ fn build_decision_hook_ledger(ctx: &HookContext) -> ProvenanceLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use decflow_core::{HookAction, HookEventKind, HookFailMode, ToolTransport};
+    use decflow_core::{
+        ApiUsage, DecisionAnswer, DecisionProvider, DecisionRequest, DecisionResponse,
+        FrontierProvider, FrontierRequest, FrontierResponse, HookAction, HookEventKind,
+        HookFailMode, ToolTransport,
+    };
+
+    /// Fast tier: `clear` is a sure yes, everything else is uncertain. Frontier: a fixed reply.
+    struct Scripted(&'static str);
+    impl DecisionProvider for Scripted {
+        fn decide(&self, r: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+            let answers = r
+                .questions
+                .keys()
+                .map(|k| {
+                    let noul = if k == "clear" { 1.0 } else { 0.5 };
+                    (k.clone(), DecisionAnswer::Noul { noul, confidence: 0.9 })
+                })
+                .collect();
+            Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+        }
+    }
+    impl FrontierProvider for Scripted {
+        fn generate(&self, _: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
+            Ok(FrontierResponse { text: self.0.into(), usage: ApiUsage::default(), model: "m".into() })
+        }
+    }
+
+    #[test]
+    fn decision_pack_never_allows_or_defers_on_an_unresolved_check() {
+        let pack: CascadePack = parse_pack(
+            "name='h'\n[[checks]]\nkind='noul'\nkey='clear'\ninstructions='i'\n[[checks]]\nkind='noul'\nkey='safe'\ninstructions='i'",
+            "toml",
+        )
+        .unwrap();
+        let verdict = |reply: &'static str, pass: &[&str], deny: &[&str]| {
+            let p = Scripted(reply);
+            let res = run_cascade(&pack, &mut ProvenanceLedger::new(), &p, &p).unwrap();
+            let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            decision_pack_verdict("h", &res, &own(pass), &own(deny), &[], false).action
+        };
+        // The fast guess for `safe` is "yes", so each of these used to allow or defer.
+        for bad in ["no json", "{}", r#"{"safe":"probably"}"#] {
+            assert_eq!(verdict(bad, &["safe"], &[]), HookAction::EscalateHuman, "{bad}");
+            assert_eq!(verdict(bad, &["clear"], &[]), HookAction::EscalateHuman, "{bad}");
+            assert_eq!(verdict(bad, &["safe=unresolved"], &[]), HookAction::EscalateHuman, "{bad}");
+            assert_eq!(verdict(bad, &[], &["clear"]), HookAction::Deny, "{bad}");
+        }
+        assert_eq!(verdict(r#"{"safe":"yes"}"#, &["safe"], &[]), HookAction::Allow);
+        assert_eq!(verdict(r#"{"safe":"no"}"#, &["safe"], &[]), HookAction::Defer);
+    }
 
     #[test]
     fn decision_hook_ledger_separates_trusted_request_and_untrusted_output() {

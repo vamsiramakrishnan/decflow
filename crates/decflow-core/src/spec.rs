@@ -63,6 +63,17 @@ impl CheckSpec {
         }
     }
 
+    /// Every label a valid answer to this check may have.
+    pub fn allowed_labels(&self) -> Vec<&str> {
+        match self {
+            CheckSpec::Noul { .. } => vec!["yes", "no"],
+            CheckSpec::Bipolar { pos_label, neg_label, default_label, .. } => {
+                vec![pos_label, neg_label, default_label]
+            }
+            CheckSpec::PermutedChoice { criteria, .. } => criteria.keys().map(String::as_str).collect(),
+        }
+    }
+
     pub fn slice_hint(&self) -> String {
         match self {
             CheckSpec::Noul { instructions, .. } | CheckSpec::PermutedChoice { instructions, .. } => {

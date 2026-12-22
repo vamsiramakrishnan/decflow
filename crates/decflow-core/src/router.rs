@@ -1,4 +1,4 @@
-use crate::cascade::run_cascade;
+use crate::cascade::{run_cascade, UNRESOLVED};
 use crate::dag::run_dag;
 use crate::engine::run_domain_pack;
 use crate::hash::compute_execution_id;
@@ -1520,11 +1520,13 @@ fn execute_single_tool(
                 }
                 NodeRef::Dag(dag_pack) => {
                     let sub_res = run_dag(&dag_pack, ledger, ctx.decision, ctx.frontier)?;
-                    let sub_summary: BTreeMap<String, String> = sub_res
+                    let mut sub_summary: BTreeMap<String, String> = sub_res
                         .outcomes
                         .iter()
                         .map(|(k, v)| (k.clone(), v.final_value.clone()))
                         .collect();
+                    // Tell the parent about nodes that could not be decided, not only those that ran.
+                    sub_summary.extend(sub_res.blocked.iter().map(|k| (k.clone(), UNRESOLVED.to_string())));
                     let ev_t = serde_json::to_string(&sub_summary).unwrap_or_default();
                     ledger.add_evidence(EvidenceItem::new_model_derived(src.clone(), ev_t.clone()).with_hint(tool.id.clone()));
                     (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, EvidenceTrust::ModelDerived, sub_res.telemetry)

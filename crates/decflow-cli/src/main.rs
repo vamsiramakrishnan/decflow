@@ -568,7 +568,7 @@ fn exec_cascade(
     let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
     if let Ok(mut store) = JsonlSessionStore::open(&sid) {
         if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
-            let _ = rec.emit("cascade", json!({"id": id, "pack": pack.name, "telemetry": res.telemetry, "flagged": res.flagged_checks}));
+            let _ = rec.emit("cascade", json!({"id": id, "pack": pack.name, "telemetry": res.telemetry, "flagged": res.flagged_checks, "unresolved": res.unresolved_checks}));
         }
     }
     Ok(json!({"session_id": sid, "id": id, "result": res}))
@@ -604,7 +604,7 @@ fn exec_dag(
     let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
     if let Ok(mut store) = JsonlSessionStore::open(&sid) {
         if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
-            let _ = rec.emit("dag", json!({"id": id, "pack": pack.name, "waves": res.waves, "skipped": res.skipped, "telemetry": res.telemetry}));
+            let _ = rec.emit("dag", json!({"id": id, "pack": pack.name, "waves": res.waves, "skipped": res.skipped, "unresolved": res.unresolved, "blocked": res.blocked, "telemetry": res.telemetry}));
         }
     }
     let mut out = json!({"session_id": sid, "id": id, "result": res});

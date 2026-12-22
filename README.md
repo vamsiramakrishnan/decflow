@@ -37,6 +37,8 @@ Tiny, open, modular, embeddable, durable **decision-model harness** and single n
   - Tool outputs are stamped `EvidenceTrust::ExternalUntrusted` and wrapped inside `<untrusted_external_data>` delimiters in Lane 1.
   - Text written by a model step (cascade, DAG, domain, sub-router or frontier result) is stamped `EvidenceTrust::ModelDerived` and wrapped inside `<model_derived>`. A sub-router that relays tool output keeps it `ExternalUntrusted`. Wrapper tags inside either kind of text are escaped.
   - `mutating=true` tools stay hidden unless `--allow-mutating` is passed; every `ToolSpec` carries explicit `idempotent`.
+  - A tool interrupted mid-run is re-run on resume under its original `execution_id` if it is idempotent. Otherwise it is escalated to a human and not run again.
+  - A frontier reply that is not JSON, omits a check, or uses a label outside the allowed set leaves that check `unresolved`; the fast guess is not reported as the answer.
   - Durable append-only JSONL logs (`~/.decflow/sessions/<id>/events.jsonl`) with crash-safe **`--resume`** and offline **`replay`**.
 
 ## Benchmarks & Engineering Writeup

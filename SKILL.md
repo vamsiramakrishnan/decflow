@@ -30,6 +30,8 @@ decflow serve --hooks packs/hooks_example.toml
 - Tool outputs are stamped `EvidenceTrust::ExternalUntrusted` and rendered inside `<untrusted_external_data>` blocks in Lane 1. Model-written results are `EvidenceTrust::ModelDerived` and rendered inside `<model_derived>` blocks.
 - Stage-2 `required_inputs` precondition checks (atomic per-parameter `Noul`s, `verify_exact_fit = false` default) prevent over-dispatch and argument fabrication when inputs are missing.
 - Long-doc cascades (`>16k` chars) use overlapping chunks, zero-truncation balanced sections, per-check quota selection, `CHUNK 0` preamble anchoring, and a partial-excerpt confirmation-bias guard; `gemini.rs` sanitizes question IDs to `[A-Za-z0-9_-]{1,64}`.
+- If the frontier gives no valid answer for a flagged check, `final_value` is `unresolved` with an `unresolved_reason`; it is listed in `unresolved_checks` (cascade) or `unresolved` (DAG). `fast_value` is only the fast tier's guess. A `decision_pack` hook with an unresolved check denies or escalates.
+- `--resume` re-runs an interrupted idempotent tool under its original `execution_id`. An interrupted non-idempotent tool, or tool output a `post_tool_call` hook escalated, stops the resumed run and is listed in `escalated`.
 - Permissions are dynamically definable via fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`, `post_tool_call`, `pre_stop`, `on_step`).
 - `.decflow.toml` cannot override `model`/`provider` and cannot enable `allow_mutating` or repo hooks until `decflow config trust`.
 - Plaintext secrets are rejected by `ConfigStore`; store only env var names in `auth_env`.

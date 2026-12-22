@@ -36,7 +36,14 @@ pub struct DagPack {
 pub struct DagResult {
     pub pack: String,
     pub waves: Vec<Vec<String>>,
+    /// Nodes whose `when` guard did not match.
     pub skipped: Vec<String>,
+    /// Nodes that ran and have no valid answer (see `CheckOutcome::is_unresolved`).
+    #[serde(default)]
+    pub unresolved: Vec<String>,
+    /// Nodes that did not run because a `when` guard depends on an unresolved or blocked node.
+    #[serde(default)]
+    pub blocked: Vec<String>,
     pub outcomes: BTreeMap<String, CheckOutcome>,
     pub telemetry: Telemetry,
 }
@@ -112,6 +119,8 @@ pub fn run_dag(
     let by_id: BTreeMap<&str, &DagNode> = pack.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let mut outcomes: BTreeMap<String, CheckOutcome> = BTreeMap::new();
     let mut skipped: Vec<String> = Vec::new();
+    let mut unresolved: Vec<String> = Vec::new();
+    let mut blocked: Vec<String> = Vec::new();
     let mut executed_waves: Vec<Vec<String>> = Vec::new();
     let mut telemetry = Telemetry::default();
 
@@ -122,14 +131,25 @@ pub fn run_dag(
 
         for nid in wave {
             let node = by_id[nid.as_str()];
-            let guard_ok = node.when.iter().all(|(dep, val)| {
-                outcomes
-                    .get(dep)
-                    .map(|o| o.final_value.eq_ignore_ascii_case(val))
-                    .unwrap_or(false)
-            });
-            if !guard_ok {
+            // A guard on a node without an answer is neither true nor false.
+            let mut unknown = false;
+            let mut mismatch = false;
+            for (dep, val) in &node.when {
+                match outcomes.get(dep) {
+                    Some(o) => match o.answer() {
+                        Some(answer) => mismatch |= !answer.eq_ignore_ascii_case(val),
+                        None => unknown = true,
+                    },
+                    None if blocked.contains(dep) => unknown = true,
+                    None => mismatch = true,
+                }
+            }
+            if mismatch {
                 skipped.push(nid);
+                continue;
+            }
+            if unknown {
+                blocked.push(nid);
                 continue;
             }
             id_to_check_key.push((nid.clone(), node.check.key().to_string()));
@@ -150,6 +170,9 @@ pub fn run_dag(
         telemetry.merge(&res.telemetry);
         for (nid, ckey) in id_to_check_key {
             if let Some(out) = res.outcomes.get(&ckey) {
+                if out.is_unresolved() {
+                    unresolved.push(nid.clone());
+                }
                 outcomes.insert(nid, out.clone());
             }
         }
@@ -160,6 +183,8 @@ pub fn run_dag(
         pack: pack.name.clone(),
         waves: executed_waves,
         skipped,
+        unresolved,
+        blocked,
         outcomes,
         telemetry: telemetry.rounded(),
     })

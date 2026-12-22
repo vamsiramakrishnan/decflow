@@ -15,7 +15,7 @@ pub mod session;
 pub mod spec;
 pub mod telemetry;
 
-pub use cascade::{run_cascade, CascadeResult, CheckOutcome};
+pub use cascade::{run_cascade, CascadeResult, CheckOutcome, UNRESOLVED};
 pub use chunker::{
     chunk_evidence_items, chunk_evidence_items_overlap, group_chunks_balanced,
     select_neighbor_window, split_chunks, split_chunks_with_overlap,

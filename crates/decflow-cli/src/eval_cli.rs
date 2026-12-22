@@ -2,6 +2,7 @@ use anyhow::{anyhow, Context, Result};
 use decflow_core::{
     calibrate_binary_thresholds, confusion_summary, paired_bootstrap_macro_f1, parse_node_pack,
     run_cascade, run_dag, EvidenceItem, NodeRef, ProvenanceLedger, Telemetry,
+    UNRESOLVED,
 };
 use decflow_providers::{MultiFrontierProvider, VcrMode, VcrProvider};
 use serde_json::{json, Value};
@@ -125,7 +126,8 @@ pub fn exec_eval(
     for (k, gs) in &golds_by_key {
         let ps = preds_by_key.get(k).map(|v| v.as_slice()).unwrap_or(&[]);
         let mut label_set: BTreeSet<&str> = BTreeSet::new();
-        for s in gs.iter().chain(ps.iter()) {
+        // An unresolved check counts as a wrong answer, but it is not a class to score.
+        for s in gs.iter().chain(ps.iter().filter(|p| *p != UNRESOLVED)) {
             label_set.insert(s.as_str());
         }
         let labels: Vec<&str> = label_set.into_iter().collect();
@@ -138,6 +140,7 @@ pub fn exec_eval(
             k.clone(),
             json!({
                 "summary": summary,
+                "unresolved": ps.iter().filter(|p| *p == UNRESOLVED).count(),
                 "vs_baseline": bootstrap,
             }),
         );

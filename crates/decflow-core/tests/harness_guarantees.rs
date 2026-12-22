@@ -534,3 +534,60 @@ fn escalation_inside_a_sub_router_stops_the_parent() {
     assert_eq!(r2.escalated, ["sub/a"]);
     assert_eq!(replay_router("p", &ev).escalated, ["sub/a"]);
 }
+fn escalate(reply: &'static str) -> CheckOutcome {
+    let p: CascadePack = parse_pack("name='c'\n[[checks]]\nkind='noul'\nkey='uncertain'\ninstructions='i'", "toml").unwrap();
+    run_cascade(&p, &mut ProvenanceLedger::new(), &Dec::new(&[]), &Front(reply)).unwrap().outcomes["uncertain"].clone()
+}
+#[test]
+fn unparseable_frontier_reply_is_not_reported_as_an_answer() {
+    let o = escalate("Sorry, I cannot help.");
+    assert_ne!((o.final_value.as_str(), o.escalated), ("yes", true), "fast guess returned as the escalated answer");
+}
+#[test]
+fn frontier_label_outside_allowed_set_is_rejected() {
+    // A distinct unresolved marker is also acceptable: adjust this assertion to match the chosen design.
+    let o = escalate(r#"{"uncertain":"probably"}"#);
+    assert_ne!(o.final_value, "probably", "accepted a label outside yes/no");
+}
+#[test]
+fn a_check_without_a_valid_frontier_answer_is_unresolved_with_a_reason() {
+    for (reply, why) in [
+        ("Sorry, I cannot help.", "not a JSON object"),
+        ("{}", "omitted"),
+        (r#"{"uncertain":true}"#, "not a string"),
+        (r#"{"uncertain":"probably"}"#, "\"probably\" is not allowed"),
+    ] {
+        let o = escalate(reply);
+        assert_eq!((o.final_value.as_str(), o.fast_value.as_str(), o.escalated), (UNRESOLVED, "yes", true));
+        assert!(o.is_unresolved() && o.answer().is_none());
+        assert!(o.unresolved_reason.unwrap().contains(why), "{reply}");
+    }
+    let o = escalate(r#"{"uncertain":" No "}"#);
+    assert_eq!(o.answer(), Some("no"), "allowed labels are matched without case or spaces");
+}
+#[test]
+fn bypassed_checks_are_never_left_pending() {
+    let p: CascadePack = parse_pack("name='c'\n[config]\nbypass_above_chars=1\n[[checks]]\nkind='noul'\nkey='k'\ninstructions='i'", "toml").unwrap();
+    let mut l = ProvenanceLedger::new();
+    l.add_evidence(EvidenceItem::new("doc", "long enough"));
+    let r = run_cascade(&p, &mut l, &Dec::new(&[]), &Front("oops")).unwrap();
+    assert_eq!(r.outcomes["k"].final_value, UNRESOLVED);
+    assert_eq!(r.unresolved_checks, ["k"]);
+}
+#[test]
+fn dag_blocks_branches_that_depend_on_an_unresolved_node() {
+    let node = |id: &str, key: &str, when: &str| format!("[[nodes]]\nid='{id}'\nwhen={when}\n[nodes.check]\nkind='noul'\nkey='{key}'\ninstructions='i'\n");
+    let src = String::from("name='d'\n")
+        + &node("root", "uncertain", "{}")
+        + &node("if_yes", "k1", "{root='yes'}")
+        + &node("if_marker", "k2", "{root='unresolved'}")
+        + &node("nested", "k3", "{if_yes='yes'}")
+        + &node("known", "k4", "{}")
+        + &node("not_taken", "k5", "{known='yes', root='yes'}");
+    let dag: DagPack = parse_pack(&src, "toml").unwrap();
+    let r = run_dag(&dag, &mut ProvenanceLedger::new(), &Dec::new(&[]), &Front("{}")).unwrap();
+    assert_eq!(r.unresolved, ["root"]);
+    assert_eq!(r.blocked, ["if_marker", "if_yes", "nested"]);
+    assert_eq!(r.skipped, ["not_taken"], "`known` is a definite no, so this branch is decided");
+    assert_eq!(r.outcomes.keys().collect::<Vec<_>>(), ["known", "root"]);
+}
