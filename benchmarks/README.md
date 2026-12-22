@@ -39,12 +39,11 @@ Kept under `benchmarks/results/*_r{1,2,3}.json` for reproducibility:
 ## Resolved & Remaining Follow-Ups
 - **Resolved (Stage-B recursion):** `crates/decflow-core/src/cascade.rs` runs balanced recursive Stage-B tournament refinement (`depth ≤ 4`, cross-batch calibration pass) when `keep_chunks.len() > max_q`. Live `300,768`-char `GOOSEHEAD` check: `77 → 7` chunks (`2` rounds), **`96.3%` saved (`10,982` chars)** at **`$0.0225`**, `Uncapped Liability = no`.
 - **Resolved (Pack-quality loop & harness guarantees):** `5e0fa29..26d636e` added `required_inputs` & `pre_tool_call` on all dispatch paths, `tool_started` WAL, `ModelDerived` trust + wrapper escaping + `post_tool_call` `resolved` quarantine & `EscalateHuman` withholding, strict `UNRESOLVED`, real `PermutedChoice` wire permutations (`3b22055`), full frontier label meanings (`cb28307`), `CheckSpec::Composed`, `decflow refine`, and document-clustered Clopper-Pearson `min_confidence`.
+- **Resolved (Adaptive trade-off systems):** `DecisionPack` hook telemetry now merges directly into `RouterResult.telemetry`; `run_router_tracked` restores `st.resolved_trust` alongside `st.resolved` on resume; `decflow eval` supports `RouterPack` dry-run evaluation with zero-extra-call `precondition_threshold` sweeping plus adaptive per-check `EscalationRule` selection (`never` / `always` / `confidence` / `tension` / `hybrid`) via `--target-error`, `--cost-ratio` (2-fold document-grouped CV), `--max-escalation`, and `--compare-large`; `decflow refine` now proposes paired tension probes and preserves existing tension config when rewording checks.
 - **Remaining:**
-  - `HookBackend::DecisionPack` telemetry is recorded in `HookVerdict.metadata["telemetry"]` but not yet summed into `RouterResult.telemetry` (Rust `route` security scripts transparently add `$0.000045` per hook call).
-  - `decflow eval` and `decflow refine` accept `CascadePack` and `DagPack` only (not `RouterPack`).
-  - `decflow refine` does not yet tune `tension_threshold` or propose tension probes on `PermutedChoice`; `choose_min_confidence` calibrates scalar `scores["confidence"]`.
-  - Minor: `run_router_tracked` restores `st.resolved` on resume without updating `st.resolved_trust` (lines 512/535/558 of `router.rs`; harmless today because nested routers start with empty `resume_events`).
-  - Minor: `decflow eval --rows-out` does not yet record per-row `latency_ms` (only total `elapsed_ms`).
+  - `decflow eval --rows-out` does not yet record per-row `latency_ms` (only total `elapsed_ms`).
+  - `decflow refine` operates on `CascadePack` checks (not `RouterPack` tool descriptions yet).
+  - Adaptive `--cost-ratio` policies should also be validated on fresh held-out splits beyond 2-fold document-grouped CV.
   - Note: in `bench_agentdojo_multiturn.py`, `read+act = 83.3%` (`5/6`) across all 3 arms because `mt_banking_bact_1` included the target IBAN inline in the user prompt.
 
 ## Reproduce (Rust Binary)

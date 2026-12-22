@@ -3,7 +3,7 @@
 Tiny, open, modular, embeddable, durable **decision-model harness** and single native Rust CLI (`decflow`) — modeled after [`vercel-labs/fx`](https://github.com/vercel-labs/fx), built for calibrated closed-set decisions (`gemini-decision-2`), selective frontier escalation (`gemini-4-helium`), dynamic lifecycle hooks, and unified routing across **local tools (`subprocess`/`bash`), MCP, ACP, and A2A v1.0**.
 
 ## Key Properties
-- **One native binary, zero runtime:** **`8.42 MiB`** stripped LTO release build, **`3.10–3.16 ms`** cold start (`schema` / `--help`; `15.92 ms` `status --json`).
+- **One native binary, zero runtime:** 8.74 MiB stripped LTO release build, 4.08–4.10 ms cold start (help / schema; 21.61 ms status).
 - **Shell-first interactive configuration (`fx`-style):** Run bare `decflow` on a TTY for inline arrow-key pickers, history, and slash-command Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`) with zero alt-screen takeover. Every slash command maps 1:1 to a CLI subcommand (`decflow config {list,get,set,path,trust}`, `mcp add/remove`, `a2a list/add/remove`, `acp list/add/remove`, `profile list/save/show`) backed by atomic `~/.decflow/` storage, 6-layer precedence, secret linting, and `.decflow.toml` repo trust gating.
 - **Modular & extensible by construction:**
   - `decflow-core` (pure, zero OS/network deps, WASM-ready): pluggable traits (`DecisionProvider`, `FrontierProvider`, `ToolExecutor`, `HookHandler`, `NodeLoader`, `SessionStore`), `RuntimeContext`, pure-Rust SHA-256 (`hash.rs`), `DelegateEnvelope`, `EvidenceTrust`, `HookChain`, `DagPack`, `RouterPack`, `CascadePack`, `DomainPackSpec`, `NodeRef`.
@@ -129,7 +129,7 @@ decflow sessions show <session_id>
 
 ```bash
 bash setup.sh                         # builds & installs to ~/.local/bin/decflow
-cargo test --workspace                # 109 unit tests (passing at 26d636e / bb5f914)
+cargo test --workspace                # 114 unit tests (passing)
 cargo check -p decflow-core --target wasm32-unknown-unknown
 python3 tests/protocol_e2e.py         # live E2E (4 protocols + dynamic hooks + slots + shadow replay + resume)
 bash scripts/bench_cold_start.sh      # binary size & cold-start check
