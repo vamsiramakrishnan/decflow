@@ -24,6 +24,10 @@ pub struct CheckOutcome {
     /// One of the check's allowed labels, or `UNRESOLVED`.
     pub final_value: String,
     pub escalated: bool,
+    /// Why the fast tier's answer was not accepted. Present only when `escalated`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalation_reason: Option<String>,
+    /// Fast-tier measurements. `confidence` is on one 0..1 scale for every kind of check.
     pub scores: BTreeMap<String, f64>,
     /// Why there is no answer. Present only when the check is unresolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,6 +97,7 @@ pub fn run_cascade(
                     fast_value: "bypassed".to_string(),
                     final_value: "pending".to_string(),
                     escalated: true,
+                    escalation_reason: Some("document is over bypass_above_chars".to_string()),
                     scores: BTreeMap::new(),
                     unresolved_reason: None,
                 },
@@ -101,82 +106,8 @@ pub fn run_cascade(
     } else {
         // 1. Single-prefill coalesced batch for ALL checks (Noul, Bipolar, PermutedChoice)
         let mut questions: BTreeMap<String, DecisionQuestion> = BTreeMap::new();
-        let mut perm_orders: BTreeMap<String, usize> = BTreeMap::new();
         for ch in &pack.checks {
-            match ch {
-                CheckSpec::Noul {
-                    key, instructions, ..
-                } => {
-                    questions.insert(
-                        key.clone(),
-                        DecisionQuestion::Noul {
-                            instructions: instructions.clone(),
-                        },
-                    );
-                }
-                CheckSpec::Bipolar {
-                    key,
-                    pos_instructions,
-                    neg_instructions,
-                    ..
-                } => {
-                    questions.insert(
-                        format!("{key}__pos"),
-                        DecisionQuestion::Noul {
-                            instructions: pos_instructions.clone(),
-                        },
-                    );
-                    questions.insert(
-                        format!("{key}__neg"),
-                        DecisionQuestion::Noul {
-                            instructions: neg_instructions.clone(),
-                        },
-                    );
-                }
-                CheckSpec::PermutedChoice {
-                    key,
-                    instructions,
-                    criteria,
-                    n_orders,
-                    seed,
-                    tension_pos_instructions,
-                    tension_neg_instructions,
-                    ..
-                } => {
-                    if tension_pos_instructions.is_some() != tension_neg_instructions.is_some() {
-                        return Err(ProviderError::Protocol(format!(
-                            "PermutedChoice '{key}' must specify both tension_pos_instructions and tension_neg_instructions together"
-                        )));
-                    }
-                    let orders = permute_criteria(criteria, *n_orders, *seed);
-                    perm_orders.insert(key.clone(), orders.len());
-                    for (oi, pairs) in orders.into_iter().enumerate() {
-                        questions.insert(
-                            format!("{key}__p{oi}"),
-                            DecisionQuestion::Choice {
-                                instructions: instructions.clone(),
-                                criteria: pairs.into_iter().collect(),
-                            },
-                        );
-                    }
-                    if let (Some(pos_inst), Some(neg_inst)) =
-                        (tension_pos_instructions, tension_neg_instructions)
-                    {
-                        questions.insert(
-                            format!("{key}__tpos"),
-                            DecisionQuestion::Noul {
-                                instructions: pos_inst.clone(),
-                            },
-                        );
-                        questions.insert(
-                            format!("{key}__tneg"),
-                            DecisionQuestion::Noul {
-                                instructions: neg_inst.clone(),
-                            },
-                        );
-                    }
-                }
-            }
+            questions.extend(fast_questions(ch)?);
         }
 
         let req = DecisionRequest {
@@ -194,179 +125,23 @@ pub fn run_cascade(
 
         // 2. Apply answers & select uncertain subset U
         for ch in &pack.checks {
-            match ch {
-                CheckSpec::Noul { key, threshold, .. } => {
-                    let p = res.answers.get(key).map(|a| a.as_noul()).unwrap_or(0.0);
-                    let mut sc = BTreeMap::new();
-                    sc.insert("p".into(), round4(p));
-                    let val = if p >= *threshold { "yes" } else { "no" };
-                    let esc = p >= cfg.noul_esc_low && p <= cfg.noul_esc_high;
-                    if esc {
-                        flagged.push(key.clone());
-                    }
-                    outcomes.insert(
-                        key.clone(),
-                        CheckOutcome {
-                            key: key.clone(),
-                            fast_value: val.to_string(),
-                            final_value: val.to_string(),
-                            escalated: esc,
-                            scores: sc,
-                            unresolved_reason: None,
-                        },
-                    );
-                }
-                CheckSpec::Bipolar {
-                    key,
-                    pos_label,
-                    neg_label,
-                    default_label,
-                    th_pos,
-                    th_neg,
-                    ..
-                } => {
-                    let p_pos = res
-                        .answers
-                        .get(&format!("{key}__pos"))
-                        .map(|a| a.as_noul())
-                        .unwrap_or(0.0);
-                    let p_neg = res
-                        .answers
-                        .get(&format!("{key}__neg"))
-                        .map(|a| a.as_noul())
-                        .unwrap_or(0.0);
-                    let b = resolve_bipolar(
-                        p_pos,
-                        p_neg,
-                        *th_pos,
-                        *th_neg,
-                        pos_label,
-                        neg_label,
-                        default_label,
-                    );
-                    let esc = b.tension >= cfg.min_tension || b.norm_entropy >= cfg.max_norm_entropy;
-                    if esc {
-                        flagged.push(key.clone());
-                    }
-                    let mut sc = BTreeMap::new();
-                    sc.insert("p_pos".into(), round4(b.p_pos));
-                    sc.insert("p_neg".into(), round4(b.p_neg));
-                    sc.insert("tension".into(), round4(b.tension));
-                    sc.insert("coverage".into(), round4(b.coverage));
-                    sc.insert("norm_entropy".into(), round4(b.norm_entropy));
-                    outcomes.insert(
-                        key.clone(),
-                        CheckOutcome {
-                            key: key.clone(),
-                            fast_value: b.choice.clone(),
-                            final_value: b.choice,
-                            escalated: esc,
-                            scores: sc,
-                            unresolved_reason: None,
-                        },
-                    );
-                }
-                CheckSpec::PermutedChoice {
-                    key,
-                    criteria,
-                    tension_pos_instructions,
-                    tension_neg_instructions,
-                    tension_threshold,
-                    tension_only,
-                    ..
-                } => {
-                    let n = perm_orders.get(key).copied().unwrap_or(1);
-                    let mut votes: BTreeMap<String, usize> = BTreeMap::new();
-                    let mut prob_sums: BTreeMap<String, f64> =
-                        criteria.keys().map(|k| (k.clone(), 0.0)).collect();
-                    let mut conf_sum = 0.0;
-                    let mut has_probs = false;
-
-                    for oi in 0..n {
-                        if let Some(DecisionAnswer::Choice {
-                            choice,
-                            confidence,
-                            probabilities,
-                        }) = res.answers.get(&format!("{key}__p{oi}"))
-                        {
-                            *votes.entry(choice.clone()).or_insert(0) += 1;
-                            conf_sum += *confidence;
-                            if !probabilities.is_empty() {
-                                has_probs = true;
-                                for (k, v) in probabilities {
-                                    if let Some(slot) = prob_sums.get_mut(k) {
-                                        *slot += *v;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    let (winner, margin, ne) = if has_probs {
-                        let avg: BTreeMap<String, f64> =
-                            prob_sums.into_iter().map(|(k, v)| (k, v / n as f64)).collect();
-                        let (w, m) = top_margin(&avg);
-                        (w, m, normalized_entropy(&avg))
-                    } else {
-                        let w = votes
-                            .iter()
-                            .max_by_key(|(_, c)| *c)
-                            .map(|(k, _)| k.clone())
-                            .unwrap_or_default();
-                        let agr = votes.get(&w).copied().unwrap_or(0) as f64 / n as f64;
-                        (w, conf_sum / n as f64, 1.0 - agr)
-                    };
-                    let agr = votes.get(&winner).copied().unwrap_or(0) as f64 / n as f64;
-                    let mut sc = BTreeMap::new();
-                    sc.insert("conf".into(), round4(conf_sum / n as f64));
-                    sc.insert("margin".into(), round4(margin));
-                    sc.insert("norm_entropy".into(), round4(ne));
-                    sc.insert("agreement".into(), round4(agr));
-
-                    let has_tension =
-                        tension_pos_instructions.is_some() && tension_neg_instructions.is_some();
-                    let esc = if has_tension {
-                        let p_pos = res
-                            .answers
-                            .get(&format!("{key}__tpos"))
-                            .map(|a| a.as_noul())
-                            .unwrap_or(0.0);
-                        let p_neg = res
-                            .answers
-                            .get(&format!("{key}__tneg"))
-                            .map(|a| a.as_noul())
-                            .unwrap_or(0.0);
-                        let tension = p_pos.min(p_neg);
-                        let coverage = p_pos.max(p_neg);
-                        let th = tension_threshold.unwrap_or(cfg.min_tension);
-                        sc.insert("p_pos".into(), round4(p_pos));
-                        sc.insert("p_neg".into(), round4(p_neg));
-                        sc.insert("tension".into(), round4(tension));
-                        sc.insert("coverage".into(), round4(coverage));
-                        if *tension_only {
-                            tension >= th
-                        } else {
-                            tension >= th || ne >= cfg.max_norm_entropy || (agr < 1.0 && margin < 0.35)
-                        }
-                    } else {
-                        ne >= cfg.max_norm_entropy || (agr < 1.0 && margin < 0.35)
-                    };
-                    if esc {
-                        flagged.push(key.clone());
-                    }
-                    outcomes.insert(
-                        key.clone(),
-                        CheckOutcome {
-                            key: key.clone(),
-                            fast_value: winner.clone(),
-                            final_value: winner,
-                            escalated: esc,
-                            scores: sc,
-                            unresolved_reason: None,
-                        },
-                    );
-                }
+            let key = ch.key().to_string();
+            let fast = read_fast_answer(ch, &res.answers, cfg);
+            if fast.escalate_because.is_some() {
+                flagged.push(key.clone());
             }
+            outcomes.insert(
+                key.clone(),
+                CheckOutcome {
+                    key,
+                    fast_value: fast.value.clone(),
+                    final_value: fast.value,
+                    escalated: fast.escalate_because.is_some(),
+                    escalation_reason: fast.escalate_because,
+                    scores: fast.scores,
+                    unresolved_reason: None,
+                },
+            );
         }
     }
 
@@ -412,6 +187,7 @@ pub fn run_cascade(
                 for k in &flagged {
                     if let Some(o) = outcomes.get_mut(k) {
                         o.escalated = false;
+                        o.escalation_reason = None;
                     }
                 }
                 flagged.clear();
@@ -531,6 +307,231 @@ pub fn run_cascade(
         telemetry: telemetry.rounded(),
         trace: ledger.trace().to_vec(),
     })
+}
+
+/// The questions one check adds to the batched fast call.
+fn fast_questions(ch: &CheckSpec) -> Result<Vec<(String, DecisionQuestion)>, ProviderError> {
+    let noul = |key: String, instructions: &str| {
+        (key, DecisionQuestion::Noul { instructions: instructions.to_string() })
+    };
+    let mut out = Vec::new();
+    match ch {
+        CheckSpec::Noul { key, instructions, .. } => out.push(noul(key.clone(), instructions)),
+        CheckSpec::Bipolar { key, pos_instructions, neg_instructions, .. } => {
+            out.push(noul(format!("{key}__pos"), pos_instructions));
+            out.push(noul(format!("{key}__neg"), neg_instructions));
+        }
+        CheckSpec::PermutedChoice {
+            key,
+            instructions,
+            criteria,
+            n_orders,
+            seed,
+            tension_pos_instructions,
+            tension_neg_instructions,
+            ..
+        } => {
+            if tension_pos_instructions.is_some() != tension_neg_instructions.is_some() {
+                return Err(ProviderError::Protocol(format!(
+                    "PermutedChoice '{key}' must specify both tension_pos_instructions and tension_neg_instructions together"
+                )));
+            }
+            for (oi, pairs) in permute_criteria(criteria, *n_orders, *seed).into_iter().enumerate() {
+                out.push((
+                    format!("{key}__p{oi}"),
+                    DecisionQuestion::Choice {
+                        instructions: instructions.clone(),
+                        criteria: pairs.into_iter().collect(),
+                    },
+                ));
+            }
+            if let (Some(pos), Some(neg)) = (tension_pos_instructions, tension_neg_instructions) {
+                out.push(noul(format!("{key}__tpos"), pos));
+                out.push(noul(format!("{key}__tneg"), neg));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What the fast tier says about one check.
+struct FastAnswer {
+    value: String,
+    escalate_because: Option<String>,
+    scores: BTreeMap<String, f64>,
+}
+
+impl FastAnswer {
+    /// The decision model skipped a question. That is not evidence of a "no".
+    fn missing(question: &str) -> Self {
+        Self {
+            value: UNRESOLVED.to_string(),
+            escalate_because: Some(format!("the decision model gave no usable answer to `{question}`")),
+            scores: BTreeMap::from([("confidence".to_string(), 0.0)]),
+        }
+    }
+}
+
+fn noul_answer(answers: &BTreeMap<String, DecisionAnswer>, id: &str) -> Option<f64> {
+    match answers.get(id) {
+        Some(DecisionAnswer::Noul { noul, .. }) if noul.is_finite() => Some(*noul),
+        _ => None,
+    }
+}
+
+fn read_fast_answer(
+    ch: &CheckSpec,
+    answers: &BTreeMap<String, DecisionAnswer>,
+    cfg: &crate::spec::CascadeConfig,
+) -> FastAnswer {
+    let mut sc: BTreeMap<String, f64> = BTreeMap::new();
+    match ch {
+        CheckSpec::Noul { key, threshold, .. } => {
+            let Some(p) = noul_answer(answers, key) else {
+                return FastAnswer::missing(key);
+            };
+            let yes = p >= *threshold;
+            let room = if yes { 1.0 - threshold } else { *threshold };
+            sc.insert("p".into(), round4(p));
+            sc.insert("confidence".into(), round4(((p - threshold).abs() / room.max(1e-9)).min(1.0)));
+            FastAnswer {
+                value: if yes { "yes" } else { "no" }.to_string(),
+                escalate_because: (p >= cfg.noul_esc_low && p <= cfg.noul_esc_high).then(|| {
+                    format!("probability {p:.2} is between {} and {}", cfg.noul_esc_low, cfg.noul_esc_high)
+                }),
+                scores: sc,
+            }
+        }
+        CheckSpec::Bipolar { key, pos_label, neg_label, default_label, th_pos, th_neg, .. } => {
+            let (pos_id, neg_id) = (format!("{key}__pos"), format!("{key}__neg"));
+            let Some(p_pos) = noul_answer(answers, &pos_id) else {
+                return FastAnswer::missing(&pos_id);
+            };
+            let Some(p_neg) = noul_answer(answers, &neg_id) else {
+                return FastAnswer::missing(&neg_id);
+            };
+            let b = resolve_bipolar(p_pos, p_neg, *th_pos, *th_neg, pos_label, neg_label, default_label);
+            sc.insert("p_pos".into(), round4(b.p_pos));
+            sc.insert("p_neg".into(), round4(b.p_neg));
+            sc.insert("tension".into(), round4(b.tension));
+            sc.insert("coverage".into(), round4(b.coverage));
+            sc.insert("norm_entropy".into(), round4(b.norm_entropy));
+            sc.insert("confidence".into(), round4(1.0 - b.uncertainty));
+            let escalate_because = if b.tension >= cfg.min_tension {
+                Some(format!("evidence both ways (tension {:.2})", b.tension))
+            } else if b.norm_entropy >= cfg.max_norm_entropy {
+                Some(format!("answers are close to 50/50 (entropy {:.2})", b.norm_entropy))
+            } else {
+                None
+            };
+            FastAnswer { value: b.choice, escalate_because, scores: sc }
+        }
+        CheckSpec::PermutedChoice {
+            key,
+            criteria,
+            tension_pos_instructions,
+            tension_neg_instructions,
+            tension_threshold,
+            tension_only,
+            n_orders,
+            seed,
+            ..
+        } => {
+            let n = permute_criteria(criteria, *n_orders, *seed).len();
+            let Some(choice) = read_choice(answers, criteria, (0..n).map(|oi| format!("{key}__p{oi}"))) else {
+                return FastAnswer::missing(&format!("{key}__p0"));
+            };
+            let ChoiceRead { winner, conf, margin, norm_entropy: ne, agreement: agr } = choice;
+            sc.insert("conf".into(), round4(conf));
+            sc.insert("margin".into(), round4(margin));
+            sc.insert("norm_entropy".into(), round4(ne));
+            sc.insert("agreement".into(), round4(agr));
+            sc.insert("confidence".into(), round4((margin * agr).clamp(0.0, 1.0)));
+
+            let mut escalate_because = None;
+            let mut tension_decides = false;
+            if tension_pos_instructions.is_some() && tension_neg_instructions.is_some() {
+                let (pos_id, neg_id) = (format!("{key}__tpos"), format!("{key}__tneg"));
+                let Some(p_pos) = noul_answer(answers, &pos_id) else {
+                    return FastAnswer::missing(&pos_id);
+                };
+                let Some(p_neg) = noul_answer(answers, &neg_id) else {
+                    return FastAnswer::missing(&neg_id);
+                };
+                let tension = p_pos.min(p_neg);
+                sc.insert("p_pos".into(), round4(p_pos));
+                sc.insert("p_neg".into(), round4(p_neg));
+                sc.insert("tension".into(), round4(tension));
+                sc.insert("coverage".into(), round4(p_pos.max(p_neg)));
+                if tension >= tension_threshold.unwrap_or(cfg.min_tension) {
+                    escalate_because = Some(format!("evidence both ways (tension {tension:.2})"));
+                }
+                tension_decides = *tension_only;
+            }
+            if escalate_because.is_none() && !tension_decides {
+                if ne >= cfg.max_norm_entropy {
+                    escalate_because = Some(format!("no label stands out (entropy {ne:.2})"));
+                } else if agr < 1.0 && margin < 0.35 {
+                    escalate_because = Some(format!("the answer changes with option order (agreement {agr:.2})"));
+                }
+            }
+            FastAnswer { value: winner, escalate_because, scores: sc }
+        }
+    }
+}
+
+struct ChoiceRead {
+    winner: String,
+    conf: f64,
+    margin: f64,
+    norm_entropy: f64,
+    agreement: f64,
+}
+
+/// Combine the answers to one choice question asked in one or more option orders.
+/// Returns `None` if any order went unanswered or no allowed label was chosen.
+fn read_choice(
+    answers: &BTreeMap<String, DecisionAnswer>,
+    criteria: &BTreeMap<String, String>,
+    ids: impl Iterator<Item = String>,
+) -> Option<ChoiceRead> {
+    let mut votes: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut prob_sums: BTreeMap<String, f64> = criteria.keys().map(|k| (k.clone(), 0.0)).collect();
+    let mut conf_sum = 0.0;
+    let mut has_probs = false;
+    let mut n = 0usize;
+    for id in ids {
+        let Some(DecisionAnswer::Choice { choice, confidence, probabilities }) = answers.get(&id) else {
+            return None;
+        };
+        n += 1;
+        *votes.entry(choice.as_str()).or_insert(0) += 1;
+        conf_sum += *confidence;
+        for (k, v) in probabilities {
+            has_probs = true;
+            if let Some(slot) = prob_sums.get_mut(k) {
+                *slot += *v;
+            }
+        }
+    }
+    if n == 0 {
+        return None;
+    }
+    let share = |label: &str| votes.get(label).copied().unwrap_or(0) as f64 / n as f64;
+    let (winner, margin, norm_entropy) = if has_probs {
+        let avg: BTreeMap<String, f64> = prob_sums.into_iter().map(|(k, v)| (k, v / n as f64)).collect();
+        let (w, m) = top_margin(&avg);
+        (w, m, normalized_entropy(&avg))
+    } else {
+        let w = votes.iter().max_by_key(|(_, c)| **c).map(|(k, _)| k.to_string())?;
+        let agreement = share(&w);
+        (w, conf_sum / n as f64, 1.0 - agreement)
+    };
+    if !criteria.contains_key(&winner) {
+        return None;
+    }
+    let agreement = share(&winner);
+    Some(ChoiceRead { winner, conf: conf_sum / n as f64, margin, norm_entropy, agreement })
 }
 
 fn slice_evidence(
