@@ -308,32 +308,35 @@ def make_cuad_failure_chart():
 
 
 def make_cross_domain_chart():
-    # Exact verified numbers across ALL 5 public benchmarks run
+    # Exact verified numbers across ALL 8 benchmarked workloads (Cost X cheaper, Latency X faster)
     benches = [
+        ("AgentDojo IPI\n(Security, n=100)", 1.175 / 0.044, 4.467 / 0.086, "0% ASR · 100% rec"),
         ("InjecAgent Enh.\n(Security, n=80)", 1.300 / 0.053, 4.858 / 0.099, "0% ASR tie"),
-        ("BFCL v4 Live\n(Tool Use, n=180)", 0.990 / 0.099, 4.090 / 0.198, "+11.7 pp*"),
-        ("CUAD v1 R3 [0.20,0.80]\n(Legal 300k, n=48)", 1.933 / 0.429, 6.267 / 0.60, "−1.3 pp (tie)"),
-        ("CUAD v1 UNSL [0.20,0.80]\n(Legal 300k, n=48)", 1.933 / 1.071, 6.267 / 0.60, "−0.03 pp tie"),
-        ("FinAgentBench\n(Finance, n=133)", 1.05 / 0.52, 83.63 / 39.52, "+0.7 pp"),
-        ("ContractNLI >16k\n(Legal NDA, win=1)", 100 / (100 - 44.4), 1.0, "+0.08 pp tie"),
+        ("Procurement / MAUD\n(m<0.30, n=260)", 1.233 / 0.082, 4.234 / 0.090, "+3.7 pp*"),
+        ("BFCL v4 Live\n(req_only, n=180)", 0.990 / 0.099, 4.090 / 0.198, "+11.7 pp*"),
+        ("Insurance Policy\n(tension≥0.2, n=133)", 1.200 / 0.127, 4.379 / 0.090, "+4.9 pp"),
+        ("CUAD v1 R3\n([0.20,0.80], n=48)", 1.933 / 0.429, 6.267 / 0.600, "−1.3 pp tie"),
+        ("Healthcare PubMedQA\n(tension≥0.2, n=150)", 1.352 / 0.398, 4.317 / 0.100, "+0.3 pp"),
+        ("FinAgentBench\n(Finance, n=133)", 1.050 / 0.520, 83.63 / 39.52, "+0.7 pp"),
+        ("CUAD v1 UNSL\n([0.20,0.80], n=48)", 1.933 / 1.071, 6.267 / 0.600, "−0.03 pp tie"),
+        ("ContractNLI >16k\n(NDA win=1)", 100 / (100 - 44.4), 1.0, "+0.08 pp tie"),
     ]
-    # Note: omit latency bar for ContractNLI >16k where exact wall-clock ratio wasn't saved in gt16k_upgrades JSON
     names = [b[0] for b in benches]
     cost_x = [b[1] for b in benches]
     lat_x = [b[2] for b in benches]
     q_tag = [b[3] for b in benches]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 5.5), sharey=True)
-    fig.subplots_adjust(wspace=0.14, top=0.79, bottom=0.18, left=0.19, right=0.96)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 6.6), sharey=True)
+    fig.subplots_adjust(wspace=0.12, top=0.81, bottom=0.13, left=0.18, right=0.96)
     y = np.arange(len(names))[::-1]
 
-    b1 = ax1.barh(y, cost_x, color=COBALT, height=0.56)
+    b1 = ax1.barh(y, cost_x, color=COBALT, height=0.58)
     ax1.axvline(1.0, color=MUTED, ls="--", lw=0.9)
     for bar, val, qt in zip(b1, cost_x, q_tag):
-        ax1.text(val + 0.45, bar.get_y() + bar.get_height() / 2, f"{val:.1f}×  ({qt})", va="center", fontsize=8.5, fontweight="bold", color=INK)
+        ax1.text(val + 0.5, bar.get_y() + bar.get_height() / 2, f"{val:.1f}×  ({qt})", va="center", fontsize=8.1, fontweight="bold", color=INK)
     ax1.set_yticks(y)
-    ax1.set_yticklabels(names, fontsize=9.1, color=INK, fontweight="bold")
-    ax1.set_xlim(0, 34)
+    ax1.set_yticklabels(names, fontsize=8.7, color=INK, fontweight="bold")
+    ax1.set_xlim(0, 39)
     ax1.set_xlabel("Cost Reduction vs. full_sota (× cheaper)")
     ax1.set_title("Cost Efficiency (higher is better)", loc="left", pad=10)
     ax1.grid(axis="x", color=GRID, linewidth=0.7)
@@ -341,15 +344,15 @@ def make_cross_domain_chart():
     ax1.spines["top"].set_visible(False)
     ax1.spines["right"].set_visible(False)
 
-    lat_colors = [TEAL if b[0] != "ContractNLI >16k\n(Legal NDA, win=1)" else GRID for b in benches]
-    b2 = ax2.barh(y, lat_x, color=lat_colors, height=0.56)
+    lat_colors = [TEAL if "ContractNLI" not in b[0] else GRID for b in benches]
+    b2 = ax2.barh(y, lat_x, color=lat_colors, height=0.58)
     ax2.axvline(1.0, color=MUTED, ls="--", lw=0.9)
     for bar, val, (nm, _, _, _) in zip(b2, lat_x, benches):
         if "ContractNLI" in nm:
-            ax2.text(1.6, bar.get_y() + bar.get_height() / 2, "n/a (not logged)", va="center", fontsize=8.0, color=MUTED, style="italic")
+            ax2.text(1.8, bar.get_y() + bar.get_height() / 2, "n/a (not logged)", va="center", fontsize=7.9, color=MUTED, style="italic")
         else:
-            ax2.text(val + 0.8, bar.get_y() + bar.get_height() / 2, f"{val:.1f}×", va="center", fontsize=8.6, fontweight="bold", color=INK)
-    ax2.set_xlim(0, 58)
+            ax2.text(val + 0.8, bar.get_y() + bar.get_height() / 2, f"{val:.1f}×", va="center", fontsize=8.3, fontweight="bold", color=INK)
+    ax2.set_xlim(0, 62)
     ax2.set_xlabel("Latency Speedup vs. full_sota (× faster, p50 / total)")
     ax2.set_title("Latency Speedup (higher is better)", loc="left", pad=10)
     ax2.grid(axis="x", color=GRID, linewidth=0.7)
@@ -358,15 +361,64 @@ def make_cross_domain_chart():
     ax2.spines["right"].set_visible(False)
 
     fig.suptitle(
-        "Cross-Domain Gains vs. gemini-4-helium:low Across Five Public Benchmarks",
-        x=0.19, y=0.95, ha="left", fontsize=15.0, fontweight="bold", color=INK
+        "Cross-Domain Gains vs. gemini-4-helium:low Across All 8 Benchmarked Workloads",
+        x=0.18, y=0.945, ha="left", fontsize=15.0, fontweight="bold", color=INK
     )
     fig.text(
-        0.19, 0.885,
-        "*Statistically significant win (p=1.000). Scope note: Healthcare (8 real PMC notes) & Procurement are workflow demos; Insurance has not yet been benchmarked.",
-        fontsize=8.7, color=MUTED
+        0.18, 0.892,
+        "*95% bootstrap CI strictly > 0. Covers Healthcare, Insurance, Procurement/MAUD, Legal (CUAD + ContractNLI), Finance, Tool Use, and Security (InjecAgent + AgentDojo).",
+        fontsize=8.6, color=MUTED
     )
     fig.savefig(OUT / "chart_cross_domain.png", dpi=200)
+    plt.close(fig)
+
+
+def make_ambiguity_chart():
+    # Verified epistemic abstention / hard-minority F1 across 4 independent public benchmarks
+    cats = [
+        "BFCL v4 Live\nAbstain Acc\n(NONE_RELEVANT)",
+        "Insurance Policy\nAmbiguous F1\n(Label C, 44%)",
+        "Procurement MAUD\nNeg. Interim F1\n(Hard Carve-Out)",
+        "Healthcare PubMedQA\nInconclusive F1\n(Label: maybe)",
+    ]
+    dec_v = [93.3, 63.2, 54.3, 42.6]   # decflow winners: req_only@0.50, tension>=0.20, fast/cascade, ne>0.55
+    ful_v = [46.7, 51.5, 44.1, 34.0]   # gemini-4-helium:low full_sota
+    deltas = [d - f for d, f in zip(dec_v, ful_v)]
+
+    fig, ax = plt.subplots(figsize=(11.8, 5.2))
+    fig.subplots_adjust(top=0.78, bottom=0.20, left=0.08, right=0.96)
+    x = np.arange(len(cats))
+    w = 0.34
+    b1 = ax.bar(x - w / 2, ful_v, w, color=AMBER, label="full_sota (gemini-4-helium:low)")
+    b2 = ax.bar(x + w / 2, dec_v, w, color=COBALT, label="decflow (calibrated decision + selective cascade)")
+
+    for bar in b1:
+        h = bar.get_height()
+        ax.text(bar.get_x() + bar.get_width() / 2, h + 1.4, f"{h:.1f}", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color=AMBER)
+    for bar, dlt in zip(b2, deltas):
+        h = bar.get_height()
+        ax.text(bar.get_x() + bar.get_width() / 2, h + 1.4, f"{h:.1f}\n(+{dlt:.1f} pp)", ha="center", va="bottom", fontsize=8.4, fontweight="bold", color=COBALT)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(cats, fontsize=9.2, color=INK, fontweight="bold")
+    ax.set_ylim(0, 114)
+    ax.set_ylabel("Class Accuracy / F1 (%)")
+    ax.grid(axis="y", color=GRID, linewidth=0.7)
+    ax.set_axisbelow(True)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(frameon=False, ncol=2, loc="upper right", fontsize=9.1)
+
+    fig.suptitle(
+        "The Abstention Advantage: Why Frontier LLMs Under-Abstain Across 4 Domains",
+        x=0.08, y=0.945, ha="left", fontsize=15.0, fontweight="bold", color=INK
+    )
+    fig.text(
+        0.08, 0.875,
+        "Across Tool Use, Insurance, Procurement, and Healthcare, decflow beats gemini-4-helium:low by +8.6 to +46.6 pp on ambiguity / abstention / hard carve-out classes",
+        fontsize=9.1, color=MUTED
+    )
+    fig.savefig(OUT / "chart_ambiguity_advantage.png", dpi=200)
     plt.close(fig)
 
 
@@ -459,8 +511,9 @@ def main():
     make_cuad_pareto_chart()
     make_cuad_failure_chart()
     make_cross_domain_chart()
+    make_ambiguity_chart()
     make_architecture_diagram()
-    print("Generated 5 charts in", OUT)
+    print("Generated 6 charts in", OUT)
 
 
 if __name__ == "__main__":

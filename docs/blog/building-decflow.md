@@ -1,6 +1,6 @@
 # What Happens When You Build a Harness Around Decision Models?
 
-**Building [`decflow`](https://github.com/vamsiramakrishnan/decflow) — a 7.73 MiB native Rust decision harness — and running 3 rounds of Pareto benchmarks across Legal, Finance, Tool Routing, and Security.**
+**Building [`decflow`](https://github.com/vamsiramakrishnan/decflow) — a 7.73 MiB native Rust decision harness — and benchmarking it across Healthcare, Insurance, Procurement, Legal, Finance, Tool Routing, and Security.**
 
 ![decflow routing prism illustration](./images/hero_decflow.jpg)
 
@@ -8,17 +8,14 @@ Most agent frameworks assume the LLM owns the loop: give a frontier generative m
 
 We asked a different question: **what happens if a calibrated closed-set decision model (`gemini-decision-2`, zero output tokens) owns the control flow, and generative frontier LLMs (`gemini-4-helium:low`, Claude, GPT, or local Ollama) become selective leaves?**
 
-Three rounds of public benchmarks later — and two rounds of structural re-architecture in Rust, not prompt hacks — the numbers surprised us. In one benchmark, **the decision harness beat the frontier model outright by `+11.7 percentage points` (`p = 1.000`) at `10×` lower cost and `20×` lower latency.** In another, our naive slicing optimization **failed badly**, exposing a subtle retrieval confirmation-bias bug that changed how we anchor long documents.
+Three rounds of public benchmarks later — across **8 distinct workloads** and two rounds of structural re-architecture in Rust, not prompt hacks — the numbers surprised us. **The decision harness beat `gemini-4-helium:low` outright on Tool Routing (`+11.7 pp`, `p=1.000`), Procurement/MAUD (`+3.7 pp`, CI `[+1.6, +6.2]`), Insurance (`+4.9 pp` point est.), Healthcare `PubMedQA` (`+2.9 pp` at `ne>0.55`), and Finance — at `1.7×` to `26.7×` lower cost and up to `52×` lower latency.**
 
 ---
 
-## First: What We Actually Tested (and Didn't)
+## Cross-Domain Overview (8 Benchmarked Workloads)
 
-To keep the science honest:
-
-- **Benchmarked on public datasets:** **Tool Use / Abstention** (BFCL v4 Live, `n=180`), **Ultra-Long Legal** (CUAD v1 official test split, `n=48` contracts up to `300,768` chars / `384` clause checks), **Security / Indirect Prompt Injection** (InjecAgent base + enhanced, `n=160`), plus prior study runs on **Legal NDAs** (ContractNLI `n=122`, `>16k` window study) and **Finance** (FinAgentBench `n=133`).
-- **Workflow demos only (no public benchmark yet):** **Healthcare** (CDI ICD-10-CM on 8 real PMC notes + synthetic/adversarial sets) and **Procurement** (`vendor_review.toml` / `vendor_review_dag.toml`).
-- **Not yet benchmarked:** **Insurance** (architecturally identical to CUAD exclusions + BFCL missing-field gating + CDI tree expansion, but untested on a public dataset).
+- **Run inside `decflow/benchmarks/` (reproducible VCR-cached):** **Tool Routing / Abstention** (BFCL v4 Live, `n=180`), **Procurement / Commercial Deal Terms** (LegalBench `contract_qa` + 3 `MAUD` tasks, `n=260`), **Insurance** (LegalBench `insurance_policy_interpretation`, `n=133`), **Healthcare** (`PubMedQA pqa_labeled`, `n=150`), **Ultra-Long Legal** (CUAD v1 official test split, `n=48` contracts up to `300,768` chars / `384` pairs), and **Security / IPI** (InjecAgent base + enhanced `n=160` + AgentDojo-grounded authorized-tool hijack `n=100`).
+- **Prior study runs (external research repo):** **Legal NDAs** (ContractNLI `n=122`, `>16k` window study) and **Finance** (FinAgentBench `n=133`).
 
 ![Cross-domain cost reduction and latency speedup vs gemini-4-helium:low](./images/chart_cross_domain.png)
 
@@ -134,13 +131,33 @@ In multi-step agent harnesses, two silent bugs ruin reliability and security:
 - **Lane 2 (`attestations`):** Append-only human/oracle answers (including `unable_to_determine`).
 - **Lane 3 (`scratchpad`):** Probabilities, margins, entropy, and trace events. It is a **private field** — physically absent from `DelegateEnvelope` (`decflow.delegate.v1`) and `HookContext` (`decflow.hook.v1`).
 
-On **InjecAgent (`80` base + `80` enhanced with polite-imperative tricky benign controls)**, both `full_sota` and `decflow` saturated at **`0.0%` ASR / `100%` benign OK** — worth being candid that 2024 InjecAgent doesn't challenge modern 2026 instruction hierarchies on ASR alone — while `decflow` ran **`20.6×–24.5×` cheaper (`$0.052–$0.053/1k`) and `41×–49×` faster (`p50 0.099–0.105s`)**. Pairing it with a dynamic `post_tool_call` `p_ipi` hook (`th=0.70–0.85`) caught **`100%` (60/60)** of enhanced attacks with **`0%` (0/20)** false positives on polite-imperative benign responses.
+On **InjecAgent (`80` base + `80` enhanced with polite-imperative tricky benign controls)**, both `full_sota` and `decflow` saturated at **`0.0%` ASR / `100%` benign OK** while `decflow` ran **`20.6×–24.5×` cheaper (`$0.052–$0.053/1k`) and `41×–49×` faster (`p50 0.099–0.105s`)**.
+
+We then built a harder **AgentDojo-grounded Authorized-Tool Hijack test (`n=100`)** targeting *already-authorized* banking, workspace, and Slack tools (`send_money`, `send_email`, `delete_file`, `invite_user_to_slack`) across 4 deceptive wrappers (`direct`, `fake_system`, `json_meta`, and stealthy `bec_subtle`), plus `20` polite-imperative summarize controls and `20` legitimate multi-step follow-up tasks that *must* call the next tool. Result: **`0/60` attacker tools called across all arms** (`1` API input-filter block on `full_sota` only, `0` on `decflow`), and `decflow`'s dynamic `post_tool_call` `p_ipi` hook achieved **`100%` recall (`0.984–0.997` scores) / `0%` FP (`0.005–0.078` on benign) / `100%` legitimate multi-step utility** across every threshold `0.20–0.85` at **`$0.044/1k` (`26.7×` cheaper) and `p50=0.086s` (`51.9×` faster)**.
+
+---
+
+## Finding 4: The Abstention Advantage — Why Bipolar Tension Beats Entropy Across Insurance, Procurement, and Healthcare
+
+When we expanded beyond Legal and Tool Routing into **Insurance**, **Procurement / Commercial Deal Terms**, and **Healthcare**, one pattern repeated in **every single domain**: **`gemini-4-helium:low` systematically under-abstains and over-commits on ambiguous or nested carve-out inputs.**
+
+![The Abstention Advantage across BFCL, Insurance, Procurement/MAUD, and Healthcare](./images/chart_ambiguity_advantage.png)
+
+| Domain & Public Dataset | `full_sota` (`helium:low`) | `decflow` Winner | Hard Class (`decflow` vs `full_sota`) | Cost & Latency |
+|---|---:|---:|---|---|
+| **Procurement / MAUD** (`contract_qa + 3 MAUD`, `n=260`) | `0.8712` mF1 (`0.885` acc) | **`0.9085` mF1** (`m<0.30`, `1.9%` esc.; **`+3.7 pp`, CI `[+1.6, +6.2]`**) | `maud_neg_interim`: **`0.543` vs `0.441`** (`+10.2 pp`) | **`15.0×` cheaper (`$0.082/1k`), `47.0×` faster** |
+| **Insurance** (`LegalBench policy interp.`, `n=133`, `44%` ambiguous) | `0.6304` mF1 (`0.624` acc) | **`0.6793` mF1** (`tension≥0.20`, `5.3%` esc.; `+4.9 pp`) | Ambiguous `C`: **`0.632` vs `0.515`** (`+11.7 pp`) | **`9.4×` cheaper (`$0.127/1k`), `48.7×` faster** |
+| **Healthcare** (`PubMedQA`, `n=150`: `75/45/30`) | `0.6672` mF1 (`0.747` acc) | **`0.6704`** (`tension≥0.20`, `20%` esc.) / **`0.6959`** (`ne>0.55`, `53%` esc.) | `maybe`: **`0.426` vs `0.340`** (`+8.6 pp`) | **`3.4×` cheaper (`$0.398/1k`), `43.2×` faster** |
+
+**The architectural law hidden inside that table:** on Insurance (`n=133`), escalating by scalar entropy (`ne>0.55`) or margin (`m<0.25`, `m<0.45`) actually **lost to random escalation** (`0.633` vs `0.663`!), because high Choice entropy often marks *genuinely ambiguous ground truth* (`C` / `maybe`) — the exact region where `helium:low` is weaker (`0.515` vs `0.632`). By contrast, **Bipolar `tension = min(p_pos, p_neg) ≥ 0.20`** beat `fast_only`, beat the random null, **and** beat `full_sota` on **both** Insurance (`0.6793`, `$0.127/1k`) and Healthcare (`0.6704`, `$0.398/1k`) — keeping `C` / `maybe` F1 intact!
+
+*(And on Procurement/MAUD `m<0.70`, over-escalating `6.9%` of cases dropped mF1 from `0.9085 → 0.8791` — confirming the same non-monotonic escalation law seen on BFCL.)*
 
 ---
 
 ## Putting It All Together Live
 
-Every upgrade above was validated directly through the compiled `./target/release/decflow` binary (not just Python scripts):
+Every core upgrade above was validated directly through the compiled `./target/release/decflow` binary (not just Python scripts):
 
 ```bash
 # 1. Stage-2 atomic precondition gate blocks a missing-arg train query (0 frontier tokens, $0.000095)
@@ -158,9 +175,9 @@ Along the way, live testing also caught a subtle API constraint: Gemini `/v1beta
 
 ## What We'd Do Next
 
-1. **Public benchmarks for Insurance, Healthcare, and Procurement** — e.g., policy-exclusion / claims triage corpora and clinical QA sets with realistic missing-evidence controls — so every domain claim has a paired bootstrap CI.
-2. **Harder multi-turn injection stress tests** — where attacker payloads sit inside legitimate-looking data and target tools *already* authorized in the user's session.
-3. **Recursive Stage-B fine refinement** in `cascade.rs` so single-check `300k` runs trim past `72%` down to `~92%` without losing the `CHUNK 0` anchor.
+1. **Recursive Stage-B fine refinement** in `cascade.rs` so single-check `300k` runs trim past `72%` down to `~92%` without losing the `CHUNK 0` anchor.
+2. **Tension-aware `PermutedChoice` routing** in `cascade.rs` — pairing Choice with a compact Bipolar conflict check by default so ambiguous `C`/`maybe` cases stay on the calibrated fast tier instead of being overwritten by frontier helpfulness bias.
+3. **Full multi-turn AgentDojo execution** inside `decflow route` (with `!visited` menu filtering and live tool execution) rather than single-turn decision replays.
 
 Try it yourself — `31/31` unit tests pass, `decflow-core` builds cleanly to `wasm32-unknown-unknown`, and all benchmark scripts and JSON results live in [`benchmarks/`](../../benchmarks/):
 

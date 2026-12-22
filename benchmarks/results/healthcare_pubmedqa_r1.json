@@ -1,0 +1,3465 @@
+{
+  "dataset": "PubMedQA pqa_labeled",
+  "n": 150,
+  "fast": {
+    "n": 150,
+    "acc": 0.6333,
+    "macro_f1": 0.6284,
+    "per_class_f1": {
+      "yes": 0.6667,
+      "no": 0.8276,
+      "maybe": 0.3908
+    }
+  },
+  "fast_usd_1k": 0.062,
+  "fast_lat": {
+    "mean_s": 0.132,
+    "p50_s": 0.089,
+    "p90_s": 0.291
+  },
+  "full": {
+    "n": 150,
+    "acc": 0.7467,
+    "macro_f1": 0.6672,
+    "per_class_f1": {
+      "yes": 0.8456,
+      "no": 0.8163,
+      "maybe": 0.3396
+    }
+  },
+  "full_usd_1k": 1.352,
+  "full_lat": {
+    "mean_s": 4.488,
+    "p50_s": 4.317,
+    "p90_s": 5.07
+  },
+  "fast_vs_full": {
+    "a": 0.6284,
+    "b": 0.6672,
+    "diff": -0.0388,
+    "ci95": [
+      -0.1174,
+      0.04
+    ],
+    "p_a_gt_b": 0.173,
+    "clustered": false
+  },
+  "curve": [
+    {
+      "rule": "m<0.25",
+      "esc": 24,
+      "esc_pct": 16.0,
+      "metrics": {
+        "n": 150,
+        "acc": 0.6667,
+        "macro_f1": 0.6544,
+        "per_class_f1": {
+          "yes": 0.7077,
+          "no": 0.8409,
+          "maybe": 0.4146
+        }
+      },
+      "usd_1k": 0.272,
+      "lat": {
+        "mean_s": 0.859,
+        "p50_s": 0.099,
+        "p90_s": 4.258
+      },
+      "vs_full": {
+        "a": 0.6544,
+        "b": 0.6672,
+        "diff": -0.0128,
+        "ci95": [
+          -0.0807,
+          0.06
+        ],
+        "p_a_gt_b": 0.363,
+        "clustered": false
+      },
+      "vs_fast": {
+        "a": 0.6544,
+        "b": 0.6284,
+        "diff": 0.0261,
+        "ci95": [
+          -0.0083,
+          0.0647
+        ],
+        "p_a_gt_b": 0.927,
+        "clustered": false
+      },
+      "rand_null_mF1": 0.6363
+    },
+    {
+      "rule": "m<0.45",
+      "esc": 54,
+      "esc_pct": 36.0,
+      "metrics": {
+        "n": 150,
+        "acc": 0.7067,
+        "macro_f1": 0.6647,
+        "per_class_f1": {
+          "yes": 0.7857,
+          "no": 0.8261,
+          "maybe": 0.3824
+        }
+      },
+      "usd_1k": 0.559,
+      "lat": {
+        "mean_s": 1.84,
+        "p50_s": 0.125,
+        "p90_s": 4.803
+      },
+      "vs_full": {
+        "a": 0.6647,
+        "b": 0.6672,
+        "diff": -0.0025,
+        "ci95": [
+          -0.0544,
+          0.0572
+        ],
+        "p_a_gt_b": 0.441,
+        "clustered": false
+      },
+      "vs_fast": {
+        "a": 0.6647,
+        "b": 0.6284,
+        "diff": 0.0364,
+        "ci95": [
+          -0.0227,
+          0.0949
+        ],
+        "p_a_gt_b": 0.886,
+        "clustered": false
+      },
+      "rand_null_mF1": 0.6459
+    },
+    {
+      "rule": "m<0.65",
+      "esc": 84,
+      "esc_pct": 56.0,
+      "metrics": {
+        "n": 150,
+        "acc": 0.7533,
+        "macro_f1": 0.6942,
+        "per_class_f1": {
+          "yes": 0.8356,
+          "no": 0.8333,
+          "maybe": 0.4138
+        }
+      },
+      "usd_1k": 0.858,
+      "lat": {
+        "mean_s": 2.723,
+        "p50_s": 3.91,
+        "p90_s": 4.991
+      },
+      "vs_full": {
+        "a": 0.6942,
+        "b": 0.6672,
+        "diff": 0.0271,
+        "ci95": [
+          -0.0126,
+          0.0716
+        ],
+        "p_a_gt_b": 0.89,
+        "clustered": false
+      },
+      "vs_fast": {
+        "a": 0.6942,
+        "b": 0.6284,
+        "diff": 0.0659,
+        "ci95": [
+          -0.006,
+          0.1351
+        ],
+        "p_a_gt_b": 0.965,
+        "clustered": false
+      },
+      "rand_null_mF1": 0.6536
+    },
+    {
+      "rule": "ne>0.55",
+      "esc": 79,
+      "esc_pct": 52.7,
+      "metrics": {
+        "n": 150,
+        "acc": 0.7467,
+        "macro_f1": 0.6959,
+        "per_class_f1": {
+          "yes": 0.8194,
+          "no": 0.8421,
+          "maybe": 0.4262
+        }
+      },
+      "usd_1k": 0.814,
+      "lat": {
+        "mean_s": 2.574,
+        "p50_s": 3.629,
+        "p90_s": 4.964
+      },
+      "vs_full": {
+        "a": 0.6959,
+        "b": 0.6672,
+        "diff": 0.0287,
+        "ci95": [
+          -0.0184,
+          0.0842
+        ],
+        "p_a_gt_b": 0.868,
+        "clustered": false
+      },
+      "vs_fast": {
+        "a": 0.6959,
+        "b": 0.6284,
+        "diff": 0.0676,
+        "ci95": [
+          -0.0012,
+          0.1324
+        ],
+        "p_a_gt_b": 0.975,
+        "clustered": false
+      },
+      "rand_null_mF1": 0.6524
+    },
+    {
+      "rule": "tension>=0.20",
+      "esc": 30,
+      "esc_pct": 20.0,
+      "metrics": {
+        "n": 150,
+        "acc": 0.6933,
+        "macro_f1": 0.6704,
+        "per_class_f1": {
+          "yes": 0.7424,
+          "no": 0.8478,
+          "maybe": 0.4211
+        }
+      },
+      "usd_1k": 0.398,
+      "lat": {
+        "mean_s": 1.073,
+        "p50_s": 0.098,
+        "p90_s": 4.632
+      },
+      "vs_full": {
+        "a": 0.6704,
+        "b": 0.6672,
+        "diff": 0.0032,
+        "ci95": [
+          -0.0701,
+          0.0765
+        ],
+        "p_a_gt_b": 0.542,
+        "clustered": false
+      },
+      "vs_fast": {
+        "a": 0.6704,
+        "b": 0.6284,
+        "diff": 0.0421,
+        "ci95": [
+          0.0033,
+          0.0819
+        ],
+        "p_a_gt_b": 0.988,
+        "clustered": false
+      },
+      "rand_null_mF1": 0.6394
+    },
+    {
+      "rule": "ne>0.55|t>=0.25",
+      "esc": 79,
+      "esc_pct": 52.7,
+      "metrics": {
+        "n": 150,
+        "acc": 0.7467,
+        "macro_f1": 0.6959,
+        "per_class_f1": {
+          "yes": 0.8194,
+          "no": 0.8421,
+          "maybe": 0.4262
+        }
+      },
+      "usd_1k": 0.814,
+      "lat": {
+        "mean_s": 2.574,
+        "p50_s": 3.629,
+        "p90_s": 4.964
+      },
+      "vs_full": {
+        "a": 0.6959,
+        "b": 0.6672,
+        "diff": 0.0287,
+        "ci95": [
+          -0.0184,
+          0.0842
+        ],
+        "p_a_gt_b": 0.868,
+        "clustered": false
+      },
+      "vs_fast": {
+        "a": 0.6959,
+        "b": 0.6284,
+        "diff": 0.0676,
+        "ci95": [
+          -0.0012,
+          0.1324
+        ],
+        "p_a_gt_b": 0.975,
+        "clustered": false
+      },
+      "rand_null_mF1": 0.6524
+    }
+  ],
+  "rows": [
+    {
+      "id": "19156007",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.334,
+        "no": 0.0149,
+        "yes": 0.6511
+      },
+      "margin": 0.3171,
+      "ne": 0.6447,
+      "p_pos": 0.803,
+      "p_neg": 0.0766,
+      "tension": 0.0766,
+      "fast_usd": 6.2e-05,
+      "fast_t": 0.2591920150007354,
+      "full_pred": "yes",
+      "full_usd": 0.001287,
+      "full_t": 3.968739028998243,
+      "full_thought": 165
+    },
+    {
+      "id": "24298614",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.2735,
+        "yes": 0.7025,
+        "no": 0.024
+      },
+      "margin": 0.429,
+      "ne": 0.63,
+      "p_pos": 0.8578,
+      "p_neg": 0.0916,
+      "tension": 0.0916,
+      "fast_usd": 5.47e-05,
+      "fast_t": 0.23471586000232492,
+      "full_pred": "yes",
+      "full_usd": 0.001554,
+      "full_t": 4.341196224002488,
+      "full_thought": 233
+    },
+    {
+      "id": "18568239",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.4553,
+        "maybe": 0.4873,
+        "no": 0.0574
+      },
+      "margin": 0.0319,
+      "ne": 0.7942,
+      "p_pos": 0.7757,
+      "p_neg": 0.1882,
+      "tension": 0.1882,
+      "fast_usd": 6.0400000000000004e-05,
+      "fast_t": 0.29142911799863214,
+      "full_pred": "yes",
+      "full_usd": 0.001093,
+      "full_t": 4.511245132001932,
+      "full_thought": 131
+    },
+    {
+      "id": "25043083",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0079,
+        "yes": 0.9647,
+        "maybe": 0.0275
+      },
+      "margin": 0.9372,
+      "ne": 0.1562,
+      "p_pos": 0.9593,
+      "p_neg": 0.0328,
+      "tension": 0.0328,
+      "fast_usd": 7.410000000000001e-05,
+      "fast_t": 0.40365930199914146,
+      "full_pred": "yes",
+      "full_usd": 0.002287,
+      "full_t": 4.506287946998782,
+      "full_thought": 340
+    },
+    {
+      "id": "22453060",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.5569,
+        "no": 0.0328,
+        "yes": 0.4103
+      },
+      "margin": 0.1466,
+      "ne": 0.7315,
+      "p_pos": 0.7522,
+      "p_neg": 0.092,
+      "tension": 0.092,
+      "fast_usd": 6.7e-05,
+      "fast_t": 0.4505615099988063,
+      "full_pred": "yes",
+      "full_usd": 0.001255,
+      "full_t": 5.830028646996652,
+      "full_thought": 154
+    },
+    {
+      "id": "20382292",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0137,
+        "yes": 0.7422,
+        "maybe": 0.2441
+      },
+      "margin": 0.4981,
+      "ne": 0.5682,
+      "p_pos": 0.8276,
+      "p_neg": 0.058,
+      "tension": 0.058,
+      "fast_usd": 5.58e-05,
+      "fast_t": 0.13696991599863395,
+      "full_pred": "yes",
+      "full_usd": 0.000927,
+      "full_t": 4.327841627000453,
+      "full_thought": 107
+    },
+    {
+      "id": "19931500",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.023,
+        "yes": 0.4705,
+        "maybe": 0.5064
+      },
+      "margin": 0.0359,
+      "ne": 0.7156,
+      "p_pos": 0.5817,
+      "p_neg": 0.0987,
+      "tension": 0.0987,
+      "fast_usd": 5.9e-05,
+      "fast_t": 0.09606444900055067,
+      "full_pred": "yes",
+      "full_usd": 0.001249,
+      "full_t": 3.984988064003119,
+      "full_thought": 172
+    },
+    {
+      "id": "27581329",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.2332,
+        "maybe": 0.6922,
+        "yes": 0.0746
+      },
+      "margin": 0.459,
+      "ne": 0.7171,
+      "p_pos": 0.3802,
+      "p_neg": 0.5467,
+      "tension": 0.3802,
+      "fast_usd": 7.77e-05,
+      "fast_t": 0.10924744200019632,
+      "full_pred": "no",
+      "full_usd": 0.001698,
+      "full_t": 4.214566938000644,
+      "full_thought": 215
+    },
+    {
+      "id": "25168472",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.7093,
+        "no": 0.0245,
+        "yes": 0.2661
+      },
+      "margin": 0.4432,
+      "ne": 0.6253,
+      "p_pos": 0.7425,
+      "p_neg": 0.0905,
+      "tension": 0.0905,
+      "fast_usd": 5.15e-05,
+      "fast_t": 0.11924942499899771,
+      "full_pred": "yes",
+      "full_usd": 0.001044,
+      "full_t": 4.042810940998606,
+      "full_thought": 136
+    },
+    {
+      "id": "22302761",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.0146,
+        "yes": 0.9816,
+        "no": 0.0038
+      },
+      "margin": 0.9669,
+      "ne": 0.0922,
+      "p_pos": 0.9829,
+      "p_neg": 0.0148,
+      "tension": 0.0148,
+      "fast_usd": 7.780000000000001e-05,
+      "fast_t": 0.10859728200011887,
+      "full_pred": "yes",
+      "full_usd": 0.001193,
+      "full_t": 3.916070328999922,
+      "full_thought": 115
+    },
+    {
+      "id": "20674150",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.3504,
+        "yes": 0.6175,
+        "no": 0.0321
+      },
+      "margin": 0.2671,
+      "ne": 0.7059,
+      "p_pos": 0.7233,
+      "p_neg": 0.1843,
+      "tension": 0.1843,
+      "fast_usd": 7.860000000000001e-05,
+      "fast_t": 0.09109757000260288,
+      "full_pred": "yes",
+      "full_usd": 0.001725,
+      "full_t": 4.180851329001598,
+      "full_thought": 225
+    },
+    {
+      "id": "20064872",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.233,
+        "maybe": 0.7484,
+        "no": 0.0186
+      },
+      "margin": 0.5155,
+      "ne": 0.5737,
+      "p_pos": 0.7133,
+      "p_neg": 0.0964,
+      "tension": 0.0964,
+      "fast_usd": 7.99e-05,
+      "fast_t": 0.10850218500127085,
+      "full_pred": "yes",
+      "full_usd": 0.001588,
+      "full_t": 4.449819130000833,
+      "full_thought": 189
+    },
+    {
+      "id": "14872327",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.0655,
+        "yes": 0.9261,
+        "no": 0.0084
+      },
+      "margin": 0.8606,
+      "ne": 0.2638,
+      "p_pos": 0.8157,
+      "p_neg": 0.0438,
+      "tension": 0.0438,
+      "fast_usd": 5.3200000000000006e-05,
+      "fast_t": 0.08360195299974293,
+      "full_pred": "yes",
+      "full_usd": 0.001096,
+      "full_t": 4.281612290000339,
+      "full_thought": 147
+    },
+    {
+      "id": "27448572",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.3404,
+        "yes": 0.6366,
+        "no": 0.023
+      },
+      "margin": 0.2963,
+      "ne": 0.6744,
+      "p_pos": 0.8757,
+      "p_neg": 0.1066,
+      "tension": 0.1066,
+      "fast_usd": 6.31e-05,
+      "fast_t": 0.0992041080025956,
+      "full_pred": "yes",
+      "full_usd": 0.001331,
+      "full_t": 3.777169448996574,
+      "full_thought": 175
+    },
+    {
+      "id": "18607272",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.1925,
+        "yes": 0.7776,
+        "no": 0.0299
+      },
+      "margin": 0.5851,
+      "ne": 0.5623,
+      "p_pos": 0.7963,
+      "p_neg": 0.1293,
+      "tension": 0.1293,
+      "fast_usd": 6.48e-05,
+      "fast_t": 0.09244770500299637,
+      "full_pred": "yes",
+      "full_usd": 0.001219,
+      "full_t": 3.3048453089977556,
+      "full_thought": 147
+    },
+    {
+      "id": "27281318",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.1383,
+        "yes": 0.8427,
+        "no": 0.0189
+      },
+      "margin": 0.7044,
+      "ne": 0.4487,
+      "p_pos": 0.8718,
+      "p_neg": 0.0618,
+      "tension": 0.0618,
+      "fast_usd": 7.64e-05,
+      "fast_t": 0.09555937899858691,
+      "full_pred": "yes",
+      "full_usd": 0.001758,
+      "full_t": 4.066177295000671,
+      "full_thought": 234
+    },
+    {
+      "id": "22902073",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.6502,
+        "maybe": 0.3295,
+        "no": 0.0204
+      },
+      "margin": 0.3207,
+      "ne": 0.6599,
+      "p_pos": 0.385,
+      "p_neg": 0.0422,
+      "tension": 0.0422,
+      "fast_usd": 5.3700000000000004e-05,
+      "fast_t": 0.08640590199865983,
+      "full_pred": "yes",
+      "full_usd": 0.001018,
+      "full_t": 4.249944781997328,
+      "full_thought": 132
+    },
+    {
+      "id": "23999452",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.7843,
+        "yes": 0.2063,
+        "no": 0.0093
+      },
+      "margin": 0.578,
+      "ne": 0.5095,
+      "p_pos": 0.7904,
+      "p_neg": 0.056,
+      "tension": 0.056,
+      "fast_usd": 7.64e-05,
+      "fast_t": 0.08847754199814517,
+      "full_pred": "yes",
+      "full_usd": 0.001403,
+      "full_t": 5.232233012000506,
+      "full_thought": 162
+    },
+    {
+      "id": "12690589",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.8521,
+        "maybe": 0.1251,
+        "no": 0.0228
+      },
+      "margin": 0.727,
+      "ne": 0.4393,
+      "p_pos": 0.8717,
+      "p_neg": 0.1408,
+      "tension": 0.1408,
+      "fast_usd": 5e-05,
+      "fast_t": 0.09308581499863067,
+      "full_pred": "yes",
+      "full_usd": 0.000872,
+      "full_t": 3.90080481699988,
+      "full_thought": 109
+    },
+    {
+      "id": "18179827",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.7115,
+        "no": 0.0736,
+        "yes": 0.2148
+      },
+      "margin": 0.4967,
+      "ne": 0.696,
+      "p_pos": 0.6177,
+      "p_neg": 0.2088,
+      "tension": 0.2088,
+      "fast_usd": 6.080000000000001e-05,
+      "fast_t": 0.08357834100024775,
+      "full_pred": "yes",
+      "full_usd": 0.001361,
+      "full_t": 5.047425926000869,
+      "full_thought": 189
+    },
+    {
+      "id": "15489384",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.2256,
+        "maybe": 0.762,
+        "no": 0.0124
+      },
+      "margin": 0.5363,
+      "ne": 0.5437,
+      "p_pos": 0.7465,
+      "p_neg": 0.0937,
+      "tension": 0.0937,
+      "fast_usd": 6.429999999999999e-05,
+      "fast_t": 0.0938536949979607,
+      "full_pred": "yes",
+      "full_usd": 0.001451,
+      "full_t": 4.4087650410001515,
+      "full_thought": 190
+    },
+    {
+      "id": "25443385",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.4812,
+        "yes": 0.0425,
+        "no": 0.4764
+      },
+      "margin": 0.0048,
+      "ne": 0.764,
+      "p_pos": 0.1614,
+      "p_neg": 0.6431,
+      "tension": 0.1614,
+      "fast_usd": 5.9300000000000005e-05,
+      "fast_t": 0.09828586999719846,
+      "full_pred": "no",
+      "full_usd": 0.001561,
+      "full_t": 4.224888701002783,
+      "full_thought": 229
+    },
+    {
+      "id": "19648304",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.018,
+        "no": 0.005,
+        "yes": 0.977
+      },
+      "margin": 0.959,
+      "ne": 0.1105,
+      "p_pos": 0.9683,
+      "p_neg": 0.0329,
+      "tension": 0.0329,
+      "fast_usd": 6.58e-05,
+      "fast_t": 0.08917203600140056,
+      "full_pred": "yes",
+      "full_usd": 0.001436,
+      "full_t": 4.193259437997767,
+      "full_thought": 186
+    },
+    {
+      "id": "27217036",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.6616,
+        "no": 0.165,
+        "yes": 0.1733
+      },
+      "margin": 0.4883,
+      "ne": 0.7959,
+      "p_pos": 0.4443,
+      "p_neg": 0.3819,
+      "tension": 0.3819,
+      "fast_usd": 7.82e-05,
+      "fast_t": 0.08305205299984664,
+      "full_pred": "yes",
+      "full_usd": 0.001844,
+      "full_t": 4.037509240999498,
+      "full_thought": 246
+    },
+    {
+      "id": "26298839",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.6354,
+        "yes": 0.3401,
+        "no": 0.0245
+      },
+      "margin": 0.2952,
+      "ne": 0.679,
+      "p_pos": 0.7394,
+      "p_neg": 0.0849,
+      "tension": 0.0849,
+      "fast_usd": 6.85e-05,
+      "fast_t": 0.08139729899994563,
+      "full_pred": "yes",
+      "full_usd": 0.001268,
+      "full_t": 4.388928976000898,
+      "full_thought": 147
+    },
+    {
+      "id": "28707539",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.6876,
+        "no": 0.0236,
+        "maybe": 0.2888
+      },
+      "margin": 0.3988,
+      "ne": 0.6415,
+      "p_pos": 0.8566,
+      "p_neg": 0.0692,
+      "tension": 0.0692,
+      "fast_usd": 5.17e-05,
+      "fast_t": 0.09118532299908111,
+      "full_pred": "yes",
+      "full_usd": 0.00099,
+      "full_t": 3.982977865001885,
+      "full_thought": 127
+    },
+    {
+      "id": "12963175",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.5944,
+        "yes": 0.3076,
+        "no": 0.098
+      },
+      "margin": 0.2867,
+      "ne": 0.8187,
+      "p_pos": 0.4252,
+      "p_neg": 0.1624,
+      "tension": 0.1624,
+      "fast_usd": 5.830000000000001e-05,
+      "fast_t": 0.0907705329991586,
+      "full_pred": "yes",
+      "full_usd": 0.000892,
+      "full_t": 19.242225026999222,
+      "full_thought": 91
+    },
+    {
+      "id": "18570208",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.8547,
+        "no": 0.0151,
+        "maybe": 0.1302
+      },
+      "margin": 0.7245,
+      "ne": 0.4214,
+      "p_pos": 0.8855,
+      "p_neg": 0.0357,
+      "tension": 0.0357,
+      "fast_usd": 6.06e-05,
+      "fast_t": 0.14021852299993043,
+      "full_pred": "yes",
+      "full_usd": 0.001325,
+      "full_t": 3.4437640420001117,
+      "full_thought": 175
+    },
+    {
+      "id": "18049437",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.0189,
+        "yes": 0.1434,
+        "maybe": 0.8377
+      },
+      "margin": 0.6943,
+      "ne": 0.457,
+      "p_pos": 0.6502,
+      "p_neg": 0.0886,
+      "tension": 0.0886,
+      "fast_usd": 4.4800000000000005e-05,
+      "fast_t": 0.08405232899895054,
+      "full_pred": "yes",
+      "full_usd": 0.001565,
+      "full_t": 4.687185324000893,
+      "full_thought": 258
+    },
+    {
+      "id": "26460153",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.0608,
+        "maybe": 0.777,
+        "yes": 0.1622
+      },
+      "margin": 0.6149,
+      "ne": 0.6019,
+      "p_pos": 0.5263,
+      "p_neg": 0.3144,
+      "tension": 0.3144,
+      "fast_usd": 6.53e-05,
+      "fast_t": 0.11708211600125651,
+      "full_pred": "maybe",
+      "full_usd": 0.001498,
+      "full_t": 4.462081661000411,
+      "full_thought": 199
+    },
+    {
+      "id": "25810292",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.0462,
+        "yes": 0.9448,
+        "no": 0.009
+      },
+      "margin": 0.8985,
+      "ne": 0.2169,
+      "p_pos": 0.8867,
+      "p_neg": 0.0442,
+      "tension": 0.0442,
+      "fast_usd": 6.110000000000001e-05,
+      "fast_t": 0.09500539700093213,
+      "full_pred": "yes",
+      "full_usd": 0.00143,
+      "full_t": 4.3911950570000045,
+      "full_thought": 201
+    },
+    {
+      "id": "18507507",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.9055,
+        "yes": 0.0748,
+        "no": 0.0196
+      },
+      "margin": 0.8307,
+      "ne": 0.3286,
+      "p_pos": 0.2297,
+      "p_neg": 0.1396,
+      "tension": 0.1396,
+      "fast_usd": 5.1800000000000005e-05,
+      "fast_t": 0.13789047099999152,
+      "full_pred": "maybe",
+      "full_usd": 0.00154,
+      "full_t": 4.4264057770014915,
+      "full_thought": 239
+    },
+    {
+      "id": "11566686",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.8644,
+        "no": 0.0313,
+        "yes": 0.1043
+      },
+      "margin": 0.7601,
+      "ne": 0.428,
+      "p_pos": 0.3967,
+      "p_neg": 0.1122,
+      "tension": 0.1122,
+      "fast_usd": 5.6200000000000004e-05,
+      "fast_t": 0.0874659770015569,
+      "full_pred": "maybe",
+      "full_usd": 0.001435,
+      "full_t": 4.450329767998483,
+      "full_thought": 214
+    },
+    {
+      "id": "23495128",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.0144,
+        "maybe": 0.7525,
+        "yes": 0.2331
+      },
+      "margin": 0.5195,
+      "ne": 0.5594,
+      "p_pos": 0.6998,
+      "p_neg": 0.1233,
+      "tension": 0.1233,
+      "fast_usd": 5.7300000000000004e-05,
+      "fast_t": 0.11184785300065414,
+      "full_pred": "maybe",
+      "full_usd": 0.001731,
+      "full_t": 4.635292681999999,
+      "full_thought": 262
+    },
+    {
+      "id": "26561905",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.0772,
+        "yes": 0.912,
+        "no": 0.0109
+      },
+      "margin": 0.8348,
+      "ne": 0.3012,
+      "p_pos": 0.8838,
+      "p_neg": 0.0781,
+      "tension": 0.0781,
+      "fast_usd": 5.75e-05,
+      "fast_t": 0.10487256200212869,
+      "full_pred": "yes",
+      "full_usd": 0.001074,
+      "full_t": 4.19020250000176,
+      "full_thought": 136
+    },
+    {
+      "id": "19058191",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.8645,
+        "no": 0.0126,
+        "maybe": 0.1229
+      },
+      "margin": 0.7416,
+      "ne": 0.3991,
+      "p_pos": 0.9561,
+      "p_neg": 0.0419,
+      "tension": 0.0419,
+      "fast_usd": 6.02e-05,
+      "fast_t": 0.14599786000326276,
+      "full_pred": "yes",
+      "full_usd": 0.001207,
+      "full_t": 4.093591118999029,
+      "full_thought": 156
+    },
+    {
+      "id": "19302863",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0335,
+        "yes": 0.6266,
+        "maybe": 0.3399
+      },
+      "margin": 0.2867,
+      "ne": 0.7041,
+      "p_pos": 0.585,
+      "p_neg": 0.1041,
+      "tension": 0.1041,
+      "fast_usd": 6.21e-05,
+      "fast_t": 0.07682074399781413,
+      "full_pred": "yes",
+      "full_usd": 0.001222,
+      "full_t": 4.162703123001847,
+      "full_thought": 156
+    },
+    {
+      "id": "23588461",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.8268,
+        "maybe": 0.1571,
+        "no": 0.0161
+      },
+      "margin": 0.6697,
+      "ne": 0.4684,
+      "p_pos": 0.6534,
+      "p_neg": 0.0747,
+      "tension": 0.0747,
+      "fast_usd": 6.220000000000001e-05,
+      "fast_t": 0.07809271699807141,
+      "full_pred": "yes",
+      "full_usd": 0.000801,
+      "full_t": 3.787365113003034,
+      "full_thought": 72
+    },
+    {
+      "id": "26578404",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0175,
+        "yes": 0.5607,
+        "maybe": 0.4218
+      },
+      "margin": 0.1389,
+      "ne": 0.6911,
+      "p_pos": 0.721,
+      "p_neg": 0.0634,
+      "tension": 0.0634,
+      "fast_usd": 7.77e-05,
+      "fast_t": 0.08448703999965801,
+      "full_pred": "yes",
+      "full_usd": 0.00124,
+      "full_t": 3.8260084120011015,
+      "full_thought": 130
+    },
+    {
+      "id": "19822586",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.8972,
+        "no": 0.0104,
+        "maybe": 0.0924
+      },
+      "margin": 0.8048,
+      "ne": 0.3322,
+      "p_pos": 0.845,
+      "p_neg": 0.0443,
+      "tension": 0.0443,
+      "fast_usd": 5.5700000000000005e-05,
+      "fast_t": 0.0790563310001744,
+      "full_pred": "yes",
+      "full_usd": 0.000877,
+      "full_t": 4.504504685999564,
+      "full_thought": 99
+    },
+    {
+      "id": "15939071",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.2977,
+        "no": 0.0137,
+        "maybe": 0.6886
+      },
+      "margin": 0.3908,
+      "ne": 0.6158,
+      "p_pos": 0.6359,
+      "p_neg": 0.0695,
+      "tension": 0.0695,
+      "fast_usd": 5.2e-05,
+      "fast_t": 0.10943183700146619,
+      "full_pred": "yes",
+      "full_usd": 0.001104,
+      "full_t": 4.209779980999883,
+      "full_thought": 153
+    },
+    {
+      "id": "18041059",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.7451,
+        "no": 0.0277,
+        "maybe": 0.2272
+      },
+      "margin": 0.5179,
+      "ne": 0.5965,
+      "p_pos": 0.841,
+      "p_neg": 0.0705,
+      "tension": 0.0705,
+      "fast_usd": 7.03e-05,
+      "fast_t": 0.09188565599833964,
+      "full_pred": "yes",
+      "full_usd": 0.001605,
+      "full_t": 4.1737697909993585,
+      "full_thought": 217
+    },
+    {
+      "id": "26923375",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.9043,
+        "maybe": 0.0863,
+        "no": 0.0094
+      },
+      "margin": 0.818,
+      "ne": 0.3152,
+      "p_pos": 0.9206,
+      "p_neg": 0.0488,
+      "tension": 0.0488,
+      "fast_usd": 7.58e-05,
+      "fast_t": 0.07145131800280069,
+      "full_pred": "yes",
+      "full_usd": 0.001742,
+      "full_t": 6.347276526001224,
+      "full_thought": 230
+    },
+    {
+      "id": "24516646",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.5821,
+        "no": 0.0233,
+        "maybe": 0.3946
+      },
+      "margin": 0.1874,
+      "ne": 0.7005,
+      "p_pos": 0.729,
+      "p_neg": 0.1122,
+      "tension": 0.1122,
+      "fast_usd": 7.09e-05,
+      "fast_t": 0.07123594500080799,
+      "full_pred": "yes",
+      "full_usd": 0.001715,
+      "full_t": 4.795405467997625,
+      "full_thought": 239
+    },
+    {
+      "id": "23359100",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.3199,
+        "no": 0.1649,
+        "maybe": 0.5152
+      },
+      "margin": 0.1952,
+      "ne": 0.9135,
+      "p_pos": 0.376,
+      "p_neg": 0.3696,
+      "tension": 0.3696,
+      "fast_usd": 5.39e-05,
+      "fast_t": 0.0968880820000777,
+      "full_pred": "maybe",
+      "full_usd": 0.001687,
+      "full_t": 3.8608729360021243,
+      "full_thought": 267
+    },
+    {
+      "id": "25304452",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.4169,
+        "no": 0.1003,
+        "maybe": 0.4828
+      },
+      "margin": 0.066,
+      "ne": 0.862,
+      "p_pos": 0.5973,
+      "p_neg": 0.2771,
+      "tension": 0.2771,
+      "fast_usd": 5.6300000000000006e-05,
+      "fast_t": 0.08520117700027185,
+      "full_pred": "yes",
+      "full_usd": 0.000788,
+      "full_t": 3.8450675869971747,
+      "full_thought": 77
+    },
+    {
+      "id": "16991071",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0188,
+        "maybe": 0.3966,
+        "yes": 0.5846
+      },
+      "margin": 0.1879,
+      "ne": 0.6875,
+      "p_pos": 0.7275,
+      "p_neg": 0.0666,
+      "tension": 0.0666,
+      "fast_usd": 4.5e-05,
+      "fast_t": 0.07577619899893762,
+      "full_pred": "yes",
+      "full_usd": 0.001073,
+      "full_t": 4.303120331998798,
+      "full_thought": 153
+    },
+    {
+      "id": "24947183",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0094,
+        "maybe": 0.0334,
+        "yes": 0.9572
+      },
+      "margin": 0.9237,
+      "ne": 0.1815,
+      "p_pos": 0.9523,
+      "p_neg": 0.0368,
+      "tension": 0.0368,
+      "fast_usd": 7.03e-05,
+      "fast_t": 0.09214161499767215,
+      "full_pred": "yes",
+      "full_usd": 0.001509,
+      "full_t": 4.97513385899947,
+      "full_thought": 194
+    },
+    {
+      "id": "26449554",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.8206,
+        "no": 0.0335,
+        "yes": 0.1459
+      },
+      "margin": 0.6748,
+      "ne": 0.5069,
+      "p_pos": 0.7852,
+      "p_neg": 0.1416,
+      "tension": 0.1416,
+      "fast_usd": 6.78e-05,
+      "fast_t": 0.10235591600212501,
+      "full_pred": "yes",
+      "full_usd": 0.001244,
+      "full_t": 4.088743452997733,
+      "full_thought": 146
+    },
+    {
+      "id": "17276182",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0176,
+        "yes": 0.7499,
+        "maybe": 0.2326
+      },
+      "margin": 0.5173,
+      "ne": 0.5698,
+      "p_pos": 0.7193,
+      "p_neg": 0.0599,
+      "tension": 0.0599,
+      "fast_usd": 5.8800000000000006e-05,
+      "fast_t": 0.08850693900240003,
+      "full_pred": "yes",
+      "full_usd": 0.001505,
+      "full_t": 4.172609607998311,
+      "full_thought": 222
+    },
+    {
+      "id": "10548670",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0295,
+        "yes": 0.8204,
+        "maybe": 0.1501
+      },
+      "margin": 0.6703,
+      "ne": 0.5015,
+      "p_pos": 0.8059,
+      "p_neg": 0.0799,
+      "tension": 0.0799,
+      "fast_usd": 7.240000000000001e-05,
+      "fast_t": 0.08434328799921786,
+      "full_pred": "yes",
+      "full_usd": 0.001634,
+      "full_t": 4.477945304999594,
+      "full_thought": 217
+    },
+    {
+      "id": "12121321",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0123,
+        "maybe": 0.0766,
+        "yes": 0.9111
+      },
+      "margin": 0.8345,
+      "ne": 0.3055,
+      "p_pos": 0.9168,
+      "p_neg": 0.057,
+      "tension": 0.057,
+      "fast_usd": 5.4300000000000005e-05,
+      "fast_t": 0.08762985999783268,
+      "full_pred": "yes",
+      "full_usd": 0.000972,
+      "full_t": 4.595683989002282,
+      "full_thought": 118
+    },
+    {
+      "id": "14713788",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0469,
+        "no": 0.0175,
+        "maybe": 0.9356
+      },
+      "margin": 0.8887,
+      "ne": 0.2516,
+      "p_pos": 0.5886,
+      "p_neg": 0.15,
+      "tension": 0.15,
+      "fast_usd": 5.1e-05,
+      "fast_t": 0.07172363900099299,
+      "full_pred": "maybe",
+      "full_usd": 0.001043,
+      "full_t": 4.498226430998329,
+      "full_thought": 142
+    },
+    {
+      "id": "19131405",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.8333,
+        "yes": 0.0364,
+        "no": 0.1302
+      },
+      "margin": 0.7031,
+      "ne": 0.4898,
+      "p_pos": 0.239,
+      "p_neg": 0.5674,
+      "tension": 0.239,
+      "fast_usd": 6.110000000000001e-05,
+      "fast_t": 0.0774123730006977,
+      "full_pred": "maybe",
+      "full_usd": 0.001629,
+      "full_t": 5.069901238002785,
+      "full_thought": 243
+    },
+    {
+      "id": "17894828",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.2391,
+        "maybe": 0.6762,
+        "no": 0.0847
+      },
+      "margin": 0.4371,
+      "ne": 0.7426,
+      "p_pos": 0.5959,
+      "p_neg": 0.3142,
+      "tension": 0.3142,
+      "fast_usd": 6.740000000000001e-05,
+      "fast_t": 0.12239936200057855,
+      "full_pred": "yes",
+      "full_usd": 0.001259,
+      "full_t": 4.39140455800225,
+      "full_thought": 156
+    },
+    {
+      "id": "17606778",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.8085,
+        "no": 0.0115,
+        "maybe": 0.18
+      },
+      "margin": 0.6285,
+      "ne": 0.4843,
+      "p_pos": 0.916,
+      "p_neg": 0.0407,
+      "tension": 0.0407,
+      "fast_usd": 7.45e-05,
+      "fast_t": 0.06515301400213502,
+      "full_pred": "yes",
+      "full_usd": 0.001763,
+      "full_t": 4.014485643001535,
+      "full_thought": 234
+    },
+    {
+      "id": "28006766",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.9367,
+        "no": 0.0083,
+        "maybe": 0.055
+      },
+      "margin": 0.8817,
+      "ne": 0.2371,
+      "p_pos": 0.9319,
+      "p_neg": 0.0279,
+      "tension": 0.0279,
+      "fast_usd": 7.340000000000001e-05,
+      "fast_t": 0.07854408200000762,
+      "full_pred": "yes",
+      "full_usd": 0.001657,
+      "full_t": 4.454351828000654,
+      "full_thought": 217
+    },
+    {
+      "id": "25675614",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.9045,
+        "no": 0.0149,
+        "maybe": 0.0806
+      },
+      "margin": 0.824,
+      "ne": 0.3244,
+      "p_pos": 0.8508,
+      "p_neg": 0.0525,
+      "tension": 0.0525,
+      "fast_usd": 5.61e-05,
+      "fast_t": 0.1369856509991223,
+      "full_pred": "yes",
+      "full_usd": 0.00083,
+      "full_t": 5.442866888999561,
+      "full_thought": 91
+    },
+    {
+      "id": "22656647",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.3235,
+        "maybe": 0.6463,
+        "no": 0.0303
+      },
+      "margin": 0.3228,
+      "ne": 0.6854,
+      "p_pos": 0.7649,
+      "p_neg": 0.1574,
+      "tension": 0.1574,
+      "fast_usd": 5.65e-05,
+      "fast_t": 0.076254774001427,
+      "full_pred": "yes",
+      "full_usd": 0.000884,
+      "full_t": 4.041177963998052,
+      "full_thought": 95
+    },
+    {
+      "id": "12913347",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.1239,
+        "maybe": 0.8286,
+        "yes": 0.0475
+      },
+      "margin": 0.7047,
+      "ne": 0.509,
+      "p_pos": 0.2222,
+      "p_neg": 0.4027,
+      "tension": 0.2222,
+      "fast_usd": 6.55e-05,
+      "fast_t": 0.09216506300072069,
+      "full_pred": "maybe",
+      "full_usd": 0.002001,
+      "full_t": 4.883088572001725,
+      "full_thought": 305
+    },
+    {
+      "id": "20828836",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0189,
+        "maybe": 0.2657,
+        "yes": 0.7154
+      },
+      "margin": 0.4498,
+      "ne": 0.6069,
+      "p_pos": 0.8675,
+      "p_neg": 0.0413,
+      "tension": 0.0413,
+      "fast_usd": 7.379999999999999e-05,
+      "fast_t": 0.08763729999918723,
+      "full_pred": "yes",
+      "full_usd": 0.001244,
+      "full_t": 3.816054847000487,
+      "full_thought": 137
+    },
+    {
+      "id": "19100463",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.7079,
+        "no": 0.0514,
+        "yes": 0.2407
+      },
+      "margin": 0.4672,
+      "ne": 0.6734,
+      "p_pos": 0.3744,
+      "p_neg": 0.2548,
+      "tension": 0.2548,
+      "fast_usd": 6.05e-05,
+      "fast_t": 0.08716831999845454,
+      "full_pred": "yes",
+      "full_usd": 0.002644,
+      "full_t": 5.910349546000361,
+      "full_thought": 443
+    },
+    {
+      "id": "24785562",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.1766,
+        "no": 0.0118,
+        "yes": 0.8117
+      },
+      "margin": 0.6351,
+      "ne": 0.4805,
+      "p_pos": 0.8768,
+      "p_neg": 0.068,
+      "tension": 0.068,
+      "fast_usd": 5.47e-05,
+      "fast_t": 0.084088788000372,
+      "full_pred": "yes",
+      "full_usd": 0.000987,
+      "full_t": 4.039847984000517,
+      "full_thought": 125
+    },
+    {
+      "id": "26518378",
+      "gold": "yes",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.1055,
+        "no": 0.8666,
+        "yes": 0.0279
+      },
+      "margin": 0.7611,
+      "ne": 0.4198,
+      "p_pos": 0.0732,
+      "p_neg": 0.9132,
+      "tension": 0.0732,
+      "fast_usd": 7.76e-05,
+      "fast_t": 0.11426988699895446,
+      "full_pred": "no",
+      "full_usd": 0.002121,
+      "full_t": 4.946165978999488,
+      "full_thought": 299
+    },
+    {
+      "id": "9363529",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0113,
+        "yes": 0.6512,
+        "maybe": 0.3375
+      },
+      "margin": 0.3137,
+      "ne": 0.6341,
+      "p_pos": 0.8911,
+      "p_neg": 0.0387,
+      "tension": 0.0387,
+      "fast_usd": 6.890000000000001e-05,
+      "fast_t": 0.07745168499968713,
+      "full_pred": "yes",
+      "full_usd": 0.001968,
+      "full_t": 4.886695300003339,
+      "full_thought": 283
+    },
+    {
+      "id": "22564465",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.0737,
+        "maybe": 0.6876,
+        "yes": 0.2387
+      },
+      "margin": 0.4489,
+      "ne": 0.7207,
+      "p_pos": 0.4863,
+      "p_neg": 0.257,
+      "tension": 0.257,
+      "fast_usd": 6.330000000000001e-05,
+      "fast_t": 0.07911073099967325,
+      "full_pred": "yes",
+      "full_usd": 0.002079,
+      "full_t": 4.797507788000075,
+      "full_thought": 322
+    },
+    {
+      "id": "15125825",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.6778,
+        "yes": 0.2819,
+        "no": 0.0403
+      },
+      "margin": 0.3959,
+      "ne": 0.6826,
+      "p_pos": 0.6339,
+      "p_neg": 0.1685,
+      "tension": 0.1685,
+      "fast_usd": 6.929999999999999e-05,
+      "fast_t": 0.07257547100016382,
+      "full_pred": "yes",
+      "full_usd": 0.001771,
+      "full_t": 3.5840775709984882,
+      "full_thought": 246
+    },
+    {
+      "id": "26215326",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0105,
+        "maybe": 0.0417,
+        "yes": 0.9478
+      },
+      "margin": 0.906,
+      "ne": 0.2105,
+      "p_pos": 0.9087,
+      "p_neg": 0.0523,
+      "tension": 0.0523,
+      "fast_usd": 6.42e-05,
+      "fast_t": 0.0748431600004551,
+      "full_pred": "yes",
+      "full_usd": 0.001356,
+      "full_t": 4.416428481999901,
+      "full_thought": 179
+    },
+    {
+      "id": "27908583",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.4293,
+        "no": 0.0226,
+        "yes": 0.5481
+      },
+      "margin": 0.1189,
+      "ne": 0.7084,
+      "p_pos": 0.4184,
+      "p_neg": 0.1537,
+      "tension": 0.1537,
+      "fast_usd": 4.47e-05,
+      "fast_t": 0.07866405099775875,
+      "full_pred": "maybe",
+      "full_usd": 0.00117,
+      "full_t": 4.480459094997059,
+      "full_thought": 181
+    },
+    {
+      "id": "16956164",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0095,
+        "yes": 0.9632,
+        "maybe": 0.0273
+      },
+      "margin": 0.936,
+      "ne": 0.1625,
+      "p_pos": 0.9692,
+      "p_neg": 0.0415,
+      "tension": 0.0415,
+      "fast_usd": 5.56e-05,
+      "fast_t": 0.08617793300072663,
+      "full_pred": "yes",
+      "full_usd": 0.000714,
+      "full_t": 3.6297859929982224,
+      "full_thought": 67
+    },
+    {
+      "id": "20338971",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0068,
+        "yes": 0.9483,
+        "maybe": 0.0449
+      },
+      "margin": 0.9034,
+      "ne": 0.2035,
+      "p_pos": 0.9381,
+      "p_neg": 0.0276,
+      "tension": 0.0276,
+      "fast_usd": 6.960000000000001e-05,
+      "fast_t": 0.08221275600226363,
+      "full_pred": "yes",
+      "full_usd": 0.001415,
+      "full_t": 3.912487338999199,
+      "full_thought": 181
+    },
+    {
+      "id": "22720085",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.9204,
+        "no": 0.0103,
+        "maybe": 0.0693
+      },
+      "margin": 0.8512,
+      "ne": 0.2807,
+      "p_pos": 0.8972,
+      "p_neg": 0.0507,
+      "tension": 0.0507,
+      "fast_usd": 6.73e-05,
+      "fast_t": 0.07154610299767228,
+      "full_pred": "yes",
+      "full_usd": 0.001295,
+      "full_t": 4.267473576997872,
+      "full_thought": 160
+    },
+    {
+      "id": "10430303",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.2728,
+        "maybe": 0.628,
+        "no": 0.0992
+      },
+      "margin": 0.3552,
+      "ne": 0.7972,
+      "p_pos": 0.593,
+      "p_neg": 0.3631,
+      "tension": 0.3631,
+      "fast_usd": 4.51e-05,
+      "fast_t": 0.8874122750021343,
+      "full_pred": "yes",
+      "full_usd": 0.001171,
+      "full_t": 5.396345864999603,
+      "full_thought": 179
+    },
+    {
+      "id": "27592038",
+      "gold": "yes",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.5645,
+        "no": 0.0221,
+        "yes": 0.4134
+      },
+      "margin": 0.151,
+      "ne": 0.7029,
+      "p_pos": 0.7988,
+      "p_neg": 0.0873,
+      "tension": 0.0873,
+      "fast_usd": 6.860000000000001e-05,
+      "fast_t": 0.08468479600196588,
+      "full_pred": "yes",
+      "full_usd": 0.001381,
+      "full_t": 4.172959970997908,
+      "full_thought": 176
+    },
+    {
+      "id": "20537205",
+      "gold": "yes",
+      "fast_pred": "yes",
+      "probs": {
+        "yes": 0.8653,
+        "no": 0.0088,
+        "maybe": 0.1259
+      },
+      "margin": 0.7394,
+      "ne": 0.3893,
+      "p_pos": 0.8529,
+      "p_neg": 0.0337,
+      "tension": 0.0337,
+      "fast_usd": 4.6700000000000003e-05,
+      "fast_t": 0.07349747999978717,
+      "full_pred": "yes",
+      "full_usd": 0.000922,
+      "full_t": 4.076891196997167,
+      "full_thought": 124
+    },
+    {
+      "id": "21569408",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0172,
+        "no": 0.9401,
+        "maybe": 0.0428
+      },
+      "margin": 0.8973,
+      "ne": 0.2391,
+      "p_pos": 0.0438,
+      "p_neg": 0.9249,
+      "tension": 0.0438,
+      "fast_usd": 6.220000000000001e-05,
+      "fast_t": 0.08433040999807417,
+      "full_pred": "no",
+      "full_usd": 0.001215,
+      "full_t": 4.04580335799983,
+      "full_thought": 149
+    },
+    {
+      "id": "11483547",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.2006,
+        "yes": 0.0766,
+        "no": 0.7229
+      },
+      "margin": 0.5223,
+      "ne": 0.686,
+      "p_pos": 0.126,
+      "p_neg": 0.7427,
+      "tension": 0.126,
+      "fast_usd": 7.59e-05,
+      "fast_t": 0.06912902999829384,
+      "full_pred": "no",
+      "full_usd": 0.001908,
+      "full_t": 4.764357994998136,
+      "full_thought": 268
+    },
+    {
+      "id": "24684514",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.3847,
+        "no": 0.596,
+        "yes": 0.0193
+      },
+      "margin": 0.2112,
+      "ne": 0.6846,
+      "p_pos": 0.0806,
+      "p_neg": 0.6704,
+      "tension": 0.0806,
+      "fast_usd": 6.16e-05,
+      "fast_t": 0.3970288630007417,
+      "full_pred": "no",
+      "full_usd": 0.001417,
+      "full_t": 4.21734924699922,
+      "full_thought": 193
+    },
+    {
+      "id": "17051586",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0061,
+        "maybe": 0.036,
+        "no": 0.9579
+      },
+      "margin": 0.9218,
+      "ne": 0.1748,
+      "p_pos": 0.0308,
+      "p_neg": 0.9588,
+      "tension": 0.0308,
+      "fast_usd": 6.36e-05,
+      "fast_t": 0.30488335300105973,
+      "full_pred": "no",
+      "full_usd": 0.000978,
+      "full_t": 4.316527531002066,
+      "full_thought": 104
+    },
+    {
+      "id": "9100537",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.2166,
+        "yes": 0.1168,
+        "maybe": 0.6666
+      },
+      "margin": 0.45,
+      "ne": 0.7759,
+      "p_pos": 0.296,
+      "p_neg": 0.3379,
+      "tension": 0.296,
+      "fast_usd": 5.2300000000000004e-05,
+      "fast_t": 0.3044539189977513,
+      "full_pred": "maybe",
+      "full_usd": 0.001788,
+      "full_t": 4.892059404002794,
+      "full_thought": 287
+    },
+    {
+      "id": "15703931",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0204,
+        "no": 0.9306,
+        "maybe": 0.049
+      },
+      "margin": 0.8816,
+      "ne": 0.2677,
+      "p_pos": 0.0728,
+      "p_neg": 0.9013,
+      "tension": 0.0728,
+      "fast_usd": 7.43e-05,
+      "fast_t": 0.33094499399885535,
+      "full_pred": "no",
+      "full_usd": 0.001253,
+      "full_t": 4.404499796997698,
+      "full_thought": 139
+    },
+    {
+      "id": "10781708",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.1786,
+        "yes": 0.0436,
+        "maybe": 0.7778
+      },
+      "margin": 0.5992,
+      "ne": 0.5823,
+      "p_pos": 0.2141,
+      "p_neg": 0.4391,
+      "tension": 0.2141,
+      "fast_usd": 5.2600000000000005e-05,
+      "fast_t": 0.40539701799934846,
+      "full_pred": "no",
+      "full_usd": 0.001658,
+      "full_t": 4.535963965998235,
+      "full_thought": 263
+    },
+    {
+      "id": "27643961",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0452,
+        "no": 0.4906,
+        "maybe": 0.4642
+      },
+      "margin": 0.0264,
+      "ne": 0.7696,
+      "p_pos": 0.256,
+      "p_neg": 0.7217,
+      "tension": 0.256,
+      "fast_usd": 5.8e-05,
+      "fast_t": 0.310995734998869,
+      "full_pred": "no",
+      "full_usd": 0.00116,
+      "full_t": 4.321079646000726,
+      "full_thought": 153
+    },
+    {
+      "id": "19546588",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.0352,
+        "no": 0.9566,
+        "yes": 0.0082
+      },
+      "margin": 0.9213,
+      "ne": 0.1819,
+      "p_pos": 0.0261,
+      "p_neg": 0.9495,
+      "tension": 0.0261,
+      "fast_usd": 7.410000000000001e-05,
+      "fast_t": 0.07680949600035092,
+      "full_pred": "no",
+      "full_usd": 0.001333,
+      "full_t": 4.2562346259983315,
+      "full_thought": 148
+    },
+    {
+      "id": "18619710",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0268,
+        "maybe": 0.0943,
+        "no": 0.8788
+      },
+      "margin": 0.7845,
+      "ne": 0.3944,
+      "p_pos": 0.0556,
+      "p_neg": 0.7279,
+      "tension": 0.0556,
+      "fast_usd": 6.080000000000001e-05,
+      "fast_t": 0.08262942700093845,
+      "full_pred": "no",
+      "full_usd": 0.000906,
+      "full_t": 4.351343533002364,
+      "full_thought": 97
+    },
+    {
+      "id": "23455575",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.0909,
+        "no": 0.8819,
+        "yes": 0.0272
+      },
+      "margin": 0.7909,
+      "ne": 0.3886,
+      "p_pos": 0.0966,
+      "p_neg": 0.7618,
+      "tension": 0.0966,
+      "fast_usd": 4.97e-05,
+      "fast_t": 0.2462798410015239,
+      "full_pred": "no",
+      "full_usd": 0.000701,
+      "full_t": 4.015185779000603,
+      "full_thought": 70
+    },
+    {
+      "id": "22042121",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.4016,
+        "no": 0.5347,
+        "yes": 0.0637
+      },
+      "margin": 0.1331,
+      "ne": 0.7979,
+      "p_pos": 0.3177,
+      "p_neg": 0.6054,
+      "tension": 0.3177,
+      "fast_usd": 5.9800000000000003e-05,
+      "fast_t": 0.07521492899832083,
+      "full_pred": "no",
+      "full_usd": 0.001269,
+      "full_t": 3.545374757999525,
+      "full_thought": 172
+    },
+    {
+      "id": "7664228",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0233,
+        "maybe": 0.1802,
+        "no": 0.7966
+      },
+      "margin": 0.6164,
+      "ne": 0.5256,
+      "p_pos": 0.0814,
+      "p_neg": 0.8405,
+      "tension": 0.0814,
+      "fast_usd": 7.49e-05,
+      "fast_t": 0.2914786750006897,
+      "full_pred": "no",
+      "full_usd": 0.001768,
+      "full_t": 4.444469964000746,
+      "full_thought": 235
+    },
+    {
+      "id": "22154448",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0428,
+        "no": 0.6576,
+        "maybe": 0.2996
+      },
+      "margin": 0.3581,
+      "ne": 0.7023,
+      "p_pos": 0.2078,
+      "p_neg": 0.6095,
+      "tension": 0.2078,
+      "fast_usd": 5.8800000000000006e-05,
+      "fast_t": 0.27950000900091254,
+      "full_pred": "no",
+      "full_usd": 0.002947,
+      "full_t": 5.254244959996868,
+      "full_thought": 508
+    },
+    {
+      "id": "12142826",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0102,
+        "maybe": 0.035,
+        "no": 0.9548
+      },
+      "margin": 0.9198,
+      "ne": 0.1894,
+      "p_pos": 0.0407,
+      "p_neg": 0.9391,
+      "tension": 0.0407,
+      "fast_usd": 5.7400000000000006e-05,
+      "fast_t": 0.06631269300123677,
+      "full_pred": "no",
+      "full_usd": 0.001011,
+      "full_t": 3.7234396579988243,
+      "full_thought": 119
+    },
+    {
+      "id": "19575307",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.5488,
+        "yes": 0.0527,
+        "no": 0.3985
+      },
+      "margin": 0.1504,
+      "ne": 0.7746,
+      "p_pos": 0.2174,
+      "p_neg": 0.462,
+      "tension": 0.2174,
+      "fast_usd": 5.7300000000000004e-05,
+      "fast_t": 0.08255136300067534,
+      "full_pred": "maybe",
+      "full_usd": 0.002007,
+      "full_t": 10.347436505999212,
+      "full_thought": 323
+    },
+    {
+      "id": "22534881",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.1171,
+        "no": 0.1151,
+        "maybe": 0.7678
+      },
+      "margin": 0.6507,
+      "ne": 0.6398,
+      "p_pos": 0.3424,
+      "p_neg": 0.493,
+      "tension": 0.3424,
+      "fast_usd": 5.9800000000000003e-05,
+      "fast_t": 0.06645820699850447,
+      "full_pred": "maybe",
+      "full_usd": 0.001759,
+      "full_t": 4.664060849001544,
+      "full_thought": 272
+    },
+    {
+      "id": "17429333",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.0732,
+        "no": 0.9096,
+        "yes": 0.0172
+      },
+      "margin": 0.8364,
+      "ne": 0.3164,
+      "p_pos": 0.0501,
+      "p_neg": 0.9021,
+      "tension": 0.0501,
+      "fast_usd": 5.1800000000000005e-05,
+      "fast_t": 0.07351900999856298,
+      "full_pred": "no",
+      "full_usd": 0.001019,
+      "full_t": 3.573934411000664,
+      "full_thought": 134
+    },
+    {
+      "id": "21194998",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "no": 0.9095,
+        "maybe": 0.0803,
+        "yes": 0.0101
+      },
+      "margin": 0.8292,
+      "ne": 0.3052,
+      "p_pos": 0.0576,
+      "p_neg": 0.9005,
+      "tension": 0.0576,
+      "fast_usd": 6.670000000000001e-05,
+      "fast_t": 0.2913564709997445,
+      "full_pred": "no",
+      "full_usd": 0.000936,
+      "full_t": 3.786663255003077,
+      "full_thought": 83
+    },
+    {
+      "id": "27757987",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "no": 0.9476,
+        "yes": 0.0104,
+        "maybe": 0.042
+      },
+      "margin": 0.9056,
+      "ne": 0.2109,
+      "p_pos": 0.0259,
+      "p_neg": 0.9182,
+      "tension": 0.0259,
+      "fast_usd": 6.76e-05,
+      "fast_t": 0.07048553300046478,
+      "full_pred": "no",
+      "full_usd": 0.001328,
+      "full_t": 4.177617352997913,
+      "full_thought": 169
+    },
+    {
+      "id": "22365295",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "no": 0.4896,
+        "maybe": 0.4845,
+        "yes": 0.026
+      },
+      "margin": 0.0051,
+      "ne": 0.7241,
+      "p_pos": 0.273,
+      "p_neg": 0.4919,
+      "tension": 0.273,
+      "fast_usd": 5.86e-05,
+      "fast_t": 0.31434076000005007,
+      "full_pred": "no",
+      "full_usd": 0.00132,
+      "full_t": 4.0849082639979315,
+      "full_thought": 184
+    },
+    {
+      "id": "16216859",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0111,
+        "maybe": 0.0379,
+        "no": 0.951
+      },
+      "margin": 0.9131,
+      "ne": 0.2017,
+      "p_pos": 0.0405,
+      "p_neg": 0.9353,
+      "tension": 0.0405,
+      "fast_usd": 6.58e-05,
+      "fast_t": 0.10955820600065636,
+      "full_pred": "no",
+      "full_usd": 0.001212,
+      "full_t": 4.479454249001719,
+      "full_thought": 142
+    },
+    {
+      "id": "19142546",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0085,
+        "maybe": 0.0167,
+        "no": 0.9748
+      },
+      "margin": 0.9581,
+      "ne": 0.1216,
+      "p_pos": 0.0195,
+      "p_neg": 0.973,
+      "tension": 0.0195,
+      "fast_usd": 6.110000000000001e-05,
+      "fast_t": 0.29993196400027955,
+      "full_pred": "no",
+      "full_usd": 0.000746,
+      "full_t": 3.4935492200020235,
+      "full_thought": 65
+    },
+    {
+      "id": "9044116",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0524,
+        "maybe": 0.7902,
+        "no": 0.1574
+      },
+      "margin": 0.6329,
+      "ne": 0.5749,
+      "p_pos": 0.1493,
+      "p_neg": 0.3685,
+      "tension": 0.1493,
+      "fast_usd": 6.64e-05,
+      "fast_t": 0.07775610499811592,
+      "full_pred": "no",
+      "full_usd": 0.001142,
+      "full_t": 3.8645622929980163,
+      "full_thought": 131
+    },
+    {
+      "id": "21789019",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.0845,
+        "yes": 0.1381,
+        "maybe": 0.7774
+      },
+      "margin": 0.6393,
+      "ne": 0.6171,
+      "p_pos": 0.4541,
+      "p_neg": 0.3468,
+      "tension": 0.3468,
+      "fast_usd": 5.35e-05,
+      "fast_t": 0.07895932300016284,
+      "full_pred": "maybe",
+      "full_usd": 0.00185,
+      "full_t": 4.515870671002631,
+      "full_thought": 298
+    },
+    {
+      "id": "16403186",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.0511,
+        "yes": 0.0073,
+        "no": 0.9416
+      },
+      "margin": 0.8904,
+      "ne": 0.2227,
+      "p_pos": 0.0385,
+      "p_neg": 0.9335,
+      "tension": 0.0385,
+      "fast_usd": 8.430000000000002e-05,
+      "fast_t": 0.07805879299849039,
+      "full_pred": "no",
+      "full_usd": 0.001237,
+      "full_t": 4.210872257997835,
+      "full_thought": 121
+    },
+    {
+      "id": "20497880",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.2412,
+        "yes": 0.0097,
+        "no": 0.7491
+      },
+      "margin": 0.5079,
+      "ne": 0.5503,
+      "p_pos": 0.0378,
+      "p_neg": 0.6799,
+      "tension": 0.0378,
+      "fast_usd": 5.28e-05,
+      "fast_t": 0.08283657400170341,
+      "full_pred": "no",
+      "full_usd": 0.000923,
+      "full_t": 3.3811728559994663,
+      "full_thought": 114
+    },
+    {
+      "id": "23621776",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.0815,
+        "yes": 0.0065,
+        "no": 0.9119
+      },
+      "margin": 0.8304,
+      "ne": 0.2924,
+      "p_pos": 0.0237,
+      "p_neg": 0.8843,
+      "tension": 0.0237,
+      "fast_usd": 5.72e-05,
+      "fast_t": 0.2583793580015481,
+      "full_pred": "no",
+      "full_usd": 0.001098,
+      "full_t": 3.766205145002459,
+      "full_thought": 136
+    },
+    {
+      "id": "20488985",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0199,
+        "maybe": 0.3381,
+        "no": 0.642
+      },
+      "margin": 0.3039,
+      "ne": 0.6637,
+      "p_pos": 0.0939,
+      "p_neg": 0.8378,
+      "tension": 0.0939,
+      "fast_usd": 6.49e-05,
+      "fast_t": 0.2965549580003426,
+      "full_pred": "no",
+      "full_usd": 0.001103,
+      "full_t": 4.326935144999879,
+      "full_thought": 129
+    },
+    {
+      "id": "16418930",
+      "gold": "no",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.2036,
+        "no": 0.3363,
+        "yes": 0.4601
+      },
+      "margin": 0.1238,
+      "ne": 0.9537,
+      "p_pos": 0.7003,
+      "p_neg": 0.4912,
+      "tension": 0.4912,
+      "fast_usd": 6.52e-05,
+      "fast_t": 0.2759606129984604,
+      "full_pred": "no",
+      "full_usd": 0.001977,
+      "full_t": 4.021543983999436,
+      "full_thought": 298
+    },
+    {
+      "id": "22440363",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.043,
+        "no": 0.9374,
+        "yes": 0.0195
+      },
+      "margin": 0.8944,
+      "ne": 0.2484,
+      "p_pos": 0.0518,
+      "p_neg": 0.8294,
+      "tension": 0.0518,
+      "fast_usd": 8.190000000000001e-05,
+      "fast_t": 0.10285259599913843,
+      "full_pred": "no",
+      "full_usd": 0.001473,
+      "full_t": 4.550940344997798,
+      "full_thought": 164
+    },
+    {
+      "id": "27394685",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.007,
+        "maybe": 0.0312,
+        "no": 0.9618
+      },
+      "margin": 0.9305,
+      "ne": 0.1644,
+      "p_pos": 0.0488,
+      "p_neg": 0.9309,
+      "tension": 0.0488,
+      "fast_usd": 8.26e-05,
+      "fast_t": 0.12653493600009824,
+      "full_pred": "no",
+      "full_usd": 0.000992,
+      "full_t": 3.906328692999523,
+      "full_thought": 68
+    },
+    {
+      "id": "16414216",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0092,
+        "no": 0.4512,
+        "maybe": 0.5396
+      },
+      "margin": 0.0884,
+      "ne": 0.6693,
+      "p_pos": 0.0578,
+      "p_neg": 0.8455,
+      "tension": 0.0578,
+      "fast_usd": 4.940000000000001e-05,
+      "fast_t": 0.08133914599966374,
+      "full_pred": "maybe",
+      "full_usd": 0.000865,
+      "full_t": 4.154919359003543,
+      "full_thought": 110
+    },
+    {
+      "id": "16564683",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0243,
+        "no": 0.8715,
+        "maybe": 0.1042
+      },
+      "margin": 0.7673,
+      "ne": 0.4059,
+      "p_pos": 0.0793,
+      "p_neg": 0.8764,
+      "tension": 0.0793,
+      "fast_usd": 4.690000000000001e-05,
+      "fast_t": 0.1271336429999792,
+      "full_pred": "no",
+      "full_usd": 0.00088,
+      "full_t": 4.7068131279993395,
+      "full_thought": 118
+    },
+    {
+      "id": "20530150",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0226,
+        "no": 0.8686,
+        "maybe": 0.1088
+      },
+      "margin": 0.7598,
+      "ne": 0.4091,
+      "p_pos": 0.1182,
+      "p_neg": 0.8221,
+      "tension": 0.1182,
+      "fast_usd": 5.190000000000001e-05,
+      "fast_t": 0.2886529880015587,
+      "full_pred": "no",
+      "full_usd": 0.000863,
+      "full_t": 4.847679263999453,
+      "full_thought": 105
+    },
+    {
+      "id": "26784147",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.034,
+        "maybe": 0.1446,
+        "no": 0.8213
+      },
+      "margin": 0.6767,
+      "ne": 0.5065,
+      "p_pos": 0.0727,
+      "p_neg": 0.2931,
+      "tension": 0.0727,
+      "fast_usd": 6.110000000000001e-05,
+      "fast_t": 0.07599493700035964,
+      "full_pred": "no",
+      "full_usd": 0.000876,
+      "full_t": 3.311895954000647,
+      "full_thought": 83
+    },
+    {
+      "id": "17054994",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0076,
+        "no": 0.974,
+        "maybe": 0.0184
+      },
+      "margin": 0.9555,
+      "ne": 0.1242,
+      "p_pos": 0.0241,
+      "p_neg": 0.9628,
+      "tension": 0.0241,
+      "fast_usd": 5.190000000000001e-05,
+      "fast_t": 0.261116376001155,
+      "full_pred": "no",
+      "full_usd": 0.000674,
+      "full_t": 4.005658584999765,
+      "full_thought": 61
+    },
+    {
+      "id": "8847047",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.029,
+        "maybe": 0.2049,
+        "no": 0.7661
+      },
+      "margin": 0.5613,
+      "ne": 0.5749,
+      "p_pos": 0.2055,
+      "p_neg": 0.7731,
+      "tension": 0.2055,
+      "fast_usd": 5.96e-05,
+      "fast_t": 0.07883416500044405,
+      "full_pred": "no",
+      "full_usd": 0.001571,
+      "full_t": 3.6670177079977293,
+      "full_thought": 232
+    },
+    {
+      "id": "18719011",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "no": 0.876,
+        "yes": 0.0103,
+        "maybe": 0.1137
+      },
+      "margin": 0.7623,
+      "ne": 0.3734,
+      "p_pos": 0.0436,
+      "p_neg": 0.8576,
+      "tension": 0.0436,
+      "fast_usd": 5.36e-05,
+      "fast_t": 0.07450254399736878,
+      "full_pred": "no",
+      "full_usd": 0.000796,
+      "full_t": 3.6674490830009745,
+      "full_thought": 85
+    },
+    {
+      "id": "16100194",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "no": 0.5801,
+        "yes": 0.0431,
+        "maybe": 0.3768
+      },
+      "margin": 0.2033,
+      "ne": 0.7456,
+      "p_pos": 0.0692,
+      "p_neg": 0.7197,
+      "tension": 0.0692,
+      "fast_usd": 5.9300000000000005e-05,
+      "fast_t": 0.07184178000170505,
+      "full_pred": "no",
+      "full_usd": 0.001316,
+      "full_t": 4.065223691999563,
+      "full_thought": 181
+    },
+    {
+      "id": "15112004",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0112,
+        "maybe": 0.3615,
+        "no": 0.6274
+      },
+      "margin": 0.2659,
+      "ne": 0.6468,
+      "p_pos": 0.0775,
+      "p_neg": 0.8438,
+      "tension": 0.0775,
+      "fast_usd": 7.94e-05,
+      "fast_t": 0.07724714600044535,
+      "full_pred": "no",
+      "full_usd": 0.001888,
+      "full_t": 4.634586872998625,
+      "full_thought": 259
+    },
+    {
+      "id": "10798511",
+      "gold": "no",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.1144,
+        "maybe": 0.6461,
+        "no": 0.2394
+      },
+      "margin": 0.4067,
+      "ne": 0.7942,
+      "p_pos": 0.2702,
+      "p_neg": 0.4713,
+      "tension": 0.2702,
+      "fast_usd": 4.740000000000001e-05,
+      "fast_t": 0.07612550799967721,
+      "full_pred": "no",
+      "full_usd": 0.001005,
+      "full_t": 3.877795664000587,
+      "full_thought": 142
+    },
+    {
+      "id": "21214884",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0184,
+        "maybe": 0.0501,
+        "no": 0.9315
+      },
+      "margin": 0.8815,
+      "ne": 0.2635,
+      "p_pos": 0.0676,
+      "p_neg": 0.8548,
+      "tension": 0.0676,
+      "fast_usd": 4.26e-05,
+      "fast_t": 0.07836005299759563,
+      "full_pred": "no",
+      "full_usd": 0.000645,
+      "full_t": 4.481076861000474,
+      "full_thought": 82
+    },
+    {
+      "id": "16510651",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0206,
+        "maybe": 0.0421,
+        "no": 0.9374
+      },
+      "margin": 0.8953,
+      "ne": 0.2493,
+      "p_pos": 0.1023,
+      "p_neg": 0.7975,
+      "tension": 0.1023,
+      "fast_usd": 5.0700000000000006e-05,
+      "fast_t": 0.07304336099696229,
+      "full_pred": "no",
+      "full_usd": 0.001158,
+      "full_t": 4.808140525001363,
+      "full_thought": 170
+    },
+    {
+      "id": "17502203",
+      "gold": "no",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.2514,
+        "yes": 0.0339,
+        "no": 0.7147
+      },
+      "margin": 0.4634,
+      "ne": 0.6389,
+      "p_pos": 0.1615,
+      "p_neg": 0.6378,
+      "tension": 0.1615,
+      "fast_usd": 6.52e-05,
+      "fast_t": 0.07193780300076469,
+      "full_pred": "no",
+      "full_usd": 0.001104,
+      "full_t": 5.67212474400003,
+      "full_thought": 127
+    },
+    {
+      "id": "25571931",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0384,
+        "no": 0.3324,
+        "maybe": 0.6293
+      },
+      "margin": 0.2969,
+      "ne": 0.7124,
+      "p_pos": 0.1177,
+      "p_neg": 0.5796,
+      "tension": 0.1177,
+      "fast_usd": 6.26e-05,
+      "fast_t": 0.07338707799863187,
+      "full_pred": "no",
+      "full_usd": 0.001356,
+      "full_t": 6.653675020999799,
+      "full_thought": 178
+    },
+    {
+      "id": "9140335",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0354,
+        "maybe": 0.8492,
+        "no": 0.1154
+      },
+      "margin": 0.7338,
+      "ne": 0.4609,
+      "p_pos": 0.2321,
+      "p_neg": 0.6309,
+      "tension": 0.2321,
+      "fast_usd": 5.9e-05,
+      "fast_t": 0.07987186599712004,
+      "full_pred": "maybe",
+      "full_usd": 0.001957,
+      "full_t": 4.509684753000329,
+      "full_thought": 303
+    },
+    {
+      "id": "11570976",
+      "gold": "maybe",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0391,
+        "no": 0.6842,
+        "maybe": 0.2768
+      },
+      "margin": 0.4074,
+      "ne": 0.6753,
+      "p_pos": 0.0614,
+      "p_neg": 0.4113,
+      "tension": 0.0614,
+      "fast_usd": 4.11e-05,
+      "fast_t": 0.2525156400006381,
+      "full_pred": "no",
+      "full_usd": 0.000803,
+      "full_t": 3.77045809899937,
+      "full_thought": 106
+    },
+    {
+      "id": "28011794",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0298,
+        "no": 0.1687,
+        "maybe": 0.8015
+      },
+      "margin": 0.6328,
+      "ne": 0.5301,
+      "p_pos": 0.0925,
+      "p_neg": 0.6914,
+      "tension": 0.0925,
+      "fast_usd": 7.010000000000001e-05,
+      "fast_t": 0.07324616299956688,
+      "full_pred": "no",
+      "full_usd": 0.001255,
+      "full_t": 4.46672265399684,
+      "full_thought": 155
+    },
+    {
+      "id": "15787677",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0161,
+        "maybe": 0.252,
+        "yes": 0.7319
+      },
+      "margin": 0.4799,
+      "ne": 0.5845,
+      "p_pos": 0.8485,
+      "p_neg": 0.0622,
+      "tension": 0.0622,
+      "fast_usd": 6.58e-05,
+      "fast_t": 0.27706774699981906,
+      "full_pred": "yes",
+      "full_usd": 0.001463,
+      "full_t": 4.398047479000525,
+      "full_thought": 193
+    },
+    {
+      "id": "25079920",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.891,
+        "yes": 0.0326,
+        "no": 0.0764
+      },
+      "margin": 0.8146,
+      "ne": 0.3739,
+      "p_pos": 0.1456,
+      "p_neg": 0.6483,
+      "tension": 0.1456,
+      "fast_usd": 7.010000000000001e-05,
+      "fast_t": 0.07616183500067564,
+      "full_pred": "maybe",
+      "full_usd": 0.001547,
+      "full_t": 4.482867343998805,
+      "full_thought": 200
+    },
+    {
+      "id": "17179167",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.3238,
+        "yes": 0.0359,
+        "maybe": 0.6403
+      },
+      "margin": 0.3165,
+      "ne": 0.701,
+      "p_pos": 0.1657,
+      "p_neg": 0.4661,
+      "tension": 0.1657,
+      "fast_usd": 5.9e-05,
+      "fast_t": 0.31406161099948804,
+      "full_pred": "no",
+      "full_usd": 0.001876,
+      "full_t": 4.677428340000915,
+      "full_thought": 293
+    },
+    {
+      "id": "25779009",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.7392,
+        "yes": 0.1619,
+        "no": 0.0989
+      },
+      "margin": 0.5773,
+      "ne": 0.68,
+      "p_pos": 0.6596,
+      "p_neg": 0.2868,
+      "tension": 0.2868,
+      "fast_usd": 6.25e-05,
+      "fast_t": 0.1078791479994834,
+      "full_pred": "maybe",
+      "full_usd": 0.00178,
+      "full_t": 4.906499692999205,
+      "full_thought": 274
+    },
+    {
+      "id": "20736672",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.3441,
+        "no": 0.0083,
+        "maybe": 0.6477
+      },
+      "margin": 0.3036,
+      "ne": 0.6263,
+      "p_pos": 0.8723,
+      "p_neg": 0.0383,
+      "tension": 0.0383,
+      "fast_usd": 6.37e-05,
+      "fast_t": 0.10491260799972224,
+      "full_pred": "yes",
+      "full_usd": 0.001066,
+      "full_t": 3.805385906001902,
+      "full_thought": 115
+    },
+    {
+      "id": "26505821",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.1221,
+        "yes": 0.4698,
+        "maybe": 0.4081
+      },
+      "margin": 0.0617,
+      "ne": 0.8897,
+      "p_pos": 0.5777,
+      "p_neg": 0.1634,
+      "tension": 0.1634,
+      "fast_usd": 7.07e-05,
+      "fast_t": 0.080040814998938,
+      "full_pred": "yes",
+      "full_usd": 0.001301,
+      "full_t": 3.5492229379997298,
+      "full_thought": 157
+    },
+    {
+      "id": "11247896",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.119,
+        "maybe": 0.7885,
+        "no": 0.0925
+      },
+      "margin": 0.6696,
+      "ne": 0.6015,
+      "p_pos": 0.3279,
+      "p_neg": 0.4485,
+      "tension": 0.3279,
+      "fast_usd": 6.94e-05,
+      "fast_t": 0.08487065400186111,
+      "full_pred": "maybe",
+      "full_usd": 0.001428,
+      "full_t": 4.1249580749972665,
+      "full_thought": 184
+    },
+    {
+      "id": "12790890",
+      "gold": "maybe",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.4443,
+        "yes": 0.016,
+        "no": 0.5397
+      },
+      "margin": 0.0954,
+      "ne": 0.6913,
+      "p_pos": 0.0989,
+      "p_neg": 0.7782,
+      "tension": 0.0989,
+      "fast_usd": 5.5100000000000004e-05,
+      "fast_t": 0.11763147999954526,
+      "full_pred": "maybe",
+      "full_usd": 0.001655,
+      "full_t": 4.2280164920011885,
+      "full_thought": 255
+    },
+    {
+      "id": "20971618",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.0746,
+        "yes": 0.0214,
+        "maybe": 0.904
+      },
+      "margin": 0.8294,
+      "ne": 0.3341,
+      "p_pos": 0.1199,
+      "p_neg": 0.2795,
+      "tension": 0.1199,
+      "fast_usd": 5.940000000000001e-05,
+      "fast_t": 0.08665893100260291,
+      "full_pred": "no",
+      "full_usd": 0.001203,
+      "full_t": 4.4735954770003445,
+      "full_thought": 160
+    },
+    {
+      "id": "12630042",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.0338,
+        "maybe": 0.8865,
+        "yes": 0.0797
+      },
+      "margin": 0.8069,
+      "ne": 0.3849,
+      "p_pos": 0.5087,
+      "p_neg": 0.1368,
+      "tension": 0.1368,
+      "fast_usd": 5.9e-05,
+      "fast_t": 0.0738568300002953,
+      "full_pred": "yes",
+      "full_usd": 0.001477,
+      "full_t": 4.46651608799948,
+      "full_thought": 216
+    },
+    {
+      "id": "27184293",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0493,
+        "no": 0.3226,
+        "maybe": 0.628
+      },
+      "margin": 0.3054,
+      "ne": 0.7333,
+      "p_pos": 0.2964,
+      "p_neg": 0.5775,
+      "tension": 0.2964,
+      "fast_usd": 6.280000000000001e-05,
+      "fast_t": 0.10079093300009845,
+      "full_pred": "maybe",
+      "full_usd": 0.002098,
+      "full_t": 4.833134376000089,
+      "full_thought": 329
+    },
+    {
+      "id": "20082356",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.4283,
+        "yes": 0.5439,
+        "no": 0.0278
+      },
+      "margin": 0.1156,
+      "ne": 0.7228,
+      "p_pos": 0.5198,
+      "p_neg": 0.1207,
+      "tension": 0.1207,
+      "fast_usd": 4.95e-05,
+      "fast_t": 0.06828757000039332,
+      "full_pred": "yes",
+      "full_usd": 0.001255,
+      "full_t": 4.775138999000774,
+      "full_thought": 184
+    },
+    {
+      "id": "26037986",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0153,
+        "yes": 0.8067,
+        "maybe": 0.178
+      },
+      "margin": 0.6287,
+      "ne": 0.4956,
+      "p_pos": 0.7083,
+      "p_neg": 0.0709,
+      "tension": 0.0709,
+      "fast_usd": 6.15e-05,
+      "fast_t": 0.11906044499846757,
+      "full_pred": "yes",
+      "full_usd": 0.001085,
+      "full_t": 4.509084768000321,
+      "full_thought": 136
+    },
+    {
+      "id": "25987398",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.0354,
+        "maybe": 0.6643,
+        "no": 0.3003
+      },
+      "margin": 0.3641,
+      "ne": 0.6838,
+      "p_pos": 0.2021,
+      "p_neg": 0.72,
+      "tension": 0.2021,
+      "fast_usd": 5.97e-05,
+      "fast_t": 0.10240778299703379,
+      "full_pred": "maybe",
+      "full_usd": 0.001207,
+      "full_t": 3.926536427999963,
+      "full_thought": 154
+    },
+    {
+      "id": "17562682",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "no": 0.3109,
+        "maybe": 0.6609,
+        "yes": 0.0282
+      },
+      "margin": 0.3501,
+      "ne": 0.6713,
+      "p_pos": 0.2385,
+      "p_neg": 0.6646,
+      "tension": 0.2385,
+      "fast_usd": 6.65e-05,
+      "fast_t": 0.14233739799965406,
+      "full_pred": "no",
+      "full_usd": 0.002047,
+      "full_t": 5.306235292002384,
+      "full_thought": 315
+    },
+    {
+      "id": "21756515",
+      "gold": "maybe",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0574,
+        "maybe": 0.2387,
+        "no": 0.7039
+      },
+      "margin": 0.4653,
+      "ne": 0.6855,
+      "p_pos": 0.1374,
+      "p_neg": 0.8586,
+      "tension": 0.1374,
+      "fast_usd": 5.52e-05,
+      "fast_t": 0.12474316999941948,
+      "full_pred": "no",
+      "full_usd": 0.001394,
+      "full_t": 4.483999470998242,
+      "full_thought": 198
+    },
+    {
+      "id": "10605400",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.8068,
+        "no": 0.1476,
+        "yes": 0.0457
+      },
+      "margin": 0.6592,
+      "ne": 0.543,
+      "p_pos": 0.1846,
+      "p_neg": 0.6525,
+      "tension": 0.1846,
+      "fast_usd": 4.9800000000000004e-05,
+      "fast_t": 0.11766663500020513,
+      "full_pred": "no",
+      "full_usd": 0.001719,
+      "full_t": 3.8877905670015025,
+      "full_thought": 278
+    },
+    {
+      "id": "17578985",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "no": 0.0195,
+        "yes": 0.9304,
+        "maybe": 0.0501
+      },
+      "margin": 0.8802,
+      "ne": 0.2675,
+      "p_pos": 0.9372,
+      "p_neg": 0.0532,
+      "tension": 0.0532,
+      "fast_usd": 5.940000000000001e-05,
+      "fast_t": 0.07425068199881935,
+      "full_pred": "yes",
+      "full_usd": 0.001054,
+      "full_t": 4.184803245996591,
+      "full_thought": 129
+    },
+    {
+      "id": "22849512",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.9203,
+        "no": 0.0495,
+        "yes": 0.0303
+      },
+      "margin": 0.8708,
+      "ne": 0.3013,
+      "p_pos": 0.1657,
+      "p_neg": 0.2239,
+      "tension": 0.1657,
+      "fast_usd": 6.0700000000000005e-05,
+      "fast_t": 0.07761435100110248,
+      "full_pred": "maybe",
+      "full_usd": 0.001374,
+      "full_t": 4.086084927999764,
+      "full_thought": 190
+    },
+    {
+      "id": "22427593",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "maybe": 0.9411,
+        "yes": 0.0182,
+        "no": 0.0407
+      },
+      "margin": 0.9003,
+      "ne": 0.2371,
+      "p_pos": 0.1187,
+      "p_neg": 0.5537,
+      "tension": 0.1187,
+      "fast_usd": 5.8200000000000005e-05,
+      "fast_t": 0.11842584899932262,
+      "full_pred": "maybe",
+      "full_usd": 0.002225,
+      "full_t": 5.097261679999065,
+      "full_thought": 367
+    },
+    {
+      "id": "25103647",
+      "gold": "maybe",
+      "fast_pred": "no",
+      "probs": {
+        "maybe": 0.3002,
+        "no": 0.6771,
+        "yes": 0.0227
+      },
+      "margin": 0.3769,
+      "ne": 0.6474,
+      "p_pos": 0.0988,
+      "p_neg": 0.6815,
+      "tension": 0.0988,
+      "fast_usd": 6.99e-05,
+      "fast_t": 0.07398536899927421,
+      "full_pred": "no",
+      "full_usd": 0.001875,
+      "full_t": 4.691837456997746,
+      "full_thought": 266
+    },
+    {
+      "id": "24995509",
+      "gold": "maybe",
+      "fast_pred": "no",
+      "probs": {
+        "yes": 0.0113,
+        "no": 0.9427,
+        "maybe": 0.046
+      },
+      "margin": 0.8967,
+      "ne": 0.2256,
+      "p_pos": 0.0324,
+      "p_neg": 0.926,
+      "tension": 0.0324,
+      "fast_usd": 8.3e-05,
+      "fast_t": 0.11025996600073995,
+      "full_pred": "no",
+      "full_usd": 0.001271,
+      "full_t": 3.9851192150017596,
+      "full_thought": 123
+    },
+    {
+      "id": "24183388",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.2082,
+        "no": 0.0367,
+        "yes": 0.755
+      },
+      "margin": 0.5468,
+      "ne": 0.601,
+      "p_pos": 0.8172,
+      "p_neg": 0.0862,
+      "tension": 0.0862,
+      "fast_usd": 5.5900000000000004e-05,
+      "fast_t": 0.08014900000125635,
+      "full_pred": "yes",
+      "full_usd": 0.000847,
+      "full_t": 3.4759502739980235,
+      "full_thought": 95
+    },
+    {
+      "id": "16392897",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.1066,
+        "no": 0.0154,
+        "yes": 0.878
+      },
+      "margin": 0.7714,
+      "ne": 0.3796,
+      "p_pos": 0.931,
+      "p_neg": 0.0759,
+      "tension": 0.0759,
+      "fast_usd": 5.71e-05,
+      "fast_t": 0.09802060799847823,
+      "full_pred": "yes",
+      "full_usd": 0.001074,
+      "full_t": 4.623519734002912,
+      "full_thought": 133
+    },
+    {
+      "id": "19155657",
+      "gold": "maybe",
+      "fast_pred": "yes",
+      "probs": {
+        "maybe": 0.4675,
+        "yes": 0.5121,
+        "no": 0.0204
+      },
+      "margin": 0.0447,
+      "ne": 0.7079,
+      "p_pos": 0.8687,
+      "p_neg": 0.0846,
+      "tension": 0.0846,
+      "fast_usd": 6.4e-05,
+      "fast_t": 0.08467581899822108,
+      "full_pred": "yes",
+      "full_usd": 0.001022,
+      "full_t": 4.0681457849968865,
+      "full_thought": 111
+    },
+    {
+      "id": "23360491",
+      "gold": "maybe",
+      "fast_pred": "maybe",
+      "probs": {
+        "yes": 0.4905,
+        "maybe": 0.4955,
+        "no": 0.014
+      },
+      "margin": 0.005,
+      "ne": 0.689,
+      "p_pos": 0.8744,
+      "p_neg": 0.0795,
+      "tension": 0.0795,
+      "fast_usd": 4.3700000000000005e-05,
+      "fast_t": 0.06997540900192689,
+      "full_pred": "yes",
+      "full_usd": 0.000759,
+      "full_t": 5.889855630997772,
+      "full_thought": 99
+    }
+  ]
+}

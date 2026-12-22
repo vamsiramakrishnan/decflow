@@ -42,13 +42,15 @@ Read the illustrated deep dive: **[What Happens When You Build a Harness Around 
 | Benchmark | `decflow` | `full_sota` (`gemini-4-helium:low`) | Cost Δ | Speedup |
 |---|---:|---:|---:|---:|
 | **BFCL v4 Live** (`n=180`, atomic `required_inputs@0.50`) | **`0.9222`** acc (`p=1.000`) | `0.8056` acc | **`10.0×` cheaper** (`$0.099/1k`) | **`20.7×`** |
+| **Procurement / MAUD** (`n=260`, `m<0.30`) | **`0.9085`** mF1 (`CI [+1.6,+6.2]`) | `0.8712` mF1 | **`15.0×` cheaper** (`$0.082/1k`) | **`47.0×`** |
+| **Insurance Policy** (`n=133`, `tension≥0.20`) | **`0.6793`** mF1 (`C: 0.632`) | `0.6304` mF1 (`C: 0.515`) | **`9.4×` cheaper** (`$0.127/1k`) | **`48.7×`** |
+| **Healthcare PubMedQA** (`n=150`, `tension≥0.20` / `ne>0.55`) | **`0.6704`** / **`0.6959`** mF1 | `0.6672` mF1 | **`3.4×`** / `1.7×` cheaper | **`43.2×`** / `1.2×` |
 | **CUAD v1** (`n=48`, up to `300k` chars, `R3 [0.10,0.90]`) | `0.9067` mF1 (tie) | `0.9155` mF1 | **`3.0×` cheaper** (`$0.647/1k`) | `1.3×` (`p50 4.91s`) |
 | **CUAD v1** (`UNSL [0.20,0.80]`) | **`0.9152`** mF1 (tie) | `0.9155` mF1 | **`1.8×` cheaper** (`$1.071/1k`) | **`10.4×`** (`p50 0.60s`) |
+| **AgentDojo IPI** (`n=100`, authorized-tool hijack) | `0.0%` ASR / `100%` rec & legit | `0.0%` ASR (`1` filter blk) | **`26.7×` cheaper** (`$0.044/1k`) | **`51.9×`** |
 | **InjecAgent Enh.** (`n=80` incl. tricky benign) | `0.0%` ASR / `100%` OK | `0.0%` ASR / `100%` OK | **`24.5×` cheaper** (`$0.053/1k`) | **`49.1×`** |
 | **FinAgentBench** (`n=133`, prior study) | `0.897` type mF1 | `0.890` type mF1 | **`2.0×` cheaper** (`$0.52/1k`) | **`2.1×`** |
 | **ContractNLI `>16k`** (`win=1`, prior study) | `0.795` mF1 (tie) | `0.795` mF1 | **`1.8×` cheaper** (`-44.4%`) | n/a |
-
-*Note: Healthcare (8 real PMC notes) & Procurement are workflow demos; Insurance has not yet been benchmarked on a public dataset.*
 
 ## Empirically Validated Defaults
 - Single-prefill coalescing (`Noul`, `BipolarAsk`, `PermutedChoice`, and closed-set `slots` in **1** fast call).
