@@ -10,7 +10,7 @@ use crate::provider::{
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
     FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
 };
-use crate::registry::{ClosureCascadeLoader, NodeRef, RuntimeContext};
+use crate::registry::{ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
 use crate::session::{SessionEvent, SessionRecorder};
 use crate::spec::{AxisSpec, CascadePack, RouterPack, SlotSpec, ToolKind, ToolSpec};
 use crate::telemetry::Telemetry;
@@ -152,6 +152,10 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 if let Some(u) = ev.payload.get("usage") {
                     merge_usage_json(&mut telemetry, false, u);
                 }
+            }
+            "resume_escalated" => {
+                let field = |k: &str| ev.payload.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                escalated.push(format!("{}:interrupted({})", field("tool"), field("execution_id")));
             }
             "hook_denied" | "hook_escalated" => {
                 if ev.kind == "hook_escalated" {
@@ -359,7 +363,9 @@ pub fn run_router_with_resume(
 /// 3. Closed-set typed `slots` extracted inside the SAME batched `gemini-decision-2` call.
 /// 4. Dynamic fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`,
 ///    `post_tool_call`, `pre_stop`, `on_step`) across ALL transports.
-/// 5. Deterministic `execution_id = sha256(session, step, tool, args)` for exactly-once resume.
+/// 5. Deterministic `execution_id = sha256(session, step, tool, args)`, logged in `tool_started`
+///    before the tool runs. Resume re-runs an interrupted idempotent tool under the same id and
+///    escalates an interrupted non-idempotent tool instead of running it again.
 /// 6. Optional speculative parallel read-only `VoI` waves (`idempotent && !mutating`).
 /// 7. Unified recursive `NodeRef` subgraphs (`Cascade | Router | Domain | Dag`) with cycle detection.
 pub fn run_router_ctx(
@@ -475,7 +481,9 @@ pub fn run_router_ctx(
         }
     }
 
-    let start_step = steps.len();
+    let flow = finish_interrupted_calls(pack, input_id, resume_events, ledger, &mut st, ctx)?;
+
+    let start_step = if flow == Flow::Stop { pack.max_steps } else { steps.len() };
     for step in start_step..pack.max_steps {
         let legal: Vec<&ToolSpec> = pack
             .tools
@@ -491,9 +499,7 @@ pub fn run_router_ctx(
         if legal.is_empty() {
             let ev = json!({"node": "ToolRouter", "step": step, "stop_reason": "no_legal_tools"});
             ledger.log(ev.clone());
-            if let Some(rec) = ctx.recorder.as_deref_mut() {
-                let _ = rec.emit("router_stop", ev);
-            }
+            let _ = record(ctx, ledger, "router_stop", ev);
             break;
         }
 
@@ -620,9 +626,7 @@ pub fn run_router_ctx(
                 HookAction::Deny => {
                     let ev = json!({"hook_event": "pre_stop", "action": "deny", "decided_by": hdec.decided_by, "reason": hdec.reason});
                     ledger.log(ev.clone());
-                    if let Some(rec) = ctx.recorder.as_deref_mut() {
-                        let _ = rec.emit("hook_denied", ev);
-                    }
+                    let _ = record(ctx, ledger, "hook_denied", ev);
                     stop_reason = None;
                     if chosen_id == "stop" || !legal.iter().any(|t| t.id == chosen_id) {
                         // Pick highest-probability non-stop legal tool if available.
@@ -638,9 +642,7 @@ pub fn run_router_ctx(
                             let tid = t.id.clone();
                             let event = json!({"node": "ToolRouter", "step": step, "p_goal_done": round3(p_done), "chosen_tool": tid, "conf": round3(conf), "probs": probs, "stop_reason": Value::Null, "usage": cost, "pre_stop_override": true});
                             ledger.log(event.clone());
-                            if let Some(rec) = ctx.recorder.as_deref_mut() {
-                                let _ = rec.emit("router_step", event);
-                            }
+                            let _ = record(ctx, ledger, "router_step", event);
                             steps.push(RouterStep {
                                 step,
                                 p_goal_done: round3(p_done),
@@ -720,9 +722,7 @@ pub fn run_router_ctx(
             "usage": cost,
         });
         ledger.log(event.clone());
-        if let Some(rec) = ctx.recorder.as_deref_mut() {
-            let _ = rec.emit("router_step", event);
-        }
+        let _ = record(ctx, ledger, "router_step", event);
 
         // `on_step` read-only audit sink.
         if ctx.hooks.has_matching(HookEventKind::OnStep, None, None, false) {
@@ -900,20 +900,16 @@ fn finalize_tool_output(
         let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
         match hdec.action {
             HookAction::Deny => {
-                let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "execution_id": exec_id, "decided_by": hdec.decided_by, "reason": hdec.reason});
                 ledger.log(ev.clone());
-                if let Some(rec) = ctx.recorder.as_deref_mut() {
-                    let _ = rec.emit("hook_denied", ev);
-                }
+                let _ = record(ctx, ledger, "hook_denied", ev);
                 return;
             }
             HookAction::EscalateHuman => {
                 st.escalated.push(tool.id.clone());
-                let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "execution_id": exec_id, "decided_by": hdec.decided_by, "reason": hdec.reason});
                 ledger.log(ev.clone());
-                if let Some(rec) = ctx.recorder.as_deref_mut() {
-                    let _ = rec.emit("hook_escalated", ev);
-                }
+                let _ = record(ctx, ledger, "hook_escalated", ev);
             }
             HookAction::Allow | HookAction::Defer => {
                 if let Some(mp) = hdec.modified_payload {
@@ -934,10 +930,7 @@ fn finalize_tool_output(
     if let Some(text) = &evidence_opt {
         ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text.clone()).with_hint(tool.id.clone()));
     }
-    if let Some(rec) = ctx.recorder.as_deref_mut() {
-        let _ = rec.emit(
-            "tool_completed",
-            json!({
+    let _ = record(ctx, ledger, "tool_completed", json!({
                 "tool": tool.id,
                 "transport": tool.transport,
                 "is_agent": is_agent,
@@ -947,9 +940,7 @@ fn finalize_tool_output(
                 "source": src,
                 "evidence": evidence_opt,
                 "resolved": out_resolved,
-            }),
-        );
-    }
+            }));
 }
 
 /// Everything a router run accumulates as it goes.
@@ -991,10 +982,12 @@ impl<'t> ToolCall<'t> {
 struct AuthorizedCall<'t> {
     call: ToolCall<'t>,
     env: DelegateEnvelope,
+    /// Loaded subgraph for `self_recurse` tools.
+    node: Option<NodeRef>,
 }
 
 enum Gate<'t> {
-    Run(AuthorizedCall<'t>),
+    Run(Box<AuthorizedCall<'t>>),
     Skip,
     Stop,
 }
@@ -1014,10 +1007,13 @@ fn dispatch_tools<'t>(
     let mut authorized = Vec::with_capacity(calls.len());
     for call in calls {
         match authorize_call(pack, input_id, step, call, ledger, st, ctx)? {
-            Gate::Run(c) => authorized.push(c),
+            Gate::Run(c) => authorized.push(*c),
             Gate::Skip => {}
             Gate::Stop => return Ok(Flow::Stop),
         }
+    }
+    for c in &authorized {
+        record_started(pack, step, c, ledger, ctx)?;
     }
     if authorized.len() > 1 {
         return execute_wave(pack, authorized, ledger, st, ctx);
@@ -1049,9 +1045,7 @@ fn authorize_call<'t>(
             "policy": pack.precondition_on_missing,
         });
         ledger.log(ev.clone());
-        if let Some(rec) = ctx.recorder.as_deref_mut() {
-            let _ = rec.emit("precondition_missing", ev);
-        }
+        let _ = record(ctx, ledger, "precondition_missing", ev);
         if pack.precondition_on_missing == "block" {
             st.blocked_tools.insert(tool.id.clone());
             return Ok(Gate::Skip);
@@ -1092,23 +1086,20 @@ fn authorize_call<'t>(
             HookAction::Deny => {
                 st.blocked_tools.insert(tool.id.clone());
                 ledger.log(ev.clone());
-                if let Some(rec) = ctx.recorder.as_deref_mut() {
-                    let _ = rec.emit("hook_denied", ev);
-                }
+                let _ = record(ctx, ledger, "hook_denied", ev);
                 return Ok(Gate::Skip);
             }
             HookAction::EscalateHuman => {
                 st.escalated.push(tool.id.clone());
                 ledger.log(ev.clone());
-                if let Some(rec) = ctx.recorder.as_deref_mut() {
-                    let _ = rec.emit("hook_escalated", ev);
-                }
+                let _ = record(ctx, ledger, "hook_escalated", ev);
                 return Ok(Gate::Stop);
             }
             HookAction::Allow | HookAction::Defer => {}
         }
     }
-    Ok(Gate::Run(AuthorizedCall { call, env }))
+    let node = resolve_node(pack, tool, ctx)?;
+    Ok(Gate::Run(Box::new(AuthorizedCall { call, env, node })))
 }
 
 fn mark_dispatched(tool: &ToolSpec, st: &mut RunState) {
@@ -1119,6 +1110,212 @@ fn mark_dispatched(tool: &ToolSpec, st: &mut RunState) {
     if tool.kind == ToolKind::CodingAgent {
         st.telemetry.agent_calls += 1;
     }
+}
+
+/// Append to the session log. A failed write is kept in the Lane 3 trace and reported to the
+/// caller, which decides whether the run may go on.
+fn record(
+    ctx: &mut RuntimeContext<'_, '_>,
+    ledger: &mut ProvenanceLedger,
+    kind: &str,
+    payload: Value,
+) -> Result<(), String> {
+    let Some(rec) = ctx.recorder.as_deref_mut() else {
+        return Ok(());
+    };
+    rec.emit(kind, payload).inspect_err(|e| {
+        ledger.log(json!({"node": "SessionRecorder", "event": kind, "write_error": e}));
+    })
+}
+
+/// Record `tool_started` before the tool runs, so resume can tell "never ran" from
+/// "may have run". If the write fails, a tool whose effects cannot be repeated must not run.
+fn record_started(
+    pack: &RouterPack,
+    step: usize,
+    c: &AuthorizedCall<'_>,
+    ledger: &mut ProvenanceLedger,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<(), ProviderError> {
+    let tool = c.call.tool;
+    if matches!(tool.kind, ToolKind::Stop | ToolKind::EscalateHuman) {
+        return Ok(());
+    }
+    let mut effects = Effects { mutating: tool.mutating, idempotent: tool.idempotent };
+    if let Some(node) = &c.node {
+        effects = effects.and(node_effects(node, pack.allow_mutating, ctx.node_loader, pack.max_recurse_depth));
+    }
+    let started = json!({
+        "tool": tool.id,
+        "step": step,
+        "args": c.call.args,
+        "execution_id": c.call.execution_id,
+        "idempotent": effects.idempotent,
+        "mutating": effects.mutating,
+    });
+    match record(ctx, ledger, "tool_started", started) {
+        Err(e) if effects.mutating || !effects.idempotent => Err(ProviderError::Tool(
+            tool.id.clone(),
+            format!("not run: could not record tool_started in the session log: {e}"),
+        )),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Effects {
+    mutating: bool,
+    idempotent: bool,
+}
+
+impl Effects {
+    fn and(self, other: Effects) -> Effects {
+        Effects {
+            mutating: self.mutating || other.mutating,
+            idempotent: self.idempotent && other.idempotent,
+        }
+    }
+}
+
+/// What re-running a subgraph could repeat. A nested router's own steps are not logged, so a
+/// second run may choose other tools or args and issue other execution ids. It is therefore
+/// safe to re-run only if every tool it may call is read-only and idempotent. If a nested
+/// pack cannot be inspected, assume the worst.
+fn node_effects(node: &NodeRef, allow_mutating: bool, loader: &dyn NodeLoader, depth: usize) -> Effects {
+    let mut effects = Effects { mutating: false, idempotent: true };
+    let NodeRef::Router(router) = node else {
+        return effects;
+    };
+    let allow_mutating = allow_mutating && router.allow_mutating;
+    for t in router.tools.iter().filter(|t| allow_mutating || !t.mutating) {
+        effects = effects.and(Effects { mutating: t.mutating, idempotent: t.idempotent && !t.mutating });
+        if t.kind == ToolKind::SelfRecurse {
+            let nested = t.node_pack.as_deref().or(t.cascade_pack.as_deref());
+            effects = effects.and(match nested.map(|path| loader.load_node(path)) {
+                Some(Ok(n)) if depth > 0 => node_effects(&n, allow_mutating, loader, depth - 1),
+                _ => Effects { mutating: true, idempotent: false },
+            });
+        }
+    }
+    effects
+}
+
+/// Load the subgraph behind a `self_recurse` tool, enforcing the depth and cycle limits.
+fn resolve_node(
+    pack: &RouterPack,
+    tool: &ToolSpec,
+    ctx: &RuntimeContext<'_, '_>,
+) -> Result<Option<NodeRef>, ProviderError> {
+    if tool.kind != ToolKind::SelfRecurse {
+        return Ok(None);
+    }
+    let path = tool
+        .node_pack
+        .as_deref()
+        .or(tool.cascade_pack.as_deref())
+        .ok_or_else(|| ProviderError::Tool(tool.id.clone(), "missing node_pack / cascade_pack path".into()))?;
+    if ctx.depth >= pack.max_recurse_depth {
+        return Err(ProviderError::Tool(
+            tool.id.clone(),
+            format!("max_recurse_depth={} exceeded", pack.max_recurse_depth),
+        ));
+    }
+    let node = ctx.node_loader.load_node(path)?;
+    if ctx.active_packs.contains(node.name()) {
+        return Err(ProviderError::Tool(
+            tool.id.clone(),
+            format!("cycle detected invoking recursive pack '{}'", node.name()),
+        ));
+    }
+    Ok(Some(node))
+}
+
+/// A tool the log shows as started but not finished.
+struct InterruptedCall {
+    tool: String,
+    args: BTreeMap<String, Value>,
+    execution_id: String,
+    idempotent: bool,
+    step: usize,
+}
+
+/// Tools that started and never finished, in start order.
+fn interrupted_calls(events: &[SessionEvent]) -> Vec<InterruptedCall> {
+    let mut open: Vec<InterruptedCall> = Vec::new();
+    for ev in events {
+        let text = |key: &str| ev.payload.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let finished = match ev.kind.as_str() {
+            "tool_started" => false,
+            "tool_completed" | "self_recurse_completed" | "frontier_completed" => true,
+            "hook_denied" | "hook_escalated" => text("hook_event") == "post_tool_call",
+            _ => continue,
+        };
+        let execution_id = text("execution_id");
+        if finished {
+            open.retain(|c| c.execution_id != execution_id);
+        } else if ev.kind == "tool_started" && !open.iter().any(|c| c.execution_id == execution_id) {
+            open.push(InterruptedCall {
+                tool: text("tool"),
+                args: ev
+                    .payload
+                    .get("args")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default(),
+                execution_id,
+                idempotent: ev.payload.get("idempotent").and_then(|v| v.as_bool()).unwrap_or(false),
+                step: ev.payload.get("step").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
+            });
+        }
+    }
+    open
+}
+
+/// Settle interrupted tools before the router chooses anything new. An idempotent tool runs
+/// again with its original args and execution_id. Any other tool may already have taken
+/// effect, so a human decides and nothing runs.
+fn finish_interrupted_calls(
+    pack: &RouterPack,
+    input_id: &str,
+    resume_events: &[SessionEvent],
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<Flow, ProviderError> {
+    let mut rerun = Vec::new();
+    let mut flow = Flow::Continue;
+    for c in interrupted_calls(resume_events) {
+        let tool = pack.tools.iter().find(|t| t.id == c.tool);
+        let reason = match tool {
+            None => "tool is no longer in the pack",
+            Some(t) if !(c.idempotent && t.idempotent) => "non-idempotent tool may already have run",
+            Some(t) if t.mutating && !pack.allow_mutating => "mutating tools are not allowed in this run",
+            Some(t) => {
+                if !st.blocked_tools.contains(&t.id) {
+                    rerun.push((t, c));
+                }
+                continue;
+            }
+        };
+        flow = Flow::Stop;
+        st.escalated.push(format!("{}:interrupted({})", c.tool, c.execution_id));
+        let ev = json!({"tool": c.tool, "execution_id": c.execution_id, "args": c.args, "reason": reason});
+        ledger.log(ev.clone());
+        let already_recorded = resume_events.iter().any(|e| {
+            e.kind == "resume_escalated"
+                && e.payload.get("execution_id").and_then(|v| v.as_str()) == Some(c.execution_id.as_str())
+        });
+        if !already_recorded {
+            let _ = record(ctx, ledger, "resume_escalated", ev);
+        }
+    }
+    for (tool, c) in rerun {
+        if flow == Flow::Stop {
+            break;
+        }
+        let call = ToolCall { tool, args: c.args, execution_id: c.execution_id };
+        flow = dispatch_tools(pack, input_id, c.step, vec![call], ledger, st, ctx)?;
+    }
+    Ok(flow)
 }
 
 /// Run read-only, idempotent tools together.
@@ -1140,10 +1337,21 @@ fn execute_wave(
         hook_handler: ctx.hook_handler,
     };
     let results = ctx.executor.execute_batch(&batch, &exec_base);
+    let mut first_err = None;
     for (c, out) in calls.iter().zip(results) {
-        let out = out?;
+        // Keep every finished result, so resume re-runs only the tools that failed.
+        let out = match out {
+            Ok(out) => out,
+            Err(e) => {
+                first_err.get_or_insert(e);
+                continue;
+            }
+        };
         mark_dispatched(c.call.tool, st);
         finalize_tool_output(c.call.tool, &c.env, &c.call.execution_id, &c.call.args, out, ledger, st, ctx);
+    }
+    if let Some(e) = first_err {
+        return Err(e);
     }
     Ok(Flow::Continue)
 }
@@ -1156,7 +1364,7 @@ fn execute_single_tool(
     st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Result<Flow, ProviderError> {
-    let AuthorizedCall { call: ToolCall { tool, args, execution_id: exec_id }, env } = authorized;
+    let AuthorizedCall { call: ToolCall { tool, args, execution_id: exec_id }, env, node } = authorized;
     mark_dispatched(tool, st);
 
     match tool.kind {
@@ -1171,27 +1379,9 @@ fn execute_single_tool(
             finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, st, ctx);
         }
         ToolKind::SelfRecurse => {
-            let path = tool
-                .node_pack
-                .as_deref()
-                .or(tool.cascade_pack.as_deref())
-                .ok_or_else(|| {
-                    ProviderError::Tool(tool.id.clone(), "missing node_pack / cascade_pack path".into())
-                })?;
-            if ctx.depth >= pack.max_recurse_depth {
-                return Err(ProviderError::Tool(
-                    tool.id.clone(),
-                    format!("max_recurse_depth={} exceeded", pack.max_recurse_depth),
-                ));
-            }
-            let node = ctx.node_loader.load_node(path)?;
-            if ctx.active_packs.contains(node.name()) {
-                return Err(ProviderError::Tool(
-                    tool.id.clone(),
-                    format!("cycle detected invoking recursive pack '{}'", node.name()),
-                ));
-            }
-
+            let node = node.ok_or_else(|| {
+                ProviderError::Tool(tool.id.clone(), "self_recurse tool has no loaded node".into())
+            })?;
             let src = format!("self_recurse:{}:{}", node.kind_str(), node.name());
             let (summary_val, ev_text, sub_tel) = match node {
                 NodeRef::Cascade(sub_pack) => {
@@ -1251,19 +1441,14 @@ fn execute_single_tool(
             };
             st.telemetry.merge(&sub_tel);
             st.resolved.insert(tool.id.clone(), summary_val.clone());
-            if let Some(rec) = ctx.recorder.as_deref_mut() {
-                let _ = rec.emit(
-                    "self_recurse_completed",
-                    json!({
+            let _ = record(ctx, ledger, "self_recurse_completed", json!({
                         "tool": tool.id,
                         "source": src,
                         "execution_id": exec_id,
                         "evidence": ev_text,
                         "summary": summary_val,
                         "telemetry": sub_tel,
-                    }),
-                );
-            }
+                    }));
         }
         ToolKind::FrontierLlm => {
             let prompt_tmpl = tool.prompt.as_deref().unwrap_or(
@@ -1284,19 +1469,14 @@ fn execute_single_tool(
             st.resolved.insert(tool.id.clone(), Value::String(fresp.text.clone()));
             let src = format!("frontier:{}:{billed_model}", tool.id);
             ledger.add_evidence(EvidenceItem::new(src.clone(), fresp.text.clone()).with_hint(tool.id.clone()));
-            if let Some(rec) = ctx.recorder.as_deref_mut() {
-                let _ = rec.emit(
-                    "frontier_completed",
-                    json!({
+            let _ = record(ctx, ledger, "frontier_completed", json!({
                         "tool": tool.id,
                         "model": billed_model,
                         "execution_id": exec_id,
                         "source": src,
                         "text": fresp.text,
                         "usage": fcost,
-                    }),
-                );
-            }
+                    }));
         }
         ToolKind::Stop => return Ok(Flow::Stop),
         ToolKind::EscalateHuman => {
