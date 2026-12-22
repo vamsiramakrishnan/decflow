@@ -1,0 +1,777 @@
+{
+ "source": "Question wording and options: LegalBench (https://github.com/HazyResearch/legalbench), MAUD tasks. Labels: MAUD (https://github.com/TheAtticusProject/maud). Both CC BY 4.0.",
+ "questions": [
+  {
+   "key": "ability_to_consummate_carveouts",
+   "maud_question": "\"Ability to consummate\" concept is subject to MAE carveouts",
+   "legalbench_task": "maud_ability_to_consummate_concept_is_subject_to_mae_carveouts",
+   "question": "Is the “ability to consummate” concept subject to Material Adverse Effect (MAE) carveouts?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "fundamental_reps_standard",
+   "maud_question": "Accuracy of Fundamental Target R&Ws: Bringdown Standard",
+   "legalbench_task": "maud_accuracy_of_fundamental_target_rws_bringdown_standard",
+   "question": "How accurate must the fundamental representations and warranties be according to the bring down provision?",
+   "labels": {
+    "other_materiality_standard": {
+     "maud": "Accurate at another materiality standard (e.g., hybrid standard)",
+     "meaning": "Accurate at another materiality standard (e.g., hybrid standard)"
+    },
+    "accurate_in_all_material_respects": {
+     "maud": "Accurate in all material respects",
+     "meaning": "Accurate in all material respects"
+    },
+    "accurate_in_all_respects": {
+     "maud": "Accurate in all respects",
+     "meaning": "Accurate in all respects"
+    }
+   }
+  },
+  {
+   "key": "capitalization_reps_standard",
+   "maud_question": "Accuracy of Target Capitalization R&W (outstanding shares): Bringdown Standard Answer",
+   "legalbench_task": "maud_accuracy_of_target_capitalization_rw_(outstanding_shares)_bringdown_standard_answer",
+   "question": "How accurate must the capitalization representations and warranties be according to the bring down provision?",
+   "labels": {
+    "accurate_in_all_material_respects": {
+     "maud": "Accurate in all material respects",
+     "meaning": "Accurate in all material respects"
+    },
+    "accurate_in_all_respects": {
+     "maud": "Accurate in all respects",
+     "meaning": "Accurate in all respects"
+    },
+    "accurate_in_all_respects_with_below_threshold_carveout": {
+     "maud": "Accurate in all respects with below-threshold carveout",
+     "meaning": "Accurate in all respects with below-threshold carveout"
+    },
+    "accurate_in_all_respects_with_de_minimis_exception": {
+     "maud": "Accurate in all respects with de minimis exception",
+     "meaning": "Accurate in all respects with de minimis exception"
+    }
+   }
+  },
+  {
+   "key": "general_reps_timing",
+   "maud_question": "Accuracy of Target \"General\" R&W: Bringdown Timing Answer",
+   "legalbench_task": "maud_accuracy_of_target_general_rw_bringdown_timing_answer",
+   "question": "When are representations and warranties required to be made according to the bring down provision?",
+   "labels": {
+    "at_closing_only": {
+     "maud": "At Closing Only",
+     "meaning": "At Closing Only"
+    },
+    "at_signing_and_at_closing": {
+     "maud": "At Signing & At Closing",
+     "meaning": "At Signing & At Closing"
+    }
+   }
+  },
+  {
+   "key": "cor_additional_matching_period",
+   "maud_question": "Additional matching rights period for modifications (COR)-Answer",
+   "legalbench_task": "maud_additional_matching_rights_period_for_modifications_(cor)",
+   "question": "How long is the additional matching rights period for modifications in case the board changes its recommendation?",
+   "labels": {
+    "2_business_days_or_less": {
+     "maud": "2 business days or less",
+     "meaning": "2 business days or less"
+    },
+    "3_business_days": {
+     "maud": "3 business days",
+     "meaning": "3 business days"
+    },
+    "4_business_days": {
+     "maud": "4 business days",
+     "meaning": "4 business days"
+    },
+    "5_business_days": {
+     "maud": "5 business days",
+     "meaning": "5 business days"
+    },
+    "none": {
+     "maud": "None",
+     "meaning": "None"
+    },
+    "3_days": {
+     "maud": "3 days",
+     "meaning": "3 days"
+    },
+    "over_5_business_days": {
+     "maud": "> 5 business days",
+     "meaning": "> 5 business days"
+    }
+   }
+  },
+  {
+   "key": "consent_scope",
+   "maud_question": "Application of Buyer consent requirement (negative interim covenant)-Answer",
+   "legalbench_task": "maud_application_of_buyer_consent_requirement_(negative_interim_covenant)",
+   "question": "What negative covenants does the requirement of Buyer consent apply to?",
+   "labels": {
+    "only_specified_covenants": {
+     "maud": "Applies only to specified negative covenants",
+     "meaning": "Applies only to specified negative covenants"
+    },
+    "all_covenants": {
+     "maud": "Applies to all negative covenants",
+     "meaning": "Applies to all negative covenants"
+    }
+   }
+  },
+  {
+   "key": "consent_ordinary_course",
+   "maud_question": "Buyer consent requirement (ordinary course)-Answer",
+   "legalbench_task": "maud_buyer_consent_requirement_(ordinary_course)",
+   "question": "In case the Buyer’s consent for the acquired company’s ordinary business operations is required, are there any limitations on the Buyer’s right to condition, withhold, or delay their consent?",
+   "labels": {
+    "may_not_be_unreasonably_withheld": {
+     "maud": "Consent may not be unreasonably withheld, conditioned or delayed",
+     "meaning": "Yes. Consent may not be unreasonably withheld, conditioned or delayed."
+    },
+    "flat_consent": {
+     "maud": "Flat consent",
+     "meaning": "No"
+    }
+   }
+  },
+  {
+   "key": "law_change_disproportionate",
+   "maud_question": "Change in law:  subject to \"disproportionate impact\" modifier",
+   "legalbench_task": "maud_change_in_law__subject_to_disproportionate_impact_modifier",
+   "question": "Do changes in law that have disproportionate impact qualify for Material Adverse Effect (MAE)?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "accounting_change_disproportionate",
+   "maud_question": "Changes in GAAP or other accounting principles:  subject to \"disproportionate impact\" modifier",
+   "legalbench_task": "maud_changes_in_gaap_or_other_accounting_principles__subject_to_disproportionate_impact_modifier",
+   "question": "Do changes in GAAP or other accounting principles that have disproportionate impact qualify for Material Adverse Effect (MAE)?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "cor_for_intervening_event",
+   "maud_question": "COR permitted in response to Intervening Event",
+   "legalbench_task": "maud_cor_permitted_in_response_to_intervening_event",
+   "question": "Is Change of Recommendation permitted in response to an intervening event?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "cor_on_fiduciary_determination_only",
+   "maud_question": "COR permitted with board fiduciary determination only",
+   "legalbench_task": "maud_cor_permitted_with_board_fiduciary_determination_only",
+   "question": "Is Change of Recommendation permitted as long as the board determines that such change is required to fulfill its fiduciary obligations?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "cor_standard_intervening_event",
+   "maud_question": "COR standard (intervening event)",
+   "legalbench_task": "maud_cor_standard_(intervening_event)",
+   "question": "What standard should the board follow when determining whether to change its recommendation in response to an intervening event?",
+   "labels": {
+    "inconsistent_with_fiduciary_duties": {
+     "maud": "\"Inconsistent\" with fiduciary duties",
+     "meaning": "\"Inconsistent\" with fiduciary duties"
+    },
+    "reasonably_likely_expected_breach_of_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected breach\" of fiduciary duties",
+     "meaning": "\"Reasonably likely/expected breach\" of fiduciary duties"
+    },
+    "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected to be inconsistent\" with fiduciary duties",
+     "meaning": "\"Reasonably likely/expected to be inconsistent\" with fiduciary duties"
+    },
+    "reasonably_likely_expected_violation_of_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected violation\" of fiduciary duties",
+     "meaning": "\"Reasonably likely/expected violation\" of fiduciary duties"
+    },
+    "more_likely_than_not_violate_fiduciary_duties": {
+     "maud": "More likely than not violate fiduciary duties",
+     "meaning": "More likely than not violate fiduciary duties"
+    },
+    "other_specified_standard": {
+     "maud": "Other specified standard",
+     "meaning": "Other specified standard"
+    },
+    "breach_of_fiduciary_duties": {
+     "maud": "\"Breach\" of fiduciary duties",
+     "meaning": "\"Breach\" of fiduciary duties"
+    },
+    "required_to_comply_with_fiduciary_duties": {
+     "maud": "\"Required to comply\" with fiduciary duties",
+     "meaning": "\"Required to comply\" with fiduciary duties"
+    },
+    "violation_of_fiduciary_duties": {
+     "maud": "\"Violation\" of fiduciary duties",
+     "meaning": "\"Violation\" of fiduciary duties"
+    }
+   }
+  },
+  {
+   "key": "cor_standard_superior_offer",
+   "maud_question": "COR standard (superior offer)",
+   "legalbench_task": "maud_cor_standard_(superior_offer)",
+   "question": "What standard should the board follow when determining whether to change its recommendation in connection with a superior offer?",
+   "labels": {
+    "breach_of_fiduciary_duties": {
+     "maud": "\"Breach\" of fiduciary duties",
+     "meaning": "\"Breach\" of fiduciary duties"
+    },
+    "inconsistent_with_fiduciary_duties": {
+     "maud": "\"Inconsistent\" with fiduciary duties",
+     "meaning": "\"Inconsistent\" with fiduciary duties"
+    },
+    "reasonably_likely_expected_breach_of_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected breach\" of fiduciary duties",
+     "meaning": "\"Reasonably likely/expected breach\" of fiduciary duties"
+    },
+    "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected to be inconsistent\" with fiduciary duties",
+     "meaning": "\"Reasonably likely/expected to be inconsistent\" with fiduciary duties"
+    },
+    "reasonably_likely_expected_violation_of_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected violation\" of fiduciary duties",
+     "meaning": "\"Reasonably likely/expected violation\" of fiduciary duties"
+    },
+    "violation_of_fiduciary_duties": {
+     "maud": "\"Violation\" of fiduciary duties",
+     "meaning": "\"Violation\" of fiduciary duties"
+    },
+    "more_likely_than_not_violate_fiduciary_duties": {
+     "maud": "More likely than not violate fiduciary duties",
+     "meaning": "More likely than not violate fiduciary duties"
+    },
+    "none": {
+     "maud": "None",
+     "meaning": "None"
+    },
+    "other_specified_standard": {
+     "maud": "Other specified standard",
+     "meaning": "Other specified standard"
+    },
+    "required_to_comply_with_fiduciary_duties": {
+     "maud": "\"Required to comply\" with fiduciary duties",
+     "meaning": "\"Required to comply\" with fiduciary duties"
+    }
+   }
+  },
+  {
+   "key": "intervening_event_knowledge",
+   "maud_question": "Definition contains knowledge requirement - answer",
+   "legalbench_task": "maud_definition_contains_knowledge_requirement_-_answer",
+   "question": "What is the knowledge requirement in the definition of “Intervening Event”?",
+   "labels": {
+    "known_consequences_unknown_or_unforeseeable": {
+     "maud": "Known, but consequences unknown or not reasonably foreseeable, at signing",
+     "meaning": "Known, but consequences unknown or not reasonably foreseeable, at signing"
+    },
+    "known_consequences_unknown": {
+     "maud": "Known, but consequences unknown, at signing",
+     "meaning": "Known, but consequences unknown, at signing"
+    },
+    "not_known_and_not_foreseeable": {
+     "maud": "Not known and not reasonably foreseeable at signing",
+     "meaning": "Not known and not reasonably foreseeable at signing"
+    },
+    "not_known": {
+     "maud": "Not known at signing",
+     "meaning": "Not known at signing"
+    }
+   }
+  },
+  {
+   "key": "superior_offer_asset_deals",
+   "maud_question": "Definition includes asset deals-Answer",
+   "legalbench_task": "maud_definition_includes_asset_deals",
+   "question": "What qualifies as a superior offer in terms of asset deals?",
+   "labels": {
+    "all_or_substantially_all": {
+     "maud": "\"All or substantially all\"",
+     "meaning": "\"All or substantially all\""
+    },
+    "50_percent": {
+     "maud": "50%",
+     "meaning": "50%"
+    },
+    "greater_than_50_percent_but_not_all_or_substantially_all": {
+     "maud": "Greater than 50% but not \"all or substantially all\"",
+     "meaning": "Greater than 50% but not \"all or substantially all\""
+    },
+    "less_than_50_percent": {
+     "maud": "Less than 50%",
+     "meaning": "Less than 50%"
+    }
+   }
+  },
+  {
+   "key": "superior_offer_stock_deals",
+   "maud_question": "Definition includes stock deals-Answer",
+   "legalbench_task": "maud_definition_includes_stock_deals",
+   "question": "What qualifies as a superior offer in terms of stock deals?",
+   "labels": {
+    "all_or_substantially_all": {
+     "maud": "\"All or substantially all\"",
+     "meaning": "\"All or substantially all\""
+    },
+    "50_percent": {
+     "maud": "50%",
+     "meaning": "50%"
+    },
+    "greater_than_50_percent_but_not_all_or_substantially_all": {
+     "maud": "Greater than 50% but not \"all or substantially all\"",
+     "meaning": "Greater than 50% but not \"all or substantially all\""
+    },
+    "less_than_50_percent": {
+     "maud": "Less than 50%",
+     "meaning": "Less than 50%"
+    }
+   }
+  },
+  {
+   "key": "no_shop_board_standard",
+   "maud_question": "Fiduciary exception:  Board determination standard-Answer (no-shop)",
+   "legalbench_task": "maud_fiduciary_exception__board_determination_standard",
+   "question": "Under what circumstances could the Board take actions on a different acquisition proposal notwithstanding the no-shop provision?",
+   "labels": {
+    "inconsistent_with_fiduciary_duties": {
+     "maud": "\"Inconsistent\" with fiduciary duties",
+     "meaning": "If failure to take actions would be \"inconsistent\" with fiduciary duties"
+    },
+    "reasonably_likely_expected_breach_of_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected breach\" of fiduciary duties",
+     "meaning": "If failure to take actions would lead to \"reasonably likely/expected breach\" of fiduciary duties"
+    },
+    "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected to be inconsistent\" with fiduciary duties",
+     "meaning": "If failure to take actions would lead to \"reasonably likely/expected to be inconsistent\" with fiduciary duties"
+    },
+    "reasonably_likely_expected_violation_of_fiduciary_duties": {
+     "maud": "\"Reasonably likely/expected violation\" of fiduciary duties",
+     "meaning": "If failure to take actions would lead to \"reasonably likely/expected violation\" of fiduciary duties"
+    },
+    "required_to_comply_with_fiduciary_duties": {
+     "maud": "\"Required to comply\" with fiduciary duties",
+     "meaning": "If taking such actions is \"required to comply\" with fiduciary duties"
+    },
+    "none": {
+     "maud": "None",
+     "meaning": "Under no circumstances could the Board do so."
+    },
+    "other_specified_standard": {
+     "maud": "Other specified standard",
+     "meaning": "Other circumstances"
+    },
+    "breach_of_fiduciary_duties": {
+     "maud": "\"Breach\" of fiduciary duties",
+     "meaning": "If failure to take actions would lead to \"breach\" of fiduciary duties"
+    },
+    "violation_of_fiduciary_duties": {
+     "maud": "\"Violation\" of fiduciary duties",
+     "meaning": "If failure to take actions would lead to \"violation\" of fiduciary duties"
+    }
+   }
+  },
+  {
+   "key": "no_shop_board_trigger",
+   "maud_question": "Fiduciary exception: Board determination trigger (no shop)-Answer",
+   "legalbench_task": "maud_fiduciary_exception_board_determination_trigger_(no_shop)",
+   "question": "What type of offer could the Board take actions on notwithstanding the no-shop provision?",
+   "labels": {
+    "acquisition_proposal_only": {
+     "maud": "Acquisition Proposal only",
+     "meaning": "Acquisition Proposal only"
+    },
+    "superior_offer_or_likely_to_result_in_one": {
+     "maud": "Superior Offer, or Acquisition Proposal reasonably likely/expected to result in a Superior Offer",
+     "meaning": "Superior Offer, or Acquisition Proposal reasonably likely/expected to result in a Superior Offer"
+    }
+   }
+  },
+  {
+   "key": "financial_view_only",
+   "maud_question": "\"Financial point of view\" is the sole consideration",
+   "legalbench_task": "maud_financial_point_of_view_is_the_sole_consideration",
+   "question": "Is “financial point of view” the sole consideration when determining whether an offer is superior?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "mae_forward_looking_standard",
+   "maud_question": "FLS (MAE) Standard-Answer",
+   "legalbench_task": "maud_fls_(mae)_standard",
+   "question": "What is the Forward Looking Standard (FLS) with respect to Material Adverse Effect (MAE)?",
+   "labels": {
+    "would": {
+     "maud": "\"Would\"",
+     "meaning": "\"Would\""
+    },
+    "would_reasonably_be_expected_to": {
+     "maud": "\"Would\" (reasonably) be expected to",
+     "meaning": "\"Would\" (reasonably) be expected to"
+    },
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "other_forward_looking_standard": {
+     "maud": "Other forward-looking standard",
+     "meaning": "Other forward-looking standard"
+    },
+    "could_reasonably_be_expected_to": {
+     "maud": "\"Could\" (reasonably) be expected to",
+     "meaning": "\"Could\" (reasonably) be expected to"
+    }
+   }
+  },
+  {
+   "key": "economy_disproportionate",
+   "maud_question": "General economic and financial conditions: subject to \"disproportionate impact\" modifier",
+   "legalbench_task": "maud_general_economic_and_financial_conditions_subject_to_disproportionate_impact_modifier",
+   "question": "Do changes caused by general economic and financial conditions that have disproportionate impact qualify for Material Adverse Effect (MAE)?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "consistent_with_past_practice",
+   "maud_question": "Includes \"consistent with past practice\"",
+   "legalbench_task": "maud_includes_consistent_with_past_practice",
+   "question": "Does the wording of the Efforts Covenant clause include “consistent with past practice”?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "cor_initial_matching_period",
+   "maud_question": "Initial matching rights period (COR)-Answer",
+   "legalbench_task": "maud_initial_matching_rights_period_(cor)",
+   "question": "How long is the initial matching rights period in case the board changes its recommendation?",
+   "labels": {
+    "3_business_days": {
+     "maud": "3 business days",
+     "meaning": "3 business days"
+    },
+    "3_calendar_days": {
+     "maud": "3 calendar days",
+     "meaning": "3 calendar days"
+    },
+    "4_business_days": {
+     "maud": "4 business days",
+     "meaning": "4 business days"
+    },
+    "4_calendar_days": {
+     "maud": "4 calendar days",
+     "meaning": "4 calendar days"
+    },
+    "5_business_days": {
+     "maud": "5 business days",
+     "meaning": "5 business days"
+    },
+    "2_business_days_or_less": {
+     "maud": "2 business days or less",
+     "meaning": "2 business days or less"
+    },
+    "greater_than_5_business_days": {
+     "maud": "Greater than 5 business days",
+     "meaning": "Greater than 5 business days"
+    }
+   }
+  },
+  {
+   "key": "ftr_initial_matching_period",
+   "maud_question": "Initial matching rights period (FTR)-Answer",
+   "legalbench_task": "maud_initial_matching_rights_period_(ftr)",
+   "question": "How long is the initial matching rights period in connection with the Fiduciary Termination Right (FTR)?",
+   "labels": {
+    "3_business_days": {
+     "maud": "3 business days",
+     "meaning": "3 business days"
+    },
+    "3_calendar_days": {
+     "maud": "3 calendar days",
+     "meaning": "3 calendar days"
+    },
+    "4_business_days": {
+     "maud": "4 business days",
+     "meaning": "4 business days"
+    },
+    "4_calendar_days": {
+     "maud": "4 calendar days",
+     "meaning": "4 calendar days"
+    },
+    "5_business_days": {
+     "maud": "5 business days",
+     "meaning": "5 business days"
+    },
+    "greater_than_5_business_days": {
+     "maud": "Greater than 5 business days",
+     "meaning": "Greater than 5 business days"
+    },
+    "2_business_days_or_less": {
+     "maud": "2 business days or less",
+     "meaning": "2 business days or less"
+    },
+    "5_calendar_days": {
+     "maud": "5 calendar days",
+     "meaning": "5 calendar days"
+    }
+   }
+  },
+  {
+   "key": "intervening_event_timing",
+   "maud_question": "Intervening Event - Required to Occur After Signing - answer",
+   "legalbench_task": "maud_intervening_event_-_required_to_occur_after_signing_-_answer",
+   "question": "Is an “Intervening Event” required to occur after signing?",
+   "labels": {
+    "may_occur_or_arise_prior_to_signing": {
+     "maud": "May occur or arise prior to signing",
+     "meaning": "No. It may occur or arise prior to signing."
+    },
+    "must_occur_or_arise_after_signing": {
+     "maud": "Must occur or arise after signing",
+     "meaning": "Yes. It must occur or arise after signing."
+    }
+   }
+  },
+  {
+   "key": "knowledge_definition",
+   "maud_question": "Knowledge Definition-Answer",
+   "legalbench_task": "maud_knowledge_definition",
+   "question": "What counts as Knowledge?",
+   "labels": {
+    "actual_knowledge": {
+     "maud": "Actual knowledge",
+     "meaning": "Actual knowledge"
+    },
+    "constructive_knowledge": {
+     "maud": "Constructive knowledge",
+     "meaning": "Constructive knowledge"
+    }
+   }
+  },
+  {
+   "key": "no_shop_breach_liability",
+   "maud_question": "Liability standard for no-shop breach by Target Non-D&O Representatives",
+   "legalbench_task": "maud_liability_standard_for_no-shop_breach_by_target_non-do_representatives",
+   "question": "What is the liability standard for no-shop breach by Target Non-D&O Representatives?",
+   "labels": {
+    "reasonable_standard": {
+     "maud": "Reasonable standard",
+     "meaning": "Reasonable standard"
+    },
+    "strict_liability": {
+     "maud": "Strict liability",
+     "meaning": "Strict liability"
+    }
+   }
+  },
+  {
+   "key": "ordinary_course_efforts_standard",
+   "maud_question": "Ordinary course efforts standard-Answer",
+   "legalbench_task": "maud_ordinary_course_efforts_standard",
+   "question": "What is the efforts standard?",
+   "labels": {
+    "commercially_reasonable_efforts": {
+     "maud": "Commercially reasonable efforts",
+     "meaning": "Commercially reasonable efforts"
+    },
+    "flat_covenant_no_efforts_standard": {
+     "maud": "Flat covenant (no efforts standard)",
+     "meaning": "Flat covenant (no efforts standard)"
+    },
+    "reasonable_best_efforts": {
+     "maud": "Reasonable best efforts",
+     "meaning": "Reasonable best efforts"
+    }
+   }
+  },
+  {
+   "key": "pandemic_disproportionate",
+   "maud_question": "Pandemic or other public health event:  subject to \"disproportionate impact\" modifier",
+   "legalbench_task": "maud_pandemic_or_other_public_health_event__subject_to_disproportionate_impact_modifier",
+   "question": "Do pandemics or other public health events have to have disproportionate impact to qualify for Material Adverse Effect (MAE)?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "pandemic_government_measures",
+   "maud_question": "Pandemic or other public health event: specific reference to pandemic-related governmental responses or measures",
+   "legalbench_task": "maud_pandemic_or_other_public_health_event_specific_reference_to_pandemic-related_governmental_responses_or_measures",
+   "question": "Is there specific reference to pandemic-related governmental responses or measures in the clause that qualifies pandemics or other public health events for Material Adverse Effect (MAE)?",
+   "labels": {
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "yes": {
+     "maud": "Yes",
+     "meaning": "Yes"
+    }
+   }
+  },
+  {
+   "key": "mae_relational_language_scope",
+   "maud_question": "Relational language (MAE) applies to",
+   "legalbench_task": "maud_relational_language_(mae)_applies_to",
+   "question": "What carveouts pertaining to Material Adverse Effect (MAE) does the relational language apply to?",
+   "labels": {
+    "all_mae_carveouts": {
+     "maud": "All MAE carveouts",
+     "meaning": "All MAE carveouts"
+    },
+    "no": {
+     "maud": "No",
+     "meaning": "No"
+    },
+    "some_mae_carveouts": {
+     "maud": "Some MAE carveouts",
+     "meaning": "Some MAE carveouts"
+    }
+   }
+  },
+  {
+   "key": "specific_performance",
+   "maud_question": "Specific Performance-Answer",
+   "legalbench_task": "maud_specific_performance",
+   "question": "What is the wording of the Specific Performance clause regarding the parties’ entitlement in the event of a contractual breach?",
+   "labels": {
+    "entitled_to_seek_specific_performance": {
+     "maud": "\"entitled to seek\" specific performance",
+     "meaning": "\"entitled to seek\" specific performance"
+    },
+    "entitled_to_specific_performance": {
+     "maud": "\"entitled to\" specific performance",
+     "meaning": "\"entitled to\" specific performance"
+    }
+   }
+  },
+  {
+   "key": "tail_period_length",
+   "maud_question": "Tail Period Length-Answer",
+   "legalbench_task": "maud_tail_period_length",
+   "question": "How long is the Tail Period?",
+   "labels": {
+    "12_months_or_longer": {
+     "maud": "12 months or longer",
+     "meaning": "12 months or longer"
+    },
+    "within_12_months": {
+     "maud": "within 12 months",
+     "meaning": "within 12 months"
+    },
+    "within_9_months": {
+     "maud": "within 9 months",
+     "meaning": "within 9 months"
+    },
+    "other": {
+     "maud": "Other",
+     "meaning": "Other"
+    },
+    "within_6_months": {
+     "maud": "within 6 months",
+     "meaning": "within 6 months"
+    }
+   }
+  },
+  {
+   "key": "type_of_consideration",
+   "maud_question": "Type of Consideration-Answer",
+   "legalbench_task": "maud_type_of_consideration",
+   "question": "What type of consideration is specified in this agreement?",
+   "labels": {
+    "all_cash": {
+     "maud": "All Cash",
+     "meaning": "All Cash"
+    },
+    "all_stock": {
+     "maud": "All Stock",
+     "meaning": "All Stock"
+    },
+    "mixed_cash_stock": {
+     "maud": "Mixed Cash/Stock",
+     "meaning": "Mixed Cash/Stock"
+    },
+    "mixed_cash_stock_election": {
+     "maud": "Mixed Cash/Stock: Election",
+     "meaning": "Mixed Cash/Stock: Election"
+    }
+   }
+  }
+ ]
+}

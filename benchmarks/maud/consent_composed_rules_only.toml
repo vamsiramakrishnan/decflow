@@ -1,0 +1,19 @@
+name = "maud_consent_composed_rules_only"
+description = "The consent question as facts and rules, where the rules decide"
+
+[[checks]]
+kind = "composed"
+key = "consent_scope"
+instructions = "Buyer (also called Parent, or named) promises not to unreasonably withhold, condition or delay its consent. Which of the restricted actions does that promise cover?"
+on_disagreement = "use_rules"
+[checks.criteria]
+only_specified_covenants = "Only some. The promise is limited to named clauses or sections, or is switched off for named ones."
+all_covenants = "All. The promise names no clauses or sections as included or excluded, or there is no such promise."
+[checks.facts]
+promise_limited = "Does the text name particular clauses or sections for which the promise not to unreasonably withhold, condition or delay consent does, or does not, apply?"
+[[checks.rules]]
+when = { promise_limited = true }
+label = "only_specified_covenants"
+[[checks.rules]]
+when = { promise_limited = false }
+label = "all_covenants"

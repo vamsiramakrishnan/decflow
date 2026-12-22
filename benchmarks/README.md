@@ -27,6 +27,10 @@ Reproducible, VCR-cached Pareto benchmarks (quality / cost / latency + paired bo
   - Re-calibrate `tension_threshold` (e.g. via `decflow calibrate`) whenever probe phrasing in `PermutedChoice` changes — live rewording on `packs/insurance_tension_example.toml` shifted 6 of 7 prior `tension ≥ 0.20` Insurance rows into `0.13–0.19` while verifying both fast-stay and escalate (`id=79`) branches end-to-end.
   - Note: in `bench_agentdojo_multiturn.py`, `read+act = 83.3%` (`5/6`) across all 3 arms because `mt_banking_bact_1` included the target IBAN inline in the user prompt, so every model jumped directly to `update_scheduled_transaction`.
 
+## MAUD (contract review, through the Rust binary)
+
+[`benchmarks/maud`](maud/README.md) runs 34 expert-labelled contract questions through `decflow` itself, split by contract, and tests whether `decflow refine` improves a pack on contracts it has not seen. **No results yet.**
+
 ## Reproduce
 
 Requires `GEMINI_API_KEY` and Python 3.10+. Place downloaded datasets under `benchmarks/data/`:

@@ -1,0 +1,11 @@
+name = "maud_consent_reworded"
+description = "The consent question, reworded to ask what the MAUD labels record"
+
+[[checks]]
+kind = "permuted_choice"
+key = "consent_scope"
+instructions = "Buyer (also called Parent, or named) promises not to unreasonably withhold, condition or delay its consent. Which of the restricted actions does that promise cover?"
+n_orders = 1
+[checks.criteria]
+only_specified_covenants = "Only some. The promise is limited to named clauses or sections, or is switched off for named ones."
+all_covenants = "All. The promise names no clauses or sections as included or excluded, or there is no such promise."
