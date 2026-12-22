@@ -17,6 +17,8 @@ pub enum HookEventKind {
     OnPermissionRequest,
     /// Fired after a tool/agent returns output, before committing evidence to Lane 1.
     /// Can redact/rewrite `evidence` via `modified_payload` or reject untrusted output.
+    /// `Deny` withholds the output and the run goes on. `EscalateHuman` withholds it, stops the
+    /// run, and keeps the output in the session log for the reviewer.
     PostToolCall,
     /// Fired before honoring `goal_satisfied` / `tool_stop` so packs can require checks.
     PreStop,

@@ -109,7 +109,8 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                     if ev.payload.get("is_agent").and_then(|v| v.as_bool()).unwrap_or(false) {
                         telemetry.agent_calls += 1;
                     }
-                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()) {
+                    let withheld = ev.payload.get("withheld").is_some_and(|v| !v.is_null());
+                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()).filter(|_| !withheld) {
                         evidence_sources.push(src.to_string());
                     }
                 }
@@ -120,6 +121,7 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 }
             }
             "self_recurse_completed" => {
+                escalated.extend(output_escalations(ev));
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
                     tool_path.push(tid.to_string());
                     telemetry.tool_calls += 1;
@@ -199,7 +201,7 @@ pub fn replay_router_with_hooks(
     let mut would_deny = 0usize;
     let mut would_escalate = 0usize;
 
-    for ev in events {
+    for (i, ev) in events.iter().enumerate() {
         match ev.kind.as_str() {
             "tool_completed" => {
                 let tool = ev.payload.get("tool").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -243,6 +245,9 @@ pub fn replay_router_with_hooks(
                     reason: dec.reason,
                 });
 
+                if output_withheld(events, i) {
+                    continue;
+                }
                 if let Some(res_obj) = ev.payload.get("resolved").and_then(|v| v.as_object()) {
                     for (k, v) in res_obj {
                         resolved.insert(k.clone(), v.clone());
@@ -293,6 +298,39 @@ fn logged_evidence(ev: &SessionEvent, default_source: &str) -> Option<EvidenceIt
             _ => EvidenceTrust::ExternalUntrusted,
         });
     Some(EvidenceItem::new(source, text).with_trust(trust))
+}
+
+/// Escalations of tool output this event records, as they appear in `RouterResult::escalated`.
+/// A `pre_tool_call` escalation is not one: that tool never ran, so resume may ask again.
+fn output_escalations(ev: &SessionEvent) -> Vec<String> {
+    let text = |k: &str| ev.payload.get(k).and_then(|v| v.as_str());
+    let tool = || vec![text("tool").unwrap_or("").to_string()];
+    match ev.kind.as_str() {
+        "hook_escalated" if text("hook_event") == Some("post_tool_call") => tool(),
+        "tool_completed" if text("withheld") == Some("escalated") => tool(),
+        "self_recurse_completed" => ev
+            .payload
+            .get("halted_by")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// True if a hook refused or escalated the output of the `tool_completed` event at `i`.
+/// Older logs have no `withheld` field and stored the flagged output right after its escalation.
+fn output_withheld(events: &[SessionEvent], i: usize) -> bool {
+    let ev = &events[i];
+    if ev.kind != "tool_completed" {
+        return false;
+    }
+    ev.payload.get("withheld").is_some_and(|v| !v.is_null())
+        || i.checked_sub(1).is_some_and(|p| {
+            let prev = &events[p];
+            prev.kind == "hook_escalated"
+                && !output_escalations(prev).is_empty()
+                && prev.payload.get("tool") == ev.payload.get("tool")
+        })
 }
 
 fn merge_usage_json(tel: &mut Telemetry, is_decision: bool, u: &Value) {
@@ -403,6 +441,8 @@ struct TrackedRun {
     result: RouterResult,
     /// Least trusted source of any value in `result.resolved`.
     resolved_trust: EvidenceTrust,
+    /// The run stopped because a hook sent tool output to a human.
+    halted: bool,
 }
 
 fn run_router_tracked(
@@ -419,7 +459,17 @@ fn run_router_tracked(
     let mut steps: Vec<RouterStep> = Vec::new();
 
     // Fast-forward durable events on --resume (never re-runs completed tools!).
-    for ev in resume_events {
+    for (i, ev) in resume_events.iter().enumerate() {
+        let escalations = output_escalations(ev);
+        if !escalations.is_empty() {
+            st.halted = true;
+            for e in escalations {
+                if !st.escalated.contains(&e) {
+                    st.escalated.push(e);
+                }
+            }
+        }
+        let withheld = output_withheld(resume_events, i);
         match ev.kind.as_str() {
             "router_step" => {
                 if let Some(u) = ev.payload.get("usage") {
@@ -456,13 +506,15 @@ fn run_router_tracked(
                     if ev.payload.get("is_agent").and_then(|v| v.as_bool()).unwrap_or(false) {
                         st.telemetry.agent_calls += 1;
                     }
-                    if let Some(res_obj) = ev.payload.get("resolved").and_then(|v| v.as_object()) {
-                        for (k, v) in res_obj {
-                            st.resolved.insert(k.clone(), v.clone());
+                    if !withheld {
+                        if let Some(res_obj) = ev.payload.get("resolved").and_then(|v| v.as_object()) {
+                            for (k, v) in res_obj {
+                                st.resolved.insert(k.clone(), v.clone());
+                            }
                         }
-                    }
-                    if let Some(item) = logged_evidence(ev, tid) {
-                        ledger.add_evidence(item.with_hint(tid));
+                        if let Some(item) = logged_evidence(ev, tid) {
+                            ledger.add_evidence(item.with_hint(tid));
+                        }
                     }
                 }
             }
@@ -517,7 +569,12 @@ fn run_router_tracked(
         }
     }
 
-    let flow = finish_interrupted_calls(pack, input_id, resume_events, ledger, &mut st, ctx)?;
+    // Output waiting for a human stops the resumed run too.
+    let flow = if st.halted {
+        Flow::Stop
+    } else {
+        finish_interrupted_calls(pack, input_id, resume_events, ledger, &mut st, ctx)?
+    };
 
     let start_step = if flow == Flow::Stop { pack.max_steps } else { steps.len() };
     for step in start_step..pack.max_steps {
@@ -800,6 +857,7 @@ fn run_router_tracked(
     let evidence_sources = ledger.evidence().iter().map(|e| e.source.clone()).collect();
     Ok(TrackedRun {
         resolved_trust: st.resolved_trust,
+        halted: st.halted,
         result: RouterResult {
             pack: pack.name.clone(),
             tool_path: st.history,
@@ -911,7 +969,8 @@ fn finalize_tool_output(
     ledger: &mut ProvenanceLedger,
     st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
-) {
+) -> Flow {
+    let mut withheld: Option<&str> = None;
     let mut evidence_opt = out.evidence;
     let mut out_resolved = out.resolved;
     let is_agent = tool.kind == ToolKind::CodingAgent;
@@ -942,13 +1001,17 @@ fn finalize_tool_output(
                 let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "execution_id": exec_id, "decided_by": hdec.decided_by, "reason": hdec.reason});
                 ledger.log(ev.clone());
                 let _ = record(ctx, ledger, "hook_denied", ev);
-                return;
+                withheld = Some("denied");
             }
             HookAction::EscalateHuman => {
                 st.escalated.push(tool.id.clone());
-                let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "execution_id": exec_id, "decided_by": hdec.decided_by, "reason": hdec.reason});
+                st.halted = true;
+                let mut ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "execution_id": exec_id, "decided_by": hdec.decided_by, "reason": hdec.reason});
                 ledger.log(ev.clone());
+                // The reviewer needs the flagged output. It is kept in the session log only.
+                ev["withheld_output"] = json!({"evidence": evidence_opt, "resolved": out_resolved});
                 let _ = record(ctx, ledger, "hook_escalated", ev);
+                withheld = Some("escalated");
             }
             HookAction::Allow | HookAction::Defer => {
                 if let Some(mp) = hdec.modified_payload {
@@ -963,6 +1026,10 @@ fn finalize_tool_output(
         }
     }
 
+    if withheld.is_some() {
+        evidence_opt = None;
+        out_resolved.clear();
+    }
     if !out_resolved.is_empty() {
         st.resolved_trust = EvidenceTrust::ExternalUntrusted;
     }
@@ -973,17 +1040,23 @@ fn finalize_tool_output(
         ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text.clone()).with_hint(tool.id.clone()));
     }
     let _ = record(ctx, ledger, "tool_completed", json!({
-                "tool": tool.id,
-                "transport": tool.transport,
-                "is_agent": is_agent,
-                "idempotent": tool.idempotent,
-                "execution_id": exec_id,
-                "args": args,
-                "source": src,
-                "trust": EvidenceTrust::ExternalUntrusted,
-                "evidence": evidence_opt,
-                "resolved": out_resolved,
-            }));
+        "tool": tool.id,
+        "transport": tool.transport,
+        "is_agent": is_agent,
+        "idempotent": tool.idempotent,
+        "execution_id": exec_id,
+        "args": args,
+        "source": src,
+        "trust": EvidenceTrust::ExternalUntrusted,
+        "evidence": evidence_opt,
+        "resolved": out_resolved,
+        "withheld": withheld,
+    }));
+    if withheld == Some("escalated") {
+        Flow::Stop
+    } else {
+        Flow::Continue
+    }
 }
 
 /// Everything a router run accumulates as it goes.
@@ -998,6 +1071,8 @@ struct RunState {
     escalated: Vec<String>,
     telemetry: Telemetry,
     remaining_budget: f64,
+    /// A `post_tool_call` hook sent a tool's output to a human, here or in a nested router.
+    halted: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1383,6 +1458,7 @@ fn execute_wave(
     };
     let results = ctx.executor.execute_batch(&batch, &exec_base);
     let mut first_err = None;
+    let mut flow = Flow::Continue;
     for (c, out) in calls.iter().zip(results) {
         // Keep every finished result, so resume re-runs only the tools that failed.
         let out = match out {
@@ -1393,12 +1469,14 @@ fn execute_wave(
             }
         };
         mark_dispatched(c.call.tool, st);
-        finalize_tool_output(c.call.tool, &c.env, &c.call.execution_id, &c.call.args, out, ledger, st, ctx);
+        if finalize_tool_output(c.call.tool, &c.env, &c.call.execution_id, &c.call.args, out, ledger, st, ctx) == Flow::Stop {
+            flow = Flow::Stop;
+        }
     }
     if let Some(e) = first_err {
         return Err(e);
     }
-    Ok(Flow::Continue)
+    Ok(flow)
 }
 
 fn execute_single_tool(
@@ -1421,13 +1499,14 @@ fn execute_single_tool(
                 hook_handler: ctx.hook_handler,
             };
             let out = ctx.executor.execute_with_context(tool, &env, &exec_ctx)?;
-            finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, st, ctx);
+            return Ok(finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, st, ctx));
         }
         ToolKind::SelfRecurse => {
             let node = node.ok_or_else(|| {
                 ProviderError::Tool(tool.id.clone(), "self_recurse tool has no loaded node".into())
             })?;
             let src = format!("self_recurse:{}:{}", node.kind_str(), node.name());
+            let mut nested_escalations: Vec<String> = Vec::new();
             let (summary_val, ev_text, trust, sub_tel) = match node {
                 NodeRef::Cascade(sub_pack) => {
                     let sub_res = run_cascade(&sub_pack, ledger, ctx.decision, ctx.frontier)?;
@@ -1479,6 +1558,9 @@ fn execute_single_tool(
                     let mut child_ledger = ledger.clone();
                     let sub_run = run_router_tracked(&sub_router, input_id, &mut child_ledger, &[], &mut child_ctx)?;
                     let sub_res = sub_run.result;
+                    if sub_run.halted {
+                        nested_escalations = sub_res.escalated.iter().map(|e| format!("{}/{e}", tool.id)).collect();
+                    }
                     // The projection relays the child's resolved values, so it is no more trusted than they are.
                     let trust = sub_run.resolved_trust.max(EvidenceTrust::ModelDerived);
                     let projected = json!({"tool_path": sub_res.tool_path, "resolved": sub_res.resolved, "escalated": sub_res.escalated});
@@ -1491,14 +1573,20 @@ fn execute_single_tool(
             st.resolved.insert(tool.id.clone(), summary_val.clone());
             st.resolved_trust = st.resolved_trust.max(trust);
             let _ = record(ctx, ledger, "self_recurse_completed", json!({
-                        "tool": tool.id,
-                        "source": src,
-                        "trust": trust,
-                        "execution_id": exec_id,
-                        "evidence": ev_text,
-                        "summary": summary_val,
-                        "telemetry": sub_tel,
-                    }));
+                "tool": tool.id,
+                "source": src,
+                "trust": trust,
+                "execution_id": exec_id,
+                "evidence": ev_text,
+                "summary": summary_val,
+                "telemetry": sub_tel,
+                "halted_by": nested_escalations,
+            }));
+            if !nested_escalations.is_empty() {
+                st.escalated.extend(nested_escalations);
+                st.halted = true;
+                return Ok(Flow::Stop);
+            }
         }
         ToolKind::FrontierLlm => {
             let prompt_tmpl = tool.prompt.as_deref().unwrap_or(
@@ -1521,14 +1609,14 @@ fn execute_single_tool(
             let src = format!("frontier:{}:{billed_model}", tool.id);
             ledger.add_evidence(EvidenceItem::new_model_derived(src.clone(), fresp.text.clone()).with_hint(tool.id.clone()));
             let _ = record(ctx, ledger, "frontier_completed", json!({
-                        "tool": tool.id,
-                        "model": billed_model,
-                        "execution_id": exec_id,
-                        "source": src,
-                        "trust": EvidenceTrust::ModelDerived,
-                        "text": fresp.text,
-                        "usage": fcost,
-                    }));
+                "tool": tool.id,
+                "model": billed_model,
+                "execution_id": exec_id,
+                "source": src,
+                "trust": EvidenceTrust::ModelDerived,
+                "text": fresp.text,
+                "usage": fcost,
+            }));
         }
         ToolKind::Stop => return Ok(Flow::Stop),
         ToolKind::EscalateHuman => {

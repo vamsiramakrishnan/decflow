@@ -419,3 +419,118 @@ fn sub_router_does_not_raise_trust_and_its_parent_can_still_read_the_result() {
         }
     }
 }
+#[test]
+fn post_tool_escalation_stops_the_run_and_withholds_evidence() {
+    let hook = "\n[[hooks]]\nid='ipi'\non=['post_tool_call']\nmatch_tools=['a']\nbackend={type='escalate_human'}\n";
+    let p = pack("", &(tool("a", "") + &tool("b", "") + hook));
+    let (x, mut l) = (Exec { out: "INJECTED", ..Default::default() }, ProvenanceLedger::new());
+    run(&p, &mut l, &Dec::new(&[("a", 0.9), ("b", 0.1)]), &x, &[], &mut Default::default()).unwrap();
+    let ran: Vec<_> = x.ran.borrow().iter().map(|r| r.0.clone()).collect();
+    assert_eq!(ran, ["a"], "kept going after escalation; evidence items = {}", l.evidence().len());
+    assert!(!l.render_for_model().contains("INJECTED"), "flagged evidence reached Lane 1");
+    assert!(l.evidence().is_empty());
+}
+const ESCALATE_A: &str = "\n[[hooks]]\nid='ipi'\non=['post_tool_call']\nmatch_tools=['a']\nbackend={type='escalate_human'}\n";
+/// Returns the same evidence and resolved value for every tool, recording what ran.
+#[derive(Default)]
+struct Leaky(RefCell<Vec<String>>);
+impl ToolExecutor for Leaky {
+    fn execute(&self, t: &ToolSpec, _: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
+        self.0.borrow_mut().push(t.id.clone());
+        Ok(ToolOutput {
+            evidence: Some(format!("evidence from {}", t.id)),
+            resolved: BTreeMap::from([(format!("{}_value", t.id), json!("v"))]),
+        })
+    }
+}
+fn run_leaky(p: &RouterPack, l: &mut ProvenanceLedger, probs: &[(&'static str, f64)], ev: &[SessionEvent], s: &mut MemorySessionStore)
+    -> (RouterResult, Vec<String>) {
+    let x = Leaky::default();
+    let mut rec = SessionRecorder::new("sess", s).unwrap();
+    let r = run_router_with_resume(p, "id", l, &Dec::new(probs), &Front("{}"), &x, &|_| unreachable!(), ev, Some(&mut rec)).unwrap();
+    let ran = x.0.borrow().clone();
+    (r, ran)
+}
+#[test]
+fn escalated_output_is_withheld_live_on_resume_and_kept_for_the_reviewer() {
+    let p = pack("", &(tool("a", "") + &tool("b", "") + ESCALATE_A));
+    let probs = [("a", 0.9), ("b", 0.1)];
+    let (mut s, mut l) = (MemorySessionStore::default(), ProvenanceLedger::new());
+    let (r, ran) = run_leaky(&p, &mut l, &probs, &[], &mut s);
+    assert_eq!(ran, ["a"]);
+    assert_eq!(r.escalated, ["a"]);
+    assert_eq!(r.tool_path, ["a"]);
+    assert!(r.resolved.is_empty() && l.evidence().is_empty());
+    let ev = s.load_all().unwrap();
+    let flagged = ev.iter().find(|e| e.kind == "hook_escalated").unwrap();
+    assert_eq!(flagged.payload["withheld_output"]["evidence"], "evidence from a");
+
+    let mut l2 = ProvenanceLedger::new();
+    let (r2, ran2) = run_leaky(&p, &mut l2, &probs, &ev, &mut s);
+    assert!(ran2.is_empty(), "resume went past the escalation: {ran2:?}");
+    assert_eq!(r2.escalated, ["a"]);
+    assert_eq!(r2.tool_path, ["a"]);
+    assert!(r2.resolved.is_empty() && l2.evidence().is_empty());
+
+    let replayed = replay_router("p", &ev);
+    assert_eq!((replayed.tool_path, replayed.escalated), (vec!["a".to_string()], vec!["a".to_string()]));
+    assert!(replayed.resolved.is_empty() && replayed.evidence_sources.is_empty());
+}
+#[test]
+fn wave_escalation_withholds_only_the_flagged_output_and_stops() {
+    let p = pack("parallel_wave=true\nmax_wave_size=2", &(tool("a", "") + &tool("b", "") + &tool("c", "") + ESCALATE_A));
+    let probs = [("a", 0.4), ("b", 0.3), ("c", 0.1)];
+    let (mut s, mut l) = (MemorySessionStore::default(), ProvenanceLedger::new());
+    let (r, ran) = run_leaky(&p, &mut l, &probs, &[], &mut s);
+    assert_eq!(ran, ["a", "b"], "c must not start after the escalation");
+    assert_eq!(r.escalated, ["a"]);
+    assert_eq!(l.evidence().iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), ["evidence from b"]);
+    assert_eq!(r.resolved.keys().collect::<Vec<_>>(), ["b_value"]);
+    let ev = s.load_all().unwrap();
+    let mut l2 = ProvenanceLedger::new();
+    let (r2, ran2) = run_leaky(&p, &mut l2, &probs, &ev, &mut s);
+    assert!(ran2.is_empty());
+    assert_eq!((r2.escalated, r2.resolved), (r.escalated, r.resolved));
+    assert_eq!(l2.evidence(), l.evidence());
+}
+#[test]
+fn resuming_an_old_log_withholds_output_stored_after_its_escalation() {
+    let p = pack("", &(tool("a", "") + &tool("b", "")));
+    let old = [
+        completed("hook_escalated", json!({"tool":"a","hook_event":"post_tool_call"})),
+        completed("tool_completed", json!({"tool":"a","source":"a:readonly","evidence":"INJECTED","resolved":{"k":"v"}})),
+    ];
+    let mut l = ProvenanceLedger::new();
+    let (r, ran) = run_leaky(&p, &mut l, &[("b", 0.9)], &old, &mut Default::default());
+    assert!(ran.is_empty() && l.evidence().is_empty() && r.resolved.is_empty());
+    assert_eq!(r.escalated, ["a"]);
+}
+#[test]
+fn denied_output_is_withheld_but_the_run_goes_on() {
+    let p = pack("", &(tool("a", "") + &tool("b", "") + &ESCALATE_A.replace("escalate_human", "deny")));
+    let mut l = ProvenanceLedger::new();
+    let (r, ran) = run_leaky(&p, &mut l, &[("a", 0.9), ("b", 0.1)], &[], &mut Default::default());
+    assert_eq!(ran, ["a", "b"]);
+    assert_eq!(l.evidence().len(), 1);
+    assert_eq!(r.resolved.keys().collect::<Vec<_>>(), ["b_value"]);
+}
+#[test]
+fn escalation_inside_a_sub_router_stops_the_parent() {
+    let p = pack("", &(wrapper_tool() + &tool("after", "") + ESCALATE_A));
+    let mut child = pack("", &(tool("a", "") + &tool("b", "")));
+    child.name = "child".into();
+    let d = Dec::new(&[("sub", 0.9), ("a", 0.8), ("b", 0.7), ("after", 0.1)]);
+    let mut s = MemorySessionStore::default();
+    let x = Exec { out: "INJECTED", ..Default::default() };
+    let mut l = ProvenanceLedger::new();
+    let r = run_nested(&p, &child, &mut l, &d, &x, &[], &mut s).unwrap();
+    assert_eq!(x.ran.borrow().iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["a"]);
+    assert_eq!(r.escalated, ["sub/a"]);
+    assert!(!l.render_for_model().contains("INJECTED"));
+    let ev = s.load_all().unwrap();
+    let x2 = Exec::default();
+    let r2 = run_nested(&p, &child, &mut ProvenanceLedger::new(), &d, &x2, &ev, &mut s).unwrap();
+    assert!(x2.ran.borrow().is_empty());
+    assert_eq!(r2.escalated, ["sub/a"]);
+    assert_eq!(replay_router("p", &ev).escalated, ["sub/a"]);
+}
