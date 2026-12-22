@@ -1,27 +1,32 @@
 ---
 name: decflow
-description: Run the native Rust decflow decision-model harness (`decide`, `cascade`, `route`, `replay`, `run`, `mcp list`, `a2a card`, `serve`, `sessions`, `status`, `doctor`, `schema`) to orchestrate local tools (`subprocess`, `bash`), MCP servers (2026 stateless & 2025 legacy), downstream coding harnesses via ACP (with permission gating), and remote A2A v1.0 agents using declarative TOML/JSON packs and strict 3-lane provenance.
+description: Run the native Rust decflow decision-model harness (`ask`, `chat`, `config`, `profile`, `init`, `decide`, `cascade`, `dag`, `route`, `replay`, `eval`, `calibrate`, `run`, `mcp`, `a2a`, `acp`, `serve`, `sessions`, `status`, `doctor`, `schema`) with shell-first interactive config, multi-LLM routing (Gemini, OpenAI/Ollama/vLLM, Anthropic), ADK A2A v1.0/v0.3 & MCP Streamable HTTP SSE, dynamic hooks (`--hooks`), closed-set slots, SHA-256 VCR (`--vcr`), multi-input (`-i`), and Lane-2 `--attest`.
 ---
 
 # `decflow` Native Decision Harness Skill
 
-Single native Rust binary (`decflow`, `4.92 MiB`, `~2.8 ms` cold start, Apache-2.0).
+Single native Rust binary (`decflow`, `7.58 MiB`, `~3.3–3.8 ms` cold start, Apache-2.0, WASM-ready `decflow-core`).
 
 ```bash
-decflow status --json
-decflow doctor --live --json
-decflow decide --input diff.txt --question "Next handler?" --options '{"unit_tests":"Small fix","acp_harness":"Code edit","human_review":"Auth/billing"}'
-decflow cascade --pack packs/contractnli_audit.toml --input nda.txt
-decflow route --pack packs/vendor_review.toml --input packet.txt --session s1 --verbose
-decflow route --pack packs/vendor_review.toml --input packet.txt --resume s1
-decflow replay s1 --pack vendor_review
+decflow                                       # launches shell-first interactive REPL on a TTY
+decflow config list                           # shows resolved 6-layer precedence + trust status
+decflow config set frontier_model claude-sonnet-4-5
+decflow config trust                          # trust workspace .decflow.toml
+decflow init adk -o adk.toml && decflow init acp -o acp.toml && decflow init llm -o llm.toml
+cat diff.txt | decflow ask "Summarize risks" --model gemini-4-helium
+decflow ask "Critique" -i src/main.rs --provider openai --url http://127.0.0.1:11434/v1 --model ollama/llama3.3
+decflow route --pack packs/vendor_review.toml --hooks packs/hooks_example.toml -i nda.txt -i pricing.csv --attest approved=yes --session s1
+decflow replay s1 --pack vendor_review --hooks packs/hooks_example.toml
+decflow dag --pack packs/vendor_review_dag.toml -i nda.txt --vcr auto
+decflow eval --pack packs/vendor_review_dag.toml --dataset data.jsonl --vcr auto
+decflow calibrate --dataset scores.jsonl --steps 40
 decflow mcp list --url http://127.0.0.1:8080/mcp --mode stateless
-decflow a2a card http://127.0.0.1:8081
-decflow run --pack packs/cdi_icd10.toml --input note.txt
-decflow serve
+decflow a2a card http://127.0.0.1:8001
+decflow serve --hooks packs/hooks_example.toml
 ```
 
 ## Guardrails
-- `DelegateEnvelope` (`decflow.delegate.v1`) never contains Lane 3 (`scratchpad`, scores, probabilities, or traces) across `subprocess`, `bash`, `mcp`, `acp`, or `a2a`.
-- `mutating=true` tools stay hidden unless `--allow-mutating` is passed; ACP `session/request_permission` and `fs/write_text_file` reject writes when `allow_mutating=false`.
-- Read `llms.txt` and `AGENTS.md` before modifying `decflow`.
+- `DelegateEnvelope` (`decflow.delegate.v1`) never contains Lane 3 (`scratchpad`, scores, probabilities, or traces) across `subprocess`, `bash`, `mcp`, `acp`, `a2a`, or hooks (`decflow.hook.v1`).
+- Permissions are dynamically definable via fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`, `post_tool_call`, `pre_stop`, `on_step`).
+- `.decflow.toml` cannot override `model`/`provider` and cannot enable `allow_mutating` or repo hooks until `decflow config trust`.
+- Plaintext secrets are rejected by `ConfigStore`; store only env var names in `auth_env`.

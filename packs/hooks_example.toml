@@ -1,0 +1,28 @@
+name = "dynamic_hooks_example"
+description = "Example standalone HookPolicyPack demonstrating dynamic permission hooks across transports without hardcoding policy in Rust."
+
+# Allow ACP writes only inside src/ or staging/; deny everything else.
+[[hooks]]
+id = "acp_path_allowlist"
+description = "Allow ACP permission/write requests only inside src/ or staging/"
+on = ["on_permission_request"]
+match_transports = ["acp"]
+on_error = "deny"
+
+[hooks.backend]
+type = "command"
+timeout_s = 10
+cmd = [
+  "python3", "-c",
+  "import json,sys; c=json.load(sys.stdin); s=json.dumps(c['payload']); ok=('src/' in s or 'staging/' in s); print(json.dumps({'action':'allow' if ok else 'deny','reason':'allowed path' if ok else 'path outside src/ or staging/'}))"
+]
+
+# Read-only audit hook for every completed router step.
+[[hooks]]
+id = "stderr_audit_log"
+description = "Example on_step sink"
+on = ["on_step"]
+on_error = "defer"
+
+[hooks.backend]
+type = "allow"

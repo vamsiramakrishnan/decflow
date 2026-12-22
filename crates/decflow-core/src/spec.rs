@@ -76,6 +76,12 @@ pub struct CascadeConfig {
     pub decision_model: String,
     #[serde(default = "default_frontier_model")]
     pub frontier_model: String,
+    #[serde(default)]
+    pub frontier_provider: Option<String>,
+    #[serde(default)]
+    pub frontier_url: Option<String>,
+    #[serde(default)]
+    pub frontier_auth_env: Option<String>,
     #[serde(default = "default_thinking_level")]
     pub thinking_level: Option<String>,
     #[serde(default = "default_min_tension")]
@@ -94,6 +100,10 @@ pub struct CascadeConfig {
     /// Expand each semantic chunk hit by ±1 neighbor chunk to preserve carve-outs/definitions.
     #[serde(default = "default_neighbor_window")]
     pub slice_neighbor_window: usize,
+    /// Optional doc-level EV gating: if max uncertainty across all checks stays below
+    /// this value (on a 0..1 scale), skip frontier escalation for the entire document.
+    #[serde(default)]
+    pub doc_ev_threshold: Option<f64>,
     #[serde(default)]
     pub bypass_above_chars: Option<usize>,
     #[serde(default)]
@@ -105,6 +115,9 @@ impl Default for CascadeConfig {
         Self {
             decision_model: default_decision_model(),
             frontier_model: default_frontier_model(),
+            frontier_provider: None,
+            frontier_url: None,
+            frontier_auth_env: None,
             thinking_level: default_thinking_level(),
             min_tension: default_min_tension(),
             max_norm_entropy: default_max_ne(),
@@ -113,6 +126,7 @@ impl Default for CascadeConfig {
             slice_threshold: default_slice_threshold(),
             max_slice_chunks: default_max_slice_chunks(),
             slice_neighbor_window: default_neighbor_window(),
+            doc_ev_threshold: None,
             bypass_above_chars: None,
             frontier_preamble: None,
         }
@@ -127,6 +141,25 @@ pub struct CascadePack {
     #[serde(default)]
     pub config: CascadeConfig,
     pub checks: Vec<CheckSpec>,
+}
+
+/// Closed-set typed argument slot extracted inside the SAME batched `gemini-decision-2`
+/// routing call — prevents free-form argument hallucination while avoiding tool-menu blowup.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SlotSpec {
+    Enum {
+        instructions: String,
+        values: BTreeMap<String, String>,
+    },
+    Bool {
+        instructions: String,
+        #[serde(default = "default_half")]
+        threshold: f64,
+    },
+    Score {
+        instructions: String,
+    },
 }
 
 /// Declarative tool kinds selectable via closed-set `ToolRouter`.
@@ -161,7 +194,7 @@ pub enum ToolTransport {
 }
 
 /// Declarative `ToolSpec` — unified contract across local tools, bash, MCP, ACP, A2A,
-/// recursive cascades, and frontier LLM leaves.
+/// recursive subgraphs (`Cascade`/`Router`/`Domain`/`Dag`), and frontier LLM leaves.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolSpec {
     pub id: String,
@@ -196,6 +229,9 @@ pub struct ToolSpec {
     /// MCP handshake mode: `"auto"` (default), `"stateless"` (2026-07-28), or `"legacy"` (2025-11-25).
     #[serde(default)]
     pub mcp_mode: Option<String>,
+    /// Closed-set typed parameter slots extracted in the same batched decision call.
+    #[serde(default)]
+    pub slots: BTreeMap<String, SlotSpec>,
     /// Working directory for `subprocess`, `bash`, stdio `mcp`, and `acp` (`session/new`).
     #[serde(default)]
     pub cwd: Option<String>,
@@ -208,9 +244,12 @@ pub struct ToolSpec {
     /// Optional per-tool timeout in seconds (default 60s for HTTP/tools, 120s for ACP).
     #[serde(default)]
     pub timeout_s: Option<u64>,
-    /// Optional nested `CascadePack` path for `self_recurse` tools.
+    /// Optional nested `CascadePack` path for `self_recurse` tools (legacy alias for `node_pack`).
     #[serde(default)]
     pub cascade_pack: Option<String>,
+    /// Unified nested subgraph pack path (`CascadePack | RouterPack | DomainPackSpec | DagPack`).
+    #[serde(default)]
+    pub node_pack: Option<String>,
     /// Optional list of tool IDs that must execute before this tool unlocks.
     #[serde(default)]
     pub requires_tools: Vec<String>,
@@ -220,6 +259,18 @@ pub struct ToolSpec {
     /// Optional `thinking_level` override for `frontier_llm` tools.
     #[serde(default)]
     pub thinking_level: Option<String>,
+    /// Optional per-tool model override for `frontier_llm` (e.g. `claude-sonnet-4-5`, `gpt-4.1`, `ollama/llama3.3`).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Optional per-tool LLM backend override: `"gemini"`, `"openai"`, or `"anthropic"`.
+    #[serde(default)]
+    pub llm_provider: Option<String>,
+    /// A2A protocol mode: `"auto"` (default, tries v1.0 then legacy v0.3), `"v1"`, or `"legacy"`.
+    #[serde(default)]
+    pub a2a_mode: Option<String>,
+    /// Optional A2A `contextId` mapped by ADK to a multi-turn session ID.
+    #[serde(default)]
+    pub a2a_context_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,6 +281,15 @@ pub struct RouterPack {
     pub decision_model: String,
     #[serde(default = "default_frontier_model")]
     pub frontier_model: String,
+    /// Optional default frontier provider override: `"gemini"`, `"openai"`, or `"anthropic"`.
+    #[serde(default)]
+    pub frontier_provider: Option<String>,
+    /// Optional default frontier endpoint URL (e.g. `http://localhost:11434/v1`).
+    #[serde(default)]
+    pub frontier_url: Option<String>,
+    /// Optional env var name holding the frontier API key.
+    #[serde(default)]
+    pub frontier_auth_env: Option<String>,
     #[serde(default = "default_max_steps")]
     pub max_steps: usize,
     #[serde(default = "default_budget")]
@@ -238,6 +298,22 @@ pub struct RouterPack {
     pub allow_mutating: bool,
     #[serde(default = "default_th_stop")]
     pub th_stop: f64,
+    /// Max recursion depth when invoking nested `NodeRef` subgraphs via `self_recurse`.
+    #[serde(default = "default_depth")]
+    pub max_recurse_depth: usize,
+    /// Run independent `idempotent && !mutating` tools concurrently in VoI waves when enabled.
+    #[serde(default)]
+    pub parallel_wave: bool,
+    /// Minimum probability from `__next_tool__` for a secondary tool to join a parallel wave.
+    #[serde(default = "default_wave_min_prob")]
+    pub wave_min_prob: f64,
+    /// Maximum tools executed concurrently in one speculative read-only wave.
+    #[serde(default = "default_max_wave_size")]
+    pub max_wave_size: usize,
+    /// Dynamically definable lifecycle hooks (`pre_tool_call`, `on_permission_request`,
+    /// `post_tool_call`, `pre_stop`, `on_step`).
+    #[serde(default)]
+    pub hooks: Vec<crate::hooks::HookSpec>,
     pub tools: Vec<ToolSpec>,
 }
 
@@ -371,3 +447,5 @@ fn default_decision_model() -> String { "gemini-decision-2".into() }
 fn default_frontier_model() -> String { "gemini-4-helium".into() }
 fn default_thinking_level() -> Option<String> { Some("low".into()) }
 fn default_max_agg() -> String { "max".into() }
+fn default_wave_min_prob() -> f64 { 0.20 }
+fn default_max_wave_size() -> usize { 4 }

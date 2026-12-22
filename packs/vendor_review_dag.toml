@@ -1,0 +1,49 @@
+name = "vendor_review_dag"
+description = "Static compiled DAG example for high-volume vendor NDA intake (zero router overhead, conditional wave branching)."
+
+[config]
+decision_model = "gemini-decision-2"
+frontier_model = "gemini-4-helium"
+thinking_level = "low"
+slice_chunks = true
+slice_min_chars = 16000
+slice_neighbor_window = 1
+min_tension = 0.25
+max_norm_entropy = 0.70
+
+[[nodes]]
+id = "has_personal_data"
+[nodes.check]
+kind = "noul"
+key = "has_personal_data"
+instructions = "Does the agreement involve processing personal data, customer PII, or EU/GDPR data transfers?"
+threshold = 0.50
+
+[[nodes]]
+id = "liability_cap"
+[nodes.check]
+kind = "bipolar"
+key = "liability_cap"
+pos_instructions = "Does the agreement cap vendor liability at 12 months of fees or less without carving out data breach?"
+neg_instructions = "Does the agreement provide uncapped liability or a super-cap (>= 2x annual fees) covering data breaches?"
+pos_label = "capped_low"
+neg_label = "super_cap"
+default_label = "unspecified"
+th_pos = 0.40
+th_neg = 0.70
+
+# Conditional branch: only runs in wave 2 if wave 1 detects personal data!
+[[nodes]]
+id = "breach_sla"
+depends_on = ["has_personal_data"]
+when = { has_personal_data = "yes" }
+[nodes.check]
+kind = "bipolar"
+key = "breach_sla"
+pos_instructions = "Does the agreement commit to notifying the customer of a security breach within 72 hours or less?"
+neg_instructions = "Does the agreement allow more than 72 hours (e.g., 5-10 business days) for security breach notice?"
+pos_label = "compliant_72h"
+neg_label = "exceeds_72h"
+default_label = "not_specified"
+th_pos = 0.40
+th_neg = 0.70

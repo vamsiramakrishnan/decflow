@@ -1,49 +1,126 @@
+mod config_cli;
+mod eval_cli;
+mod human_cli;
+mod inline_ui;
+mod serve;
+
 use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand};
 use decflow_core::{
-    binary_normalized_entropy, normalized_entropy, parse_pack, replay_router, run_cascade,
-    run_domain_pack, run_router_with_resume, top_margin, AxisSpec, CascadePack, DecisionAnswer,
-    DecisionProvider, DecisionQuestion, DecisionRequest, DomainPackSpec, EvidenceItem,
-    ProvenanceLedger, RouterPack, SessionRecorder, SessionStore, Telemetry, DELEGATE_PROTOCOL,
+    binary_normalized_entropy, normalized_entropy, parse_node_pack, parse_pack, replay_router,
+    replay_router_with_hooks, run_cascade, run_dag, run_domain_pack, run_router_ctx, top_margin,
+    A2aPeerRef, AcpHarnessRef, AxisSpec, CascadePack, ConfigOverrides, DagPack, DecisionAnswer,
+    DecisionProvider, DecisionQuestion, DecisionRequest, DomainPackSpec, HookChain, HookPolicyPack,
+    HookSpec, McpServerRef, NodeLoader, NodeRef, ProvenanceLedger, ProviderError, RouterPack,
+    RuntimeContext, SessionRecorder, SessionStore, Telemetry, DELEGATE_PROTOCOL, HOOK_PROTOCOL,
     UNABLE_TO_DETERMINE,
 };
 use decflow_providers::{
-    fetch_agent_card, list_mcp_tools, CompositeExecutor, GeminiProvider, JsonlSessionStore,
+    fetch_agent_card, list_mcp_tools, CompositeExecutor, CompositeHookHandler, ConfigStore,
+    GeminiProvider, HostRpcCallback, JsonlSessionStore, MultiFrontierProvider, VcrMode,
+    VcrProvider,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(
     name = "decflow",
     version,
-    about = "Tiny, open, native, durable decision-model harness CLI"
+    about = "Tiny, shell-first, modular, multi-LLM, durable decision-model harness"
 )]
 struct Cli {
+    /// Named profile override (e.g. ~/.decflow/profiles/<name>.toml).
+    #[arg(long, global = true)]
+    profile: Option<String>,
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// One-shot closed-set decision returning calibrated conf, margin, norm_entropy, and cost.
-    Decide {
-        /// File path, '-' for stdin, or inline text.
+    /// Manage layered configuration (~/.decflow/settings.json, .decflow.toml, env, flags).
+    Config {
+        #[command(subcommand)]
+        sub: ConfigCmd,
+    },
+    /// Manage reusable named profiles under ~/.decflow/profiles/.
+    Profile {
+        #[command(subcommand)]
+        sub: ProfileCmd,
+    },
+    /// Manage reusable target ACP coding harnesses (fx acp, gemini --acp, claude-agent-acp, ...).
+    Acp {
+        #[command(subcommand)]
+        sub: AcpCmd,
+    },
+    /// Zero-pack direct prompt against ANY LLM backend (Gemini, OpenAI/Ollama/vLLM, Anthropic Claude).
+    Ask {
+        prompt: String,
+        #[arg(long = "input", short = 'i')]
+        inputs: Vec<String>,
         #[arg(long)]
-        input: String,
+        model: Option<String>,
         #[arg(long)]
-        question: String,
-        /// JSON object mapping option_id -> criterion description.
+        provider: Option<String>,
         #[arg(long)]
-        options: String,
-        #[arg(long, default_value = "gemini-decision-2")]
-        model: String,
+        url: Option<String>,
+        #[arg(long)]
+        auth_env: Option<String>,
+        #[arg(long)]
+        thinking_level: Option<String>,
+        #[arg(long, default_value = "off")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Interactive shell-first REPL (`/config`, `/model`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/file`).
+    Chat {
+        #[arg(long)]
+        pack: Option<PathBuf>,
+        #[arg(long)]
+        hooks: Option<PathBuf>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        auth_env: Option<String>,
+        #[arg(long)]
+        allow_mutating: bool,
         #[arg(long)]
         session: Option<String>,
+    },
+    /// Scaffold starter TOML templates (`adk`, `acp`, `llm`, `hooks`, `dag`).
+    Init {
+        template: String,
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+    },
+    /// One-shot closed-set decision returning calibrated conf, margin, norm_entropy, and cost.
+    Decide {
+        #[arg(long = "input", short = 'i')]
+        inputs: Vec<String>,
+        #[arg(long)]
+        question: String,
+        #[arg(long)]
+        options: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long, default_value = "off")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -51,43 +128,135 @@ enum Cmd {
     Cascade {
         #[arg(long)]
         pack: PathBuf,
+        #[arg(long = "input", short = 'i')]
+        inputs: Vec<String>,
+        #[arg(long = "attest")]
+        attest: Vec<String>,
         #[arg(long)]
-        input: String,
+        frontier_model: Option<String>,
+        #[arg(long)]
+        frontier_provider: Option<String>,
+        #[arg(long)]
+        frontier_url: Option<String>,
+        #[arg(long)]
+        frontier_auth_env: Option<String>,
         #[arg(long)]
         session: Option<String>,
+        #[arg(long, default_value = "off")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
+        #[arg(long)]
+        progress: bool,
         #[arg(long)]
         verbose: bool,
     },
-    /// Run a declarative RouterPack (TOML/JSON) where the tool itself is a closed-set choice.
+    /// Run a static compiled DagPack (TOML/JSON) with conditional branching and zero router overhead.
+    Dag {
+        #[arg(long)]
+        pack: PathBuf,
+        #[arg(long = "input", short = 'i')]
+        inputs: Vec<String>,
+        #[arg(long = "attest")]
+        attest: Vec<String>,
+        #[arg(long)]
+        frontier_model: Option<String>,
+        #[arg(long)]
+        frontier_provider: Option<String>,
+        #[arg(long)]
+        frontier_url: Option<String>,
+        #[arg(long)]
+        frontier_auth_env: Option<String>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long, default_value = "off")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
+        #[arg(long)]
+        progress: bool,
+        #[arg(long)]
+        verbose: bool,
+    },
+    /// Run a declarative RouterPack (TOML/JSON) with dynamic hooks, slots, parallel waves, multi-LLM, and resume.
     Route {
         #[arg(long)]
         pack: PathBuf,
-        #[arg(long)]
-        input: String,
+        #[arg(long = "input", short = 'i')]
+        inputs: Vec<String>,
+        #[arg(long = "attest")]
+        attest: Vec<String>,
         #[arg(long)]
         goal: Option<String>,
         #[arg(long)]
+        frontier_model: Option<String>,
+        #[arg(long)]
+        frontier_provider: Option<String>,
+        #[arg(long)]
+        frontier_url: Option<String>,
+        #[arg(long)]
+        frontier_auth_env: Option<String>,
+        #[arg(long)]
+        decision_model: Option<String>,
+        #[arg(long)]
         allow_mutating: bool,
         #[arg(long)]
+        hooks: Option<PathBuf>,
+        #[arg(long)]
         session: Option<String>,
-        /// Resume a saved durable session (skips already-completed tools/steps).
         #[arg(long)]
         resume: Option<String>,
+        #[arg(long, default_value = "off")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
+        #[arg(long)]
+        progress: bool,
         #[arg(long)]
         verbose: bool,
     },
-    /// Zero-network deterministic replay of a saved durable session log.
+    /// Zero-network replay (or shadow-mode `--hooks` policy simulation) over a saved session log.
     Replay {
         session_id: String,
         #[arg(long, default_value = "replayed")]
         pack: String,
+        #[arg(long)]
+        hooks: Option<PathBuf>,
     },
-    /// Inspect and discover tools on local stdio or remote HTTP MCP servers.
+    /// Evaluate a CascadePack or DagPack against a labeled JSONL dataset (paired bootstrap CI vs baseline).
+    Eval {
+        #[arg(long)]
+        pack: PathBuf,
+        #[arg(long)]
+        dataset: PathBuf,
+        #[arg(long)]
+        frontier_provider: Option<String>,
+        #[arg(long)]
+        frontier_url: Option<String>,
+        #[arg(long)]
+        frontier_auth_env: Option<String>,
+        #[arg(long, default_value = "auto")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
+        #[arg(long, default_value_t = 1000)]
+        resamples: usize,
+        #[arg(long)]
+        progress: bool,
+    },
+    /// Sweep binary thresholds on scored JSONL data to compute risk-coverage & EV gate thresholds.
+    Calibrate {
+        #[arg(long)]
+        dataset: PathBuf,
+        #[arg(long, default_value_t = 40)]
+        steps: usize,
+    },
+    /// Inspect, register, and manage local stdio or remote Streamable HTTP MCP servers.
     Mcp {
         #[command(subcommand)]
         sub: McpCmd,
     },
-    /// Inspect remote Agent2Agent (A2A v1.0) peers.
+    /// Inspect, register, and manage remote Agent2Agent (A2A v1.0 / ADK) peers.
     A2a {
         #[command(subcommand)]
         sub: A2aCmd,
@@ -96,15 +265,24 @@ enum Cmd {
     Run {
         #[arg(long)]
         pack: PathBuf,
-        #[arg(long)]
-        input: String,
+        #[arg(long = "input", short = 'i')]
+        inputs: Vec<String>,
+        #[arg(long = "attest")]
+        attest: Vec<String>,
         #[arg(long)]
         session: Option<String>,
         #[arg(long)]
         verbose: bool,
     },
-    /// Run as a stdio JSON-RPC 2.0 server (ACP-style) for editors, scripts, and coding agents.
-    Serve,
+    /// Run as a stdio JSON-RPC 2.0 server with bidirectional `decflow/hook` and `config/*` RPCs.
+    Serve {
+        #[arg(long)]
+        hooks: Option<PathBuf>,
+        #[arg(long, default_value = "off")]
+        vcr: String,
+        #[arg(long)]
+        vcr_dir: Option<PathBuf>,
+    },
     /// Inspect durable append-only sessions under ~/.decflow/sessions/.
     Sessions {
         #[command(subcommand)]
@@ -115,84 +293,158 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Health checks for credentials, sessions dir, and optional live API ping.
+    /// Health checks for credentials, config trust, sessions dir, and optional live API ping.
     Doctor {
         #[arg(long)]
         live: bool,
         #[arg(long)]
         json: bool,
     },
-    /// Print machine-readable wire/pack contract schemas for coding agents.
+    /// Print machine-readable wire/pack/hook/config schemas for coding agents.
     Schema,
 }
 
 #[derive(Subcommand)]
-enum McpCmd {
-    /// Call `tools/list` on an MCP server (stdio via --cmd or HTTP via --url).
+enum ConfigCmd {
+    /// Show resolved layered configuration and source layer for each key.
     List {
-        /// Command tokens for stdio MCP server (e.g. --cmd python --cmd server.py).
         #[arg(long)]
-        cmd: Vec<String>,
-        /// HTTP endpoint URL for Streamable HTTP MCP server.
+        json: bool,
+    },
+    /// Get one resolved configuration value.
+    Get { key: String },
+    /// Persist a configuration value in ~/.decflow/settings.json (global or per-workspace).
+    Set {
+        key: String,
+        value: String,
         #[arg(long)]
-        url: Option<String>,
-        /// Handshake mode: auto | stateless (2026-07-28) | legacy (2025-11-25).
-        #[arg(long, default_value = "auto")]
-        mode: String,
-        /// Optional env var holding Bearer token for HTTP MCP server.
+        workspace: bool,
+    },
+    /// Print config directory and file paths.
+    Path,
+    /// Trust (or --revoke) the current workspace's committed `.decflow.toml`.
+    Trust {
         #[arg(long)]
-        auth_env: Option<String>,
+        revoke: bool,
     },
 }
 
 #[derive(Subcommand)]
+enum ProfileCmd {
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    Save { name: String },
+    Show { name: String },
+}
+
+#[derive(Subcommand)]
+enum AcpCmd {
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    Add {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        cmd: Vec<String>,
+        #[arg(long)]
+        cwd: Option<String>,
+        #[arg(long)]
+        hooks: Option<String>,
+        #[arg(long, default_value = "")]
+        description: String,
+    },
+    Remove { name: String },
+}
+
+#[derive(Subcommand)]
+enum McpCmd {
+    /// Call `tools/list` on an MCP server (stdio via --cmd or HTTP via --url), or list registered servers if omitted.
+    List {
+        #[arg(long)]
+        cmd: Vec<String>,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long, default_value = "auto")]
+        mode: String,
+        #[arg(long)]
+        auth_env: Option<String>,
+    },
+    /// Register an MCP server in ~/.decflow/mcp.toml (never stores plaintext secrets).
+    Add {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        cmd: Vec<String>,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long, default_value = "auto")]
+        mode: String,
+        #[arg(long)]
+        auth_env: Option<String>,
+        #[arg(long = "tool")]
+        tools: Vec<String>,
+        #[arg(long = "idempotent")]
+        idempotent_tools: Vec<String>,
+        #[arg(long, default_value = "")]
+        description: String,
+    },
+    Remove { name: String },
+}
+
+#[derive(Subcommand)]
 enum A2aCmd {
-    /// Fetch a remote A2A Agent Card (`/.well-known/agent-card.json`).
     Card {
         url: String,
         #[arg(long)]
         auth_env: Option<String>,
     },
-}
-
-#[derive(Subcommand)]
-enum SessionsCmd {
-    /// List saved session IDs and event counts.
     List {
         #[arg(long)]
         json: bool,
     },
-    /// Show all events in a saved session log.
-    Show {
-        id: String,
+    Add {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        url: String,
+        #[arg(long, default_value = "auto")]
+        mode: String,
+        #[arg(long)]
+        context_id: Option<String>,
+        #[arg(long)]
+        auth_env: Option<String>,
+        #[arg(long, default_value = "")]
+        description: String,
     },
+    Remove { name: String },
 }
 
-fn load_input(target: &str) -> Result<(String, String, String)> {
-    if target == "-" {
-        let mut buf = String::new();
-        io::stdin().read_to_string(&mut buf).context("reading stdin")?;
-        return Ok(("stdin".into(), "stdin".into(), buf));
-    }
-    let is_path = !target.contains('\n') && !target.contains('\0') && target.len() <= 4096 && {
-        let p = Path::new(target);
-        p.exists() && p.is_file()
-    };
-    if is_path {
-        let p = Path::new(target);
-        let text = fs::read_to_string(p).with_context(|| format!("reading file {}", p.display()))?;
-        let id = p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let src = format!(
-            "file:{}",
-            p.file_name().and_then(|s| s.to_str()).unwrap_or(target)
-        );
-        Ok((id, src, text))
-    } else {
-        Ok(("inline".into(), "inline".into(), target.to_string()))
+#[derive(Subcommand)]
+enum SessionsCmd {
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    Show { id: String },
+}
+
+struct FsNodeLoader {
+    base_dir: PathBuf,
+}
+
+impl NodeLoader for FsNodeLoader {
+    fn load_node(&self, rel: &str) -> Result<NodeRef, ProviderError> {
+        let p = Path::new(rel);
+        let full = if p.is_absolute() { p.to_path_buf() } else { self.base_dir.join(p) };
+        let raw = fs::read_to_string(&full)
+            .map_err(|e| ProviderError::Tool("node_loader".into(), format!("reading {}: {e}", full.display())))?;
+        let ext = full.extension().and_then(|e| e.to_str()).unwrap_or("toml");
+        parse_node_pack(&raw, ext)
+            .map_err(|e| ProviderError::Tool("node_loader".into(), format!("{}: {e}", full.display())))
     }
 }
 
@@ -202,15 +454,37 @@ fn load_toml_or_json<T: for<'de> serde::Deserialize<'de>>(path: &Path) -> Result
     parse_pack(&raw, ext).map_err(|e| anyhow!("{}: {e}", path.display()))
 }
 
+fn load_hooks_file(path: &Path) -> Result<Vec<HookSpec>> {
+    let pol: HookPolicyPack = load_toml_or_json(path)?;
+    Ok(pol.hooks)
+}
+
+fn make_ledger(inputs: &[String], attest_pairs: &[String]) -> Result<(String, ProvenanceLedger)> {
+    let (id, items) = human_cli::load_inputs(inputs)?;
+    let mut ledger = ProvenanceLedger::new();
+    for item in items {
+        ledger.add_evidence(item);
+    }
+    for (k, v) in human_cli::parse_attestations(attest_pairs)? {
+        ledger.commit_attestation(k, v);
+    }
+    Ok((id, ledger))
+}
+
 fn exec_decide(
-    input: &str,
+    inputs: &[String],
     question: &str,
     options: BTreeMap<String, String>,
     model: &str,
     session_opt: Option<String>,
+    vcr_mode: VcrMode,
+    vcr_dir: PathBuf,
 ) -> Result<Value> {
-    let (id, source, text) = load_input(input)?;
-    let provider = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
+    let (id, ledger) = make_ledger(inputs, &[])?;
+    let source = ledger.evidence().first().map(|e| e.source.clone()).unwrap_or_else(|| "input".into());
+    let text = ledger.render_for_model();
+    let inner = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
+    let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
     let mut questions = BTreeMap::new();
     questions.insert(
         "decision".to_string(),
@@ -231,11 +505,7 @@ fn exec_decide(
     telemetry.record_decision(model, &res.usage);
 
     let (choice, conf, margin, ne, probs) = match res.answers.get("decision") {
-        Some(DecisionAnswer::Choice {
-            choice,
-            confidence,
-            probabilities,
-        }) => {
+        Some(DecisionAnswer::Choice { choice, confidence, probabilities }) => {
             let (_, m) = top_margin(probabilities);
             let e = if probabilities.is_empty() {
                 binary_normalized_entropy(*confidence)
@@ -253,81 +523,151 @@ fn exec_decide(
             let _ = rec.emit(
                 "decide",
                 json!({
-                    "id": id,
-                    "source": source,
-                    "choice": choice,
-                    "conf": conf,
-                    "margin": margin,
-                    "norm_entropy": ne,
-                    "telemetry": telemetry.rounded(),
+                    "id": id, "source": source, "choice": choice, "conf": conf,
+                    "margin": margin, "norm_entropy": ne, "telemetry": telemetry.rounded(),
                 }),
             );
         }
     }
 
     Ok(json!({
-        "session_id": sid,
-        "id": id,
-        "model": model,
-        "choice": choice,
-        "conf": round4(conf),
-        "margin": round4(margin),
-        "norm_entropy": round4(ne),
-        "probabilities": probs,
-        "telemetry": telemetry.rounded(),
+        "session_id": sid, "id": id, "model": model, "choice": choice,
+        "conf": round4(conf), "margin": round4(margin), "norm_entropy": round4(ne),
+        "probabilities": probs, "telemetry": telemetry.rounded(),
     }))
 }
 
-fn exec_cascade(pack_path: &Path, input: &str, session_opt: Option<String>, verbose: bool) -> Result<Value> {
-    let pack: CascadePack = load_toml_or_json(pack_path)?;
-    let (id, source, text) = load_input(input)?;
-    let mut ledger = ProvenanceLedger::new();
-    ledger.add_evidence(EvidenceItem::new(source, text));
-    let provider = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
-    let mut res = run_cascade(&pack, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
-    if !verbose {
-        res.trace.clear();
+#[allow(clippy::too_many_arguments)]
+fn exec_cascade(
+    pack_path: &Path,
+    inputs: &[String],
+    attest: &[String],
+    f_model: Option<String>,
+    f_provider: Option<String>,
+    f_url: Option<String>,
+    f_auth_env: Option<String>,
+    session_opt: Option<String>,
+    verbose: bool,
+    vcr_mode: VcrMode,
+    vcr_dir: PathBuf,
+    progress: bool,
+) -> Result<Value> {
+    let mut pack: CascadePack = load_toml_or_json(pack_path)?;
+    if let Some(m) = f_model { pack.config.frontier_model = m; }
+    if f_provider.is_some() { pack.config.frontier_provider = f_provider.clone(); }
+    if f_url.is_some() { pack.config.frontier_url = f_url.clone(); }
+    if f_auth_env.is_some() { pack.config.frontier_auth_env = f_auth_env.clone(); }
+    let (id, mut ledger) = make_ledger(inputs, attest)?;
+    if progress {
+        eprintln!("cascade {} ({} checks)...", pack.name, pack.checks.len());
     }
+    let inner = MultiFrontierProvider::from_env().with_defaults(f_provider, f_url, f_auth_env);
+    let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
+    let mut res = run_cascade(&pack, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
+    if !verbose { res.trace.clear(); }
     let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
     if let Ok(mut store) = JsonlSessionStore::open(&sid) {
         if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
             let _ = rec.emit("cascade", json!({"id": id, "pack": pack.name, "telemetry": res.telemetry, "flagged": res.flagged_checks}));
         }
     }
-    Ok(json!({
-        "session_id": sid,
-        "id": id,
-        "result": res,
-    }))
+    Ok(json!({"session_id": sid, "id": id, "result": res}))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn exec_dag(
+    pack_path: &Path,
+    inputs: &[String],
+    attest: &[String],
+    f_model: Option<String>,
+    f_provider: Option<String>,
+    f_url: Option<String>,
+    f_auth_env: Option<String>,
+    session_opt: Option<String>,
+    verbose: bool,
+    vcr_mode: VcrMode,
+    vcr_dir: PathBuf,
+    progress: bool,
+) -> Result<Value> {
+    let mut pack: DagPack = load_toml_or_json(pack_path)?;
+    if let Some(m) = f_model { pack.config.frontier_model = m; }
+    if f_provider.is_some() { pack.config.frontier_provider = f_provider.clone(); }
+    if f_url.is_some() { pack.config.frontier_url = f_url.clone(); }
+    if f_auth_env.is_some() { pack.config.frontier_auth_env = f_auth_env.clone(); }
+    let (id, mut ledger) = make_ledger(inputs, attest)?;
+    if progress {
+        eprintln!("dag {} ({} nodes)...", pack.name, pack.nodes.len());
+    }
+    let inner = MultiFrontierProvider::from_env().with_defaults(f_provider, f_url, f_auth_env);
+    let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
+    let res = run_dag(&pack, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
+    let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
+    if let Ok(mut store) = JsonlSessionStore::open(&sid) {
+        if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
+            let _ = rec.emit("dag", json!({"id": id, "pack": pack.name, "waves": res.waves, "skipped": res.skipped, "telemetry": res.telemetry}));
+        }
+    }
+    let mut out = json!({"session_id": sid, "id": id, "result": res});
+    if verbose {
+        out["trace"] = serde_json::to_value(ledger.trace()).unwrap_or(Value::Null);
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn exec_route(
     pack_path: &Path,
-    input: &str,
+    inputs: &[String],
+    attest: &[String],
     goal_override: Option<String>,
+    f_model: Option<String>,
+    f_provider: Option<String>,
+    f_url: Option<String>,
+    f_auth_env: Option<String>,
+    d_model: Option<String>,
     allow_mutating: bool,
     session_opt: Option<String>,
     resume_opt: Option<String>,
     verbose: bool,
+    extra_hooks: Vec<HookSpec>,
+    host_rpc: Option<HostRpcCallback>,
+    vcr_mode: VcrMode,
+    vcr_dir: PathBuf,
+    progress: bool,
 ) -> Result<Value> {
     let mut pack: RouterPack = load_toml_or_json(pack_path)?;
-    if let Some(g) = goal_override {
-        pack.goal = g;
-    }
-    if allow_mutating {
-        pack.allow_mutating = true;
-    }
-    let base_dir = pack_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
-    let (id, source, text) = load_input(input)?;
-    let mut ledger = ProvenanceLedger::new();
-    ledger.add_evidence(EvidenceItem::new(source, text));
+    if let Some(g) = goal_override { pack.goal = g; }
+    if let Some(m) = f_model { pack.frontier_model = m; }
+    if f_provider.is_some() { pack.frontier_provider = f_provider.clone(); }
+    if f_url.is_some() { pack.frontier_url = f_url.clone(); }
+    if f_auth_env.is_some() { pack.frontier_auth_env = f_auth_env.clone(); }
+    if let Some(dm) = d_model { pack.decision_model = dm; }
+    if allow_mutating { pack.allow_mutating = true; }
+    let mut all_hooks = pack.hooks.clone();
+    all_hooks.extend(extra_hooks);
+    let hook_chain = HookChain::new(all_hooks);
 
-    let provider = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
-    let exec = CompositeExecutor;
-    let sid = resume_opt
-        .clone()
-        .or(session_opt)
-        .unwrap_or_else(JsonlSessionStore::new_session_id);
+    let base_dir = pack_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+    let (id, mut ledger) = make_ledger(inputs, attest)?;
+    if progress {
+        eprintln!(
+            "route {} ({} tools, {} hooks, frontier={})...",
+            pack.name, pack.tools.len(), hook_chain.hooks().len(), pack.frontier_model
+        );
+    }
+
+    let inner = MultiFrontierProvider::from_env().with_defaults(f_provider, f_url, f_auth_env);
+    let provider = VcrProvider::new(inner.clone(), vcr_dir, vcr_mode);
+    let exec = CompositeExecutor::new();
+    let mut hook_handler = CompositeHookHandler::new()
+        .with_base_dir(&base_dir)
+        .with_multi_provider(Arc::new(inner));
+    if let Some(cb) = host_rpc {
+        hook_handler = hook_handler.with_host_rpc(cb);
+    }
+    let loader = FsNodeLoader { base_dir };
+
+    let sid = resume_opt.clone().or(session_opt).unwrap_or_else(JsonlSessionStore::new_session_id);
     let mut store = JsonlSessionStore::open(&sid).map_err(|e| anyhow!(e))?;
     let resume_events = if resume_opt.is_some() {
         store.load_all().map_err(|e| anyhow!(e))?
@@ -335,326 +675,418 @@ fn exec_route(
         Vec::new()
     };
     let mut rec = SessionRecorder::new(&sid, &mut store).map_err(|e| anyhow!(e))?;
+    if !attest.is_empty() {
+        let _ = rec.emit("human_attestation", json!({"attestations": ledger.attestations()}));
+    }
 
-    let loader = |rel: &str| {
-        let p = Path::new(rel);
-        let full = if p.is_absolute() { p.to_path_buf() } else { base_dir.join(p) };
-        load_toml_or_json::<CascadePack>(&full)
-            .map_err(|e| decflow_core::ProviderError::Tool("cascade_loader".into(), e.to_string()))
+    let mut ctx = RuntimeContext {
+        decision: &provider,
+        frontier: &provider,
+        executor: &exec,
+        hooks: &hook_chain,
+        hook_handler: &hook_handler,
+        node_loader: &loader,
+        recorder: Some(&mut rec),
+        session_id: sid.clone(),
+        depth: 0,
+        active_packs: BTreeSet::from([pack.name.clone()]),
     };
 
-    let res = run_router_with_resume(
-        &pack,
-        &id,
-        &mut ledger,
-        &provider,
-        &provider,
-        &exec,
-        &loader,
-        &resume_events,
-        Some(&mut rec),
-    )
-    .map_err(|e| anyhow!(e))?;
-
-    let mut out = json!({
-        "session_id": sid,
-        "resumed_events": resume_events.len(),
-        "id": id,
-        "result": res,
-    });
+    let res = run_router_ctx(&pack, &id, &mut ledger, &resume_events, &mut ctx).map_err(|e| anyhow!(e))?;
+    let mut out = json!({"session_id": sid, "resumed_events": resume_events.len(), "id": id, "result": res});
     if verbose {
         out["trace"] = serde_json::to_value(ledger.trace()).unwrap_or(Value::Null);
     }
     Ok(out)
 }
 
-fn exec_run(pack_path: &Path, input: &str, session_opt: Option<String>, verbose: bool) -> Result<Value> {
+fn exec_run(pack_path: &Path, inputs: &[String], attest: &[String], session_opt: Option<String>, verbose: bool) -> Result<Value> {
     let pack: DomainPackSpec = load_toml_or_json(pack_path)?;
-    let (id, _source, text) = load_input(input)?;
+    let (id, ledger) = make_ledger(inputs, attest)?;
+    let text = ledger.render_for_model();
     let provider = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
-    let noop_oracle = |_ax: &AxisSpec| UNABLE_TO_DETERMINE.to_string();
-    let mut res = run_domain_pack(&pack, &id, &text, &provider, &noop_oracle).map_err(|e| anyhow!(e))?;
-    if !verbose {
-        res.trace.clear();
-    }
+    let attest_map = ledger.attestations().clone();
+    let oracle = |ax: &AxisSpec| attest_map.get(&ax.id).cloned().unwrap_or_else(|| UNABLE_TO_DETERMINE.to_string());
+    let mut res = run_domain_pack(&pack, &id, &text, &provider, &oracle).map_err(|e| anyhow!(e))?;
+    if !verbose { res.trace.clear(); }
     let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
     if let Ok(mut store) = JsonlSessionStore::open(&sid) {
         if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
             let _ = rec.emit("run", json!({"id": id, "pack": pack.name, "emitted_codes": res.emitted_codes, "telemetry": res.telemetry}));
         }
     }
-    Ok(json!({
-        "session_id": sid,
-        "id": id,
-        "result": res,
-    }))
+    Ok(json!({"session_id": sid, "id": id, "result": res}))
 }
 
 fn build_status() -> Value {
-    let key_set = env::var("GEMINI_API_KEY")
-        .or_else(|_| env::var("GOOGLE_API_KEY"))
-        .map(|v| !v.trim().is_empty())
-        .unwrap_or(false);
+    let key_set = env::var("GEMINI_API_KEY").or_else(|_| env::var("GOOGLE_API_KEY")).map(|v| !v.trim().is_empty()).unwrap_or(false);
+    let openai_set = env::var("OPENAI_API_KEY").map(|v| !v.trim().is_empty()).unwrap_or(false);
+    let anthropic_set = env::var("ANTHROPIC_API_KEY").map(|v| !v.trim().is_empty()).unwrap_or(false);
     let sessions_dir = JsonlSessionStore::default_root();
     let sessions_count = JsonlSessionStore::list_sessions().len();
+    let cfg_store = ConfigStore::default_open();
+    let mcp_count = cfg_store.load_mcp().map(|m| m.servers.len()).unwrap_or(0);
+    let ag = cfg_store.load_agents().unwrap_or_default();
+    let (_, _, res) = config_cli::load_resolved(&ConfigOverrides::default()).unwrap_or_else(|_| {
+        let s = ConfigStore::default_open();
+        let d = decflow_core::DecflowSettings::default();
+        let r = decflow_core::resolve_config(".", &ConfigOverrides::default(), &ConfigOverrides::default(), &d, None);
+        (s, d, r)
+    });
     json!({
         "name": "decflow",
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": DELEGATE_PROTOCOL,
+        "hook_protocol": HOOK_PROTOCOL,
+        "config_home": cfg_store.root().display().to_string(),
+        "workspace_trusted": res.workspace_trusted,
+        "resolved_frontier": format!("{}/{}", res.frontier_provider.value, res.frontier_model.value),
+        "resolved_thinking_level": res.thinking_level.value,
+        "registered_mcp_servers": mcp_count,
+        "registered_a2a_peers": ag.a2a_peers.len(),
+        "registered_acp_harnesses": ag.acp_harnesses.len(),
+        "human_commands": ["ask", "chat", "init", "config", "profile"],
         "transports": ["subprocess", "bash", "mcp", "acp", "a2a"],
-        "default_decision_model": "gemini-decision-2",
-        "default_frontier_model": "gemini-4-helium",
-        "default_thinking_level": "low",
-        "default_slice_min_chars": 16000,
-        "default_slice_neighbor_window": 1,
+        "frontier_providers": ["gemini", "openai (incl. OpenRouter/vLLM/Ollama)", "anthropic"],
         "gemini_api_key_set": key_set,
+        "openai_api_key_set": openai_set,
+        "anthropic_api_key_set": anthropic_set,
         "sessions_dir": sessions_dir.display().to_string(),
         "saved_sessions": sessions_count,
     })
-}
-
-fn serve_stdio() -> Result<()> {
-    let stdin = io::stdin();
-    let mut stdout = io::stdout();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let req: Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(e) => {
-                let err = json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":e.to_string()}});
-                writeln!(stdout, "{err}")?;
-                stdout.flush()?;
-                continue;
-            }
-        };
-        let id = req.get("id").cloned().unwrap_or(Value::Null);
-        let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
-        let params = req.get("params").cloned().unwrap_or(json!({}));
-
-        let result: Result<Value> = match method {
-            "initialize" => Ok(json!({
-                "protocolVersion": "2026-01",
-                "serverInfo": {"name": "decflow", "version": env!("CARGO_PKG_VERSION")},
-                "capabilities": {"methods": ["status", "decide", "cascade", "route", "replay", "run", "schema"]},
-            })),
-            "status" => Ok(build_status()),
-            "schema" => Ok(build_schema()),
-            "decide" => {
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let question = params.get("question").and_then(|v| v.as_str()).unwrap_or("");
-                let model = params.get("model").and_then(|v| v.as_str()).unwrap_or("gemini-decision-2");
-                let opts: BTreeMap<String, String> = params
-                    .get("options")
-                    .cloned()
-                    .ok_or_else(|| anyhow!("missing 'options'"))
-                    .and_then(|v| serde_json::from_value(v).map_err(|e| anyhow!(e)))?;
-                exec_decide(input, question, opts, model, None)
-            }
-            "cascade" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_cascade(&pack, input, None, verbose)
-            }
-            "route" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let goal = params.get("goal").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let allow_mut = params.get("allow_mutating").and_then(|v| v.as_bool()).unwrap_or(false);
-                let resume = params.get("resume").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_route(&pack, input, goal, allow_mut, None, resume, verbose)
-            }
-            "replay" => {
-                let sid = params.get("session_id").and_then(|v| v.as_str()).unwrap_or("");
-                let pack = params.get("pack").and_then(|v| v.as_str()).unwrap_or("replayed");
-                let store = JsonlSessionStore::open(sid).map_err(|e| anyhow!(e))?;
-                let events = store.load_all().map_err(|e| anyhow!(e))?;
-                Ok(json!({"session_id": sid, "replayed": true, "events": events.len(), "result": replay_router(pack, &events)}))
-            }
-            "run" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_run(&pack, input, None, verbose)
-            }
-            other => Err(anyhow!("unknown method '{other}'")),
-        };
-
-        let resp = match result {
-            Ok(val) => json!({"jsonrpc": "2.0", "id": id, "result": val}),
-            Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": e.to_string()}}),
-        };
-        writeln!(stdout, "{resp}")?;
-        stdout.flush()?;
-    }
-    Ok(())
 }
 
 fn build_schema() -> Value {
     json!({
         "delegate_envelope": {
             "protocol": DELEGATE_PROTOCOL,
-            "fields": ["protocol", "mode", "input_id", "lane1_evidence", "lane2_attestations", "resolved"],
+            "fields": ["protocol", "mode", "input_id", "execution_id", "args", "lane1_evidence", "lane2_attestations", "resolved"],
             "forbidden": ["scratchpad", "probabilities", "scores", "trace"],
         },
-        "pack_types": ["CascadePack", "RouterPack", "DomainPackSpec"],
-        "formats": ["toml", "json"],
-        "tool_kinds": ["tool", "self_recurse", "coding_agent", "frontier_llm", "stop", "escalate_human"],
+        "hook_contract": {
+            "protocol": HOOK_PROTOCOL,
+            "events": ["pre_tool_call", "on_permission_request", "post_tool_call", "pre_stop", "on_step"],
+            "backends": ["allow", "deny", "escalate_human", "command", "http", "host_rpc", "decision_pack"],
+            "verdict_actions": ["allow", "deny", "escalate_human", "defer"],
+            "fail_modes": ["deny (default)", "escalate_human", "defer"],
+        },
+        "config_precedence": ["flag", "env", "workspace (~/.decflow/settings.json)", "user (~/.decflow/settings.json)", "repo (.decflow.toml, trust-gated)", "builtin_default"],
+        "slash_commands": ["/config", "/model", "/effort", "/mcp", "/a2a", "/acp", "/hooks", "/profile", "/doctor", "/file", "/attest", "/status", "/trace", "/help", "/quit"],
+        "pack_types": ["CascadePack", "DagPack", "RouterPack", "DomainPackSpec", "HookPolicyPack"],
+        "init_templates": ["adk", "acp", "llm", "hooks", "dag"],
         "tool_transports": ["subprocess", "bash", "mcp", "acp", "a2a"],
+        "frontier_providers": ["gemini", "openai", "anthropic"],
+        "a2a_modes": ["auto (v1.0 -> legacy v0.3)", "v1 (SendMessage)", "legacy (message/send)"],
         "mcp_modes": ["auto", "stateless (2026-07-28)", "legacy (2025-11-25)"],
-        "defaults": {
-            "decision_model": "gemini-decision-2",
-            "frontier_model": "gemini-4-helium",
-            "thinking_level": "low",
-            "slice_min_chars": 16000,
-            "slice_neighbor_window": 1,
-            "allow_mutating": false
-        }
+        "serve_methods": ["initialize", "status", "schema", "config/resolve", "config/get", "config/set", "decide", "cascade", "dag", "route", "replay", "run"],
     })
 }
 
-fn round4(x: f64) -> f64 {
-    (x * 10000.0).round() / 10000.0
-}
+fn round4(x: f64) -> f64 { (x * 10000.0).round() / 10000.0 }
+fn resolve_vcr_dir(opt: Option<PathBuf>) -> PathBuf { opt.unwrap_or_else(VcrProvider::<GeminiProvider>::default_dir) }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    match cli.cmd {
-        Cmd::Decide {
-            input,
-            question,
-            options,
-            model,
-            session,
-            json: as_json,
-        } => {
-            let opts: BTreeMap<String, String> =
-                serde_json::from_str(&options).context("parsing --options JSON")?;
-            let out = exec_decide(&input, &question, opts, &model, session)?;
-            if as_json {
-                println!("{}", serde_json::to_string_pretty(&out)?);
-            } else {
-                println!("{}", serde_json::to_string_pretty(&out)?);
-            }
+    let global_profile = cli.profile;
+
+    let Some(cmd) = cli.cmd else {
+        if inline_ui::is_interactive_tty() {
+            let flags = ConfigOverrides { active_profile: global_profile, ..Default::default() };
+            let loader = FsNodeLoader { base_dir: PathBuf::from(".") };
+            return human_cli::exec_chat(None, None, flags, None, &loader);
         }
-        Cmd::Cascade {
-            pack,
-            input,
-            session,
-            verbose,
-        } => {
-            let out = exec_cascade(&pack, &input, session, verbose)?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
-        }
-        Cmd::Route {
-            pack,
-            input,
-            goal,
-            allow_mutating,
-            session,
-            resume,
-            verbose,
-        } => {
-            let out = exec_route(&pack, &input, goal, allow_mutating, session, resume, verbose)?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
-        }
-        Cmd::Replay { session_id, pack } => {
-            let store = JsonlSessionStore::open(&session_id).map_err(|e| anyhow!(e))?;
-            let events = store.load_all().map_err(|e| anyhow!(e))?;
-            let res = replay_router(&pack, &events);
-            println!("{}", serde_json::to_string_pretty(&json!({"session_id": session_id, "replayed": true, "events": events.len(), "result": res}))?);
-        }
-        Cmd::Mcp { sub } => match sub {
-            McpCmd::List { cmd, url, mode, auth_env } => {
-                let res = list_mcp_tools(&cmd, url.as_deref(), &mode, auth_env.as_deref())
-                    .map_err(|e| anyhow!(e))?;
-                println!("{}", serde_json::to_string_pretty(&res)?);
-            }
-        },
-        Cmd::A2a { sub } => match sub {
-            A2aCmd::Card { url, auth_env } => {
-                let res = fetch_agent_card(&url, auth_env.as_deref()).map_err(|e| anyhow!(e))?;
-                println!("{}", serde_json::to_string_pretty(&res)?);
-            }
-        },
-        Cmd::Run {
-            pack,
-            input,
-            session,
-            verbose,
-        } => {
-            let out = exec_run(&pack, &input, session, verbose)?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
-        }
-        Cmd::Serve => serve_stdio()?,
-        Cmd::Sessions { sub } => match sub {
-            SessionsCmd::List { json: as_json } => {
-                let rows: Vec<Value> = JsonlSessionStore::list_sessions()
-                    .into_iter()
-                    .map(|(id, p, n)| json!({"session_id": id, "events": n, "path": p.display().to_string()}))
-                    .collect();
-                if as_json {
-                    println!("{}", serde_json::to_string_pretty(&rows)?);
-                } else if rows.is_empty() {
-                    println!("No saved sessions.");
-                } else {
-                    for r in rows {
-                        println!(
-                            "{}\t{} events\t{}",
-                            r["session_id"].as_str().unwrap_or(""),
-                            r["events"],
-                            r["path"].as_str().unwrap_or("")
-                        );
+        println!("decflow v{} — run on a TTY for the interactive shell, or pass a subcommand (`decflow --help`).", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    };
+
+    match cmd {
+        Cmd::Config { sub } => {
+            let (store, mut settings, res) = config_cli::load_resolved(&ConfigOverrides { active_profile: global_profile, ..Default::default() })?;
+            let ws = config_cli::current_workspace();
+            match sub {
+                ConfigCmd::List { json: as_json } => {
+                    if as_json { println!("{}", serde_json::to_string_pretty(&res)?); }
+                    else { config_cli::print_resolved_human(&res); }
+                }
+                ConfigCmd::Get { key } => {
+                    println!("{}", serde_json::to_string_pretty(&config_cli::get_config_value(&res, &key)?)?);
+                }
+                ConfigCmd::Set { key, value, workspace } => {
+                    config_cli::apply_setting(&mut settings, &ws, workspace, &key, &value)?;
+                    store.save_settings(&settings).map_err(|e| anyhow!(e))?;
+                    println!("saved {key}={value} ({})", if workspace { format!("workspace:{ws}") } else { "global".into() });
+                }
+                ConfigCmd::Path => {
+                    println!("{}", serde_json::to_string_pretty(&json!({
+                        "home": store.root().display().to_string(),
+                        "settings": store.settings_path().display().to_string(),
+                        "mcp": store.mcp_path().display().to_string(),
+                        "agents": store.agents_path().display().to_string(),
+                        "profiles": store.profiles_dir().display().to_string(),
+                        "project_config": ConfigStore::project_config_path(Path::new(&ws)).display().to_string(),
+                    }))?);
+                }
+                ConfigCmd::Trust { revoke } => {
+                    if revoke {
+                        settings.trusted_workspaces.retain(|p| p != &ws);
+                        store.save_settings(&settings).map_err(|e| anyhow!(e))?;
+                        println!("revoked trust for {ws}");
+                    } else {
+                        if !settings.trusted_workspaces.iter().any(|p| p == &ws) {
+                            settings.trusted_workspaces.push(ws.clone());
+                        }
+                        store.save_settings(&settings).map_err(|e| anyhow!(e))?;
+                        println!("trusted {ws}");
                     }
                 }
             }
+        }
+        Cmd::Profile { sub } => {
+            let store = ConfigStore::default_open();
+            match sub {
+                ProfileCmd::List { json: as_json } => {
+                    let list = store.list_profiles();
+                    if as_json { println!("{}", serde_json::to_string_pretty(&list)?); }
+                    else if list.is_empty() { println!("No saved profiles."); }
+                    else { for n in list { println!("{n}"); } }
+                }
+                ProfileCmd::Save { name } => {
+                    config_cli::interactive_profile(&store, &format!("save {name}"))?;
+                }
+                ProfileCmd::Show { name } => {
+                    print!("{}", store.load_profile(&name).map_err(|e| anyhow!(e))?);
+                }
+            }
+        }
+        Cmd::Acp { sub } => {
+            let store = ConfigStore::default_open();
+            let mut reg = store.load_agents().map_err(|e| anyhow!(e))?;
+            match sub {
+                AcpCmd::List { json: as_json } => {
+                    if as_json { println!("{}", serde_json::to_string_pretty(&reg.acp_harnesses)?); }
+                    else if reg.acp_harnesses.is_empty() { println!("No ACP harnesses registered."); }
+                    else { for a in &reg.acp_harnesses { println!("{}\t{:?}\thooks={:?}", a.name, a.cmd, a.hooks_file); } }
+                }
+                AcpCmd::Add { name, cmd, cwd, hooks, description } => {
+                    if cmd.is_empty() { return Err(anyhow!("--cmd is required")); }
+                    reg.acp_harnesses.retain(|a| a.name != name);
+                    reg.acp_harnesses.push(AcpHarnessRef { name: name.clone(), cmd, cwd, timeout_s: Some(120), hooks_file: hooks, description });
+                    store.save_agents(&reg).map_err(|e| anyhow!(e))?;
+                    println!("saved ACP harness '{name}' -> {}", store.agents_path().display());
+                }
+                AcpCmd::Remove { name } => {
+                    reg.acp_harnesses.retain(|a| a.name != name);
+                    store.save_agents(&reg).map_err(|e| anyhow!(e))?;
+                    println!("removed ACP harness '{name}'");
+                }
+            }
+        }
+        Cmd::Ask { prompt, inputs, model, provider, url, auth_env, thinking_level, vcr, vcr_dir, json: as_json } => {
+            let flags = ConfigOverrides {
+                active_profile: global_profile,
+                frontier_model: model,
+                frontier_provider: provider,
+                frontier_url: url,
+                frontier_auth_env: auth_env,
+                thinking_level,
+                ..Default::default()
+            };
+            let (_, _, res) = config_cli::load_resolved(&flags)?;
+            human_cli::exec_ask(
+                &prompt, &inputs, &res.frontier_model.value,
+                Some(res.frontier_provider.value), res.frontier_url.value, res.frontier_auth_env.value,
+                Some(res.thinking_level.value), VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), as_json,
+            )?;
+        }
+        Cmd::Chat { pack, hooks, model, provider, url, auth_env, allow_mutating, session } => {
+            let flags = ConfigOverrides {
+                active_profile: global_profile,
+                frontier_model: model,
+                frontier_provider: provider,
+                frontier_url: url,
+                frontier_auth_env: auth_env,
+                allow_mutating: if allow_mutating { Some(true) } else { None },
+                hooks_file: hooks.as_ref().map(|p| p.display().to_string()),
+                ..Default::default()
+            };
+            let base = pack.as_deref().and_then(|p| p.parent()).unwrap_or_else(|| Path::new(".")).to_path_buf();
+            let loader = FsNodeLoader { base_dir: base };
+            human_cli::exec_chat(pack.as_deref(), hooks.as_deref(), flags, session, &loader)?;
+        }
+        Cmd::Init { template, out } => {
+            human_cli::exec_init(&template, out.as_deref())?;
+        }
+        Cmd::Decide { inputs, question, options, model, session, vcr, vcr_dir, json: _ } => {
+            let (_, _, res) = config_cli::load_resolved(&ConfigOverrides { decision_model: model, active_profile: global_profile, ..Default::default() })?;
+            let opts: BTreeMap<String, String> = serde_json::from_str(&options).context("parsing --options JSON")?;
+            let out = exec_decide(&inputs, &question, opts, &res.decision_model.value, session, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir))?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        Cmd::Cascade { pack, inputs, attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env, session, vcr, vcr_dir, progress, verbose } => {
+            let out = exec_cascade(
+                &pack, &inputs, &attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env,
+                session, verbose, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), progress,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        Cmd::Dag { pack, inputs, attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env, session, vcr, vcr_dir, progress, verbose } => {
+            let out = exec_dag(
+                &pack, &inputs, &attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env,
+                session, verbose, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), progress,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        Cmd::Route { pack, inputs, attest, goal, frontier_model, frontier_provider, frontier_url, frontier_auth_env, decision_model, allow_mutating, hooks, session, resume, vcr, vcr_dir, progress, verbose } => {
+            let (_, _, res) = config_cli::load_resolved(&ConfigOverrides {
+                active_profile: global_profile,
+                allow_mutating: if allow_mutating { Some(true) } else { None },
+                hooks_file: hooks.as_ref().map(|p| p.display().to_string()),
+                ..Default::default()
+            })?;
+            let extra = match hooks.or_else(|| res.hooks_file.value.map(PathBuf::from)) {
+                Some(p) => load_hooks_file(&p)?,
+                None => vec![],
+            };
+            let out = exec_route(
+                &pack, &inputs, &attest, goal, frontier_model, frontier_provider, frontier_url, frontier_auth_env,
+                decision_model, res.allow_mutating.value, session, resume, verbose, extra, None,
+                VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), progress,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        Cmd::Replay { session_id, pack, hooks } => {
+            let store = JsonlSessionStore::open(&session_id).map_err(|e| anyhow!(e))?;
+            let events = store.load_all().map_err(|e| anyhow!(e))?;
+            if let Some(hp) = hooks {
+                let chain = HookChain::new(load_hooks_file(&hp)?);
+                let handler = CompositeHookHandler::new().with_base_dir(hp.parent().unwrap_or_else(|| Path::new(".")));
+                let report = replay_router_with_hooks(&pack, &events, &chain, &handler);
+                println!("{}", serde_json::to_string_pretty(&json!({"session_id": session_id, "replayed": true, "shadow": true, "report": report}))?);
+            } else {
+                let res = replay_router(&pack, &events);
+                println!("{}", serde_json::to_string_pretty(&json!({"session_id": session_id, "replayed": true, "events": events.len(), "result": res}))?);
+            }
+        }
+        Cmd::Eval { pack, dataset, frontier_provider, frontier_url, frontier_auth_env, vcr, vcr_dir, resamples, progress } => {
+            let out = eval_cli::exec_eval(
+                &pack, &dataset, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir),
+                resamples, frontier_provider, frontier_url, frontier_auth_env, progress,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        Cmd::Calibrate { dataset, steps } => {
+            println!("{}", serde_json::to_string_pretty(&eval_cli::exec_calibrate(&dataset, steps)?)?);
+        }
+        Cmd::Mcp { sub } => {
+            let store = ConfigStore::default_open();
+            match sub {
+                McpCmd::List { cmd, url, mode, auth_env } => {
+                    if cmd.is_empty() && url.is_none() {
+                        let reg = store.load_mcp().map_err(|e| anyhow!(e))?;
+                        println!("{}", serde_json::to_string_pretty(&reg.servers)?);
+                    } else {
+                        let res = list_mcp_tools(&cmd, url.as_deref(), &mode, auth_env.as_deref()).map_err(|e| anyhow!(e))?;
+                        println!("{}", serde_json::to_string_pretty(&res)?);
+                    }
+                }
+                McpCmd::Add { name, cmd, url, mode, auth_env, tools, idempotent_tools, description } => {
+                    if cmd.is_empty() && url.is_none() { return Err(anyhow!("provide --url or --cmd")); }
+                    let mut reg = store.load_mcp().map_err(|e| anyhow!(e))?;
+                    reg.servers.retain(|s| s.name != name);
+                    reg.servers.push(McpServerRef { name: name.clone(), cmd, url, mode, auth_env, tools, idempotent_tools, description });
+                    store.save_mcp(&reg).map_err(|e| anyhow!(e))?;
+                    println!("saved MCP server '{name}' -> {}", store.mcp_path().display());
+                }
+                McpCmd::Remove { name } => {
+                    let mut reg = store.load_mcp().map_err(|e| anyhow!(e))?;
+                    reg.servers.retain(|s| s.name != name);
+                    store.save_mcp(&reg).map_err(|e| anyhow!(e))?;
+                    println!("removed MCP server '{name}'");
+                }
+            }
+        }
+        Cmd::A2a { sub } => {
+            let store = ConfigStore::default_open();
+            match sub {
+                A2aCmd::Card { url, auth_env } => {
+                    println!("{}", serde_json::to_string_pretty(&fetch_agent_card(&url, auth_env.as_deref()).map_err(|e| anyhow!(e))?)?);
+                }
+                A2aCmd::List { json: as_json } => {
+                    let reg = store.load_agents().map_err(|e| anyhow!(e))?;
+                    if as_json { println!("{}", serde_json::to_string_pretty(&reg.a2a_peers)?); }
+                    else if reg.a2a_peers.is_empty() { println!("No A2A peers registered."); }
+                    else { for p in &reg.a2a_peers { println!("{}\t{}\t{}", p.name, p.mode, p.url); } }
+                }
+                A2aCmd::Add { name, url, mode, context_id, auth_env, description } => {
+                    let mut reg = store.load_agents().map_err(|e| anyhow!(e))?;
+                    reg.a2a_peers.retain(|p| p.name != name);
+                    reg.a2a_peers.push(A2aPeerRef { name: name.clone(), url, mode, context_id, auth_env, description });
+                    store.save_agents(&reg).map_err(|e| anyhow!(e))?;
+                    println!("saved A2A peer '{name}' -> {}", store.agents_path().display());
+                }
+                A2aCmd::Remove { name } => {
+                    let mut reg = store.load_agents().map_err(|e| anyhow!(e))?;
+                    reg.a2a_peers.retain(|p| p.name != name);
+                    store.save_agents(&reg).map_err(|e| anyhow!(e))?;
+                    println!("removed A2A peer '{name}'");
+                }
+            }
+        }
+        Cmd::Run { pack, inputs, attest, session, verbose } => {
+            println!("{}", serde_json::to_string_pretty(&exec_run(&pack, &inputs, &attest, session, verbose)?)?);
+        }
+        Cmd::Serve { hooks, vcr, vcr_dir } => {
+            let default_hooks = match hooks { Some(p) => load_hooks_file(&p)?, None => vec![] };
+            serve::serve_stdio(
+                default_hooks, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), build_status, build_schema,
+                |input, q, opts, m, s, vm, vd| exec_decide(&[input.to_string()], q, opts, m, s, vm, vd),
+                |p, input, s, v, vm, vd, pr| exec_cascade(p, &[input.to_string()], &[], None, None, None, None, s, v, vm, vd, pr),
+                |p, input, s, v, vm, vd, pr| exec_dag(p, &[input.to_string()], &[], None, None, None, None, s, v, vm, vd, pr),
+                |p, input, g, am, s, r, v, eh, hr, vm, vd, pr| exec_route(p, &[input.to_string()], &[], g, None, None, None, None, None, am, s, r, v, eh, hr, vm, vd, pr),
+                |p, input, s, v| exec_run(p, &[input.to_string()], &[], s, v),
+            )?;
+        }
+        Cmd::Sessions { sub } => match sub {
+            SessionsCmd::List { json: as_json } => {
+                let rows: Vec<Value> = JsonlSessionStore::list_sessions().into_iter().map(|(id, p, n)| json!({"session_id": id, "events": n, "path": p.display().to_string()})).collect();
+                if as_json { println!("{}", serde_json::to_string_pretty(&rows)?); }
+                else if rows.is_empty() { println!("No saved sessions."); }
+                else { for r in rows { println!("{}\t{} events\t{}", r["session_id"].as_str().unwrap_or(""), r["events"], r["path"].as_str().unwrap_or("")); } }
+            }
             SessionsCmd::Show { id } => {
                 let store = JsonlSessionStore::open(&id).map_err(|e| anyhow!(e))?;
-                let events = store.load_all().map_err(|e| anyhow!(e))?;
-                println!("{}", serde_json::to_string_pretty(&events)?);
+                println!("{}", serde_json::to_string_pretty(&store.load_all().map_err(|e| anyhow!(e))?)?);
             }
         },
-        Cmd::Status { json: _ } => {
-            println!("{}", serde_json::to_string_pretty(&build_status())?);
-        }
+        Cmd::Status { json: _ } => { println!("{}", serde_json::to_string_pretty(&build_status())?); }
         Cmd::Doctor { live, json: _ } => {
             let status = build_status();
             let dir = JsonlSessionStore::default_root();
             let dir_ok = fs::create_dir_all(&dir).is_ok();
+            let (_, _, res) = config_cli::load_resolved(&ConfigOverrides::default())?;
             let mut checks = vec![
                 json!({"check": "gemini_api_key", "ok": status["gemini_api_key_set"]}),
+                json!({"check": "openai_api_key_optional", "ok": status["openai_api_key_set"]}),
+                json!({"check": "anthropic_api_key_optional", "ok": status["anthropic_api_key_set"]}),
                 json!({"check": "sessions_dir_writable", "ok": dir_ok, "path": dir.display().to_string()}),
+                json!({"check": "config_warnings_optional", "ok": res.warnings.is_empty(), "warnings": res.warnings}),
             ];
             if live {
                 let live_ok = match GeminiProvider::from_env() {
                     Ok(p) => {
                         let mut q = BTreeMap::new();
                         q.insert("ping".into(), DecisionQuestion::Noul { instructions: "Is 'yes' present?".into() });
-                        p.decide(&DecisionRequest {
-                            model: "gemini-decision-2".into(),
-                            input: "yes".into(),
-                            questions: q,
-                        })
-                        .is_ok()
+                        p.decide(&DecisionRequest { model: "gemini-decision-2".into(), input: "yes".into(), questions: q }).is_ok()
                     }
                     Err(_) => false,
                 };
                 checks.push(json!({"check": "live_decisions_api", "ok": live_ok}));
             }
-            let all_ok = checks.iter().all(|c| c["ok"].as_bool() == Some(true));
-            println!("{}", serde_json::to_string_pretty(&json!({"ok": all_ok, "checks": checks}))?);
-            if !all_ok {
-                std::process::exit(1);
-            }
+            let required_ok = checks.iter().filter(|c| !c["check"].as_str().unwrap_or("").ends_with("_optional")).all(|c| c["ok"].as_bool() == Some(true));
+            println!("{}", serde_json::to_string_pretty(&json!({"ok": required_ok, "checks": checks}))?);
+            if !required_ok { std::process::exit(1); }
         }
-        Cmd::Schema => {
-            println!("{}", serde_json::to_string_pretty(&build_schema())?);
-        }
+        Cmd::Schema => { println!("{}", serde_json::to_string_pretty(&build_schema())?); }
     }
     Ok(())
 }

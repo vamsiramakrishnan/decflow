@@ -283,7 +283,39 @@ pub fn run_cascade(
         }
     }
 
-    // 3. Batched frontier escalation (unsliced <= slice_min_chars or bypass; ±window sliced > slice_min_chars)
+    // 3. Optional doc-level EV gating: skip frontier entirely if max uncertainty stays below threshold.
+    if !bypassed && !flagged.is_empty() {
+        if let Some(ev_th) = cfg.doc_ev_threshold {
+            let max_unc = flagged
+                .iter()
+                .filter_map(|k| outcomes.get(k))
+                .map(|o| {
+                    o.scores
+                        .get("norm_entropy")
+                        .copied()
+                        .or_else(|| o.scores.get("tension").copied())
+                        .or_else(|| o.scores.get("p").map(|p| (1.0 - 2.0 * (p - 0.5).abs()).clamp(0.0, 1.0)))
+                        .unwrap_or(1.0)
+                })
+                .fold(0.0f64, f64::max);
+            if max_unc < ev_th {
+                ledger.log(json!({
+                    "node": format!("CascadeEvSkip({})", pack.name),
+                    "max_uncertainty": max_unc,
+                    "doc_ev_threshold": ev_th,
+                    "skipped_checks": flagged.len(),
+                }));
+                for k in &flagged {
+                    if let Some(o) = outcomes.get_mut(k) {
+                        o.escalated = false;
+                    }
+                }
+                flagged.clear();
+            }
+        }
+    }
+
+    // 4. Batched frontier escalation (unsliced <= slice_min_chars or bypass; ±window sliced > slice_min_chars)
     let mut raw_chars = ledger.render_for_model().chars().count();
     let mut sent_chars = 0usize;
 
@@ -325,6 +357,9 @@ pub fn run_cascade(
             model: cfg.frontier_model.clone(),
             input: prompt,
             thinking_level: cfg.thinking_level.clone(),
+            provider: cfg.frontier_provider.clone(),
+            base_url: cfg.frontier_url.clone(),
+            auth_env: cfg.frontier_auth_env.clone(),
         })?;
         let fcost = telemetry.record_frontier(&cfg.frontier_model, &fresp.usage);
         ledger.log(json!({

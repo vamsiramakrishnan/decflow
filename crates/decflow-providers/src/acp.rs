@@ -1,25 +1,44 @@
-use decflow_core::{DelegateEnvelope, ProviderError, ToolOutput, ToolSpec};
+use crate::process::ManagedRpcChild;
+use decflow_core::{
+    DelegateEnvelope, ExecutionContext, HookAction, HookChain, HookContext, HookEventKind,
+    ProviderError, StaticHookHandler, ToolOutput, ToolSpec, ToolTransport,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// Bidirectional Agent Client Protocol (ACP) client over stdio JSON-RPC 2.0.
 ///
-/// Drives ANY ACP-compliant coding harness (`fx acp`, `gemini --acp`, Claude Code,
-/// Codex, custom agents) using:
-///   `initialize` -> `session/new` -> `session/prompt`
-///
-/// Decision-harness safety advantage:
-/// - Receives ONLY `DelegateEnvelope` (Lane 1 + Lane 2 — zero Lane-3 leak!).
-/// - Handles `session/request_permission` callbacks directly against `allow_mutating`
-///   (cancels/rejects mutating requests when `allow_mutating=false`, records every
-///   permission decision in `resolved.acp_permissions`).
-/// - Handles read-only `fs/read_text_file` callbacks cleanly inside the harness boundary.
+/// Design principles:
+/// - Transport stays policy-agnostic: NO hardcoded security/injection heuristics inside ACP.
+/// - Permissions (`session/request_permission` and `fs/write_text_file`) are dynamically
+///   evaluated by the caller's `HookChain` (`HookEventKind::OnPermissionRequest`), supporting
+///   command scripts, HTTP webhooks, host RPC callbacks (`decflow serve`), or user-authored
+///   decision packs. Falls back to `allow_mutating` when no hook matches or all hooks defer.
+/// - Strictly forwards `DelegateEnvelope` (Lane 1 + Lane 2 only — zero Lane-3 leak).
+/// - Uses `ManagedRpcChild` for bounded concurrent stderr draining and enforced `timeout_s`,
+///   sending ACP `session/cancel` before killing a timed-out harness.
 pub fn run_acp_tool(
     tool: &ToolSpec,
     envelope: &DelegateEnvelope,
     allow_mutating: bool,
+) -> Result<ToolOutput, ProviderError> {
+    let empty_hooks = HookChain::default();
+    let static_handler = StaticHookHandler;
+    let ctx = ExecutionContext {
+        allow_mutating,
+        execution_id: envelope.execution_id.as_deref().unwrap_or(""),
+        hooks: &empty_hooks,
+        hook_handler: &static_handler,
+    };
+    run_acp_tool_with_context(tool, envelope, &ctx)
+}
+
+pub fn run_acp_tool_with_context(
+    tool: &ToolSpec,
+    envelope: &DelegateEnvelope,
+    ctx: &ExecutionContext<'_>,
 ) -> Result<ToolOutput, ProviderError> {
     if tool.cmd.is_empty() {
         return Err(ProviderError::Tool(
@@ -29,131 +48,27 @@ pub fn run_acp_tool(
     }
 
     let mut cmd = Command::new(&tool.cmd[0]);
-    cmd.args(&tool.cmd[1..])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(&tool.cmd[1..]);
     if let Some(cwd) = &tool.cwd {
         cmd.current_dir(cwd);
     }
 
-    let mut child = cmd.spawn().map_err(|e| {
-        ProviderError::Tool(tool.id.clone(), format!("failed spawning ACP harness '{}': {e}", tool.cmd[0]))
-    })?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| ProviderError::Tool(tool.id.clone(), "missing ACP stdin".into()))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| ProviderError::Tool(tool.id.clone(), "missing ACP stdout".into()))?;
-    let mut reader = BufReader::new(stdout);
-
-    let send_msg = |w: &mut std::process::ChildStdin, msg: &Value| -> Result<(), ProviderError> {
-        let line = serde_json::to_string(msg)
-            .map_err(|e| ProviderError::Tool(tool.id.clone(), format!("JSON encode error: {e}")))?;
-        writeln!(w, "{line}")
-            .and_then(|_| w.flush())
-            .map_err(|e| ProviderError::Tool(tool.id.clone(), format!("ACP write error: {e}")))
-    };
-
-    let read_until_id = |r: &mut BufReader<std::process::ChildStdout>,
-                         w: &mut std::process::ChildStdin,
-                         target_id: u64,
-                         updates: &mut Vec<String>,
-                         perms: &mut Vec<Value>|
-     -> Result<Value, ProviderError> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let n = r.read_line(&mut line).map_err(|e| {
-                ProviderError::Tool(tool.id.clone(), format!("ACP read error: {e}"))
-            })?;
-            if n == 0 {
-                return Err(ProviderError::Tool(
-                    tool.id.clone(),
-                    format!("ACP harness closed stdout while waiting for id={target_id}"),
-                ));
-            }
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let msg: Value = serde_json::from_str(trimmed).map_err(|e| {
-                ProviderError::Tool(tool.id.clone(), format!("invalid ACP JSON-RPC line: {e}"))
-            })?;
-
-            // Check if this is the response to our outstanding request.
-            if msg.get("id").and_then(|v| v.as_u64()) == Some(target_id)
-                && (msg.get("result").is_some() || msg.get("error").is_some())
-            {
-                if let Some(err) = msg.get("error") {
-                    return Err(ProviderError::Tool(
-                        tool.id.clone(),
-                        format!("ACP error: {err}"),
-                    ));
-                }
-                return Ok(msg.get("result").cloned().unwrap_or(Value::Null));
-            }
-
-            // Server -> Client notifications and permission/fs callbacks.
-            let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
-            let cb_id = msg.get("id").cloned();
-            let params = msg.get("params").cloned().unwrap_or(Value::Null);
-
-            if method == "session/update" {
-                if let Some(txt) = extract_update_text(&params) {
-                    updates.push(txt);
-                }
-            } else if method == "session/request_permission" {
-                let outcome = decide_acp_permission(&params, allow_mutating);
-                perms.push(json!({
-                    "request": params.get("toolCall").cloned().unwrap_or(Value::Null),
-                    "allowed": allow_mutating,
-                    "outcome": outcome,
-                }));
-                if let Some(id_val) = cb_id {
-                    send_msg(w, &json!({"jsonrpc": "2.0", "id": id_val, "result": {"outcome": outcome}}))?;
-                }
-            } else if method == "fs/read_text_file" {
-                if let Some(id_val) = cb_id {
-                    let path_str = params.get("path").and_then(|p| p.as_str()).unwrap_or("");
-                    match std::fs::read_to_string(path_str) {
-                        Ok(content) => {
-                            send_msg(w, &json!({"jsonrpc": "2.0", "id": id_val, "result": {"content": content}}))?;
-                        }
-                        Err(e) => {
-                            send_msg(w, &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32000, "message": e.to_string()}}))?;
-                        }
-                    }
-                }
-            } else if method == "fs/write_text_file" {
-                if let Some(id_val) = cb_id {
-                    if !allow_mutating {
-                        perms.push(json!({"method": "fs/write_text_file", "allowed": false}));
-                        send_msg(w, &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32001, "message": "blocked by decflow allow_mutating=false"}}))?;
-                    } else {
-                        let path_str = params.get("path").and_then(|p| p.as_str()).unwrap_or("");
-                        let content = params.get("content").and_then(|c| c.as_str()).unwrap_or("");
-                        match std::fs::write(path_str, content) {
-                            Ok(()) => send_msg(w, &json!({"jsonrpc": "2.0", "id": id_val, "result": {}}))?,
-                            Err(e) => send_msg(w, &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32000, "message": e.to_string()}}))?,
-                        }
-                    }
-                }
-            } else if let Some(id_val) = cb_id {
-                send_msg(w, &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32601, "message": format!("unsupported client callback: {method}")}}))?;
-            }
-        }
-    };
+    let timeout = Duration::from_secs(tool.timeout_s.unwrap_or(120));
+    let deadline = Instant::now() + timeout;
+    let mut child = ManagedRpcChild::spawn(cmd, &tool.id)?;
+    let has_perm_hook = ctx.hooks.has_matching(
+        HookEventKind::OnPermissionRequest,
+        Some(&tool.id),
+        Some(&ToolTransport::Acp),
+        true,
+    );
+    let advertise_write = ctx.allow_mutating || has_perm_hook;
 
     let mut updates = Vec::new();
     let mut perms = Vec::new();
 
     // 1. initialize
-    send_msg(
-        &mut stdin,
+    child.send_json(
         &json!({
             "jsonrpc": "2.0",
             "id": 1,
@@ -161,13 +76,14 @@ pub fn run_acp_tool(
             "params": {
                 "protocolVersion": 1,
                 "clientCapabilities": {
-                    "fs": { "readTextFile": true, "writeTextFile": allow_mutating }
+                    "fs": { "readTextFile": true, "writeTextFile": advertise_write }
                 },
                 "clientInfo": { "name": "decflow", "version": env!("CARGO_PKG_VERSION") }
             }
         }),
+        &tool.id,
     )?;
-    let _init = read_until_id(&mut reader, &mut stdin, 1, &mut updates, &mut perms)?;
+    let _init = read_acp_until_id(&mut child, 1, deadline, tool, envelope, ctx, None, &mut updates, &mut perms)?;
 
     // 2. session/new
     let cwd = tool
@@ -175,16 +91,16 @@ pub fn run_acp_tool(
         .clone()
         .or_else(|| std::env::current_dir().ok().map(|p| p.display().to_string()))
         .unwrap_or_else(|| ".".into());
-    send_msg(
-        &mut stdin,
+    child.send_json(
         &json!({
             "jsonrpc": "2.0",
             "id": 2,
             "method": "session/new",
             "params": { "cwd": cwd, "mcpServers": [] }
         }),
+        &tool.id,
     )?;
-    let sess = read_until_id(&mut reader, &mut stdin, 2, &mut updates, &mut perms)?;
+    let sess = read_acp_until_id(&mut child, 2, deadline, tool, envelope, ctx, None, &mut updates, &mut perms)?;
     let session_id = sess
         .get("sessionId")
         .and_then(|s| s.as_str())
@@ -199,8 +115,7 @@ pub fn run_acp_tool(
             "Analyze the provided grounded context (decflow.delegate.v1) and return concise findings:\n{env_json}"
         ),
     };
-    send_msg(
-        &mut stdin,
+    child.send_json(
         &json!({
             "jsonrpc": "2.0",
             "id": 3,
@@ -210,11 +125,31 @@ pub fn run_acp_tool(
                 "prompt": [{ "type": "text", "text": prompt_text }]
             }
         }),
+        &tool.id,
     )?;
-    let prompt_res = read_until_id(&mut reader, &mut stdin, 3, &mut updates, &mut perms)?;
+    let prompt_res = match read_acp_until_id(
+        &mut child,
+        3,
+        deadline,
+        tool,
+        envelope,
+        ctx,
+        Some(&session_id),
+        &mut updates,
+        &mut perms,
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            let _ = child.send_json(
+                &json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId": session_id}}),
+                &tool.id,
+            );
+            child.kill();
+            return Err(err);
+        }
+    };
 
-    drop(stdin);
-    let _ = child.wait();
+    child.shutdown();
 
     let stop_reason = prompt_res
         .get("stopReason")
@@ -235,9 +170,197 @@ pub fn run_acp_tool(
     Ok(ToolOutput { evidence, resolved })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn read_acp_until_id(
+    child: &mut ManagedRpcChild,
+    target_id: u64,
+    deadline: Instant,
+    tool: &ToolSpec,
+    envelope: &DelegateEnvelope,
+    ctx: &ExecutionContext<'_>,
+    _session_id: Option<&str>,
+    updates: &mut Vec<String>,
+    perms: &mut Vec<Value>,
+) -> Result<Value, ProviderError> {
+    loop {
+        let Some(raw) = child.read_line_deadline(deadline, &tool.id)? else {
+            return Err(ProviderError::Tool(
+                tool.id.clone(),
+                format!(
+                    "ACP harness closed stdout waiting for id={target_id} (stderr: {})",
+                    child.stderr_snippet()
+                ),
+            ));
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let msg: Value = serde_json::from_str(trimmed).map_err(|e| {
+            ProviderError::Tool(tool.id.clone(), format!("invalid ACP JSON-RPC line: {e}"))
+        })?;
+
+        if msg.get("id").and_then(|v| v.as_u64()) == Some(target_id)
+            && (msg.get("result").is_some() || msg.get("error").is_some())
+        {
+            if let Some(err) = msg.get("error") {
+                return Err(ProviderError::Tool(tool.id.clone(), format!("ACP error: {err}")));
+            }
+            return Ok(msg.get("result").cloned().unwrap_or(Value::Null));
+        }
+
+        let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let cb_id = msg.get("id").cloned();
+        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+
+        if method == "session/update" {
+            if let Some(txt) = extract_update_text(&params) {
+                updates.push(txt);
+            }
+        } else if method == "session/request_permission" {
+            let (allowed, decided_by, reason) = evaluate_permission_hook(
+                "session/request_permission",
+                &params,
+                tool,
+                envelope,
+                ctx,
+            );
+            let outcome = select_acp_option(&params, allowed);
+            perms.push(json!({
+                "method": "session/request_permission",
+                "request": params.get("toolCall").cloned().unwrap_or(Value::Null),
+                "allowed": allowed,
+                "decided_by": decided_by,
+                "reason": reason,
+                "outcome": outcome,
+            }));
+            if let Some(id_val) = cb_id {
+                child.send_json(
+                    &json!({"jsonrpc": "2.0", "id": id_val, "result": {"outcome": outcome}}),
+                    &tool.id,
+                )?;
+            }
+        } else if method == "fs/read_text_file" {
+            if let Some(id_val) = cb_id {
+                let path_str = params.get("path").and_then(|p| p.as_str()).unwrap_or("");
+                match std::fs::read_to_string(path_str) {
+                    Ok(content) => {
+                        child.send_json(
+                            &json!({"jsonrpc": "2.0", "id": id_val, "result": {"content": content}}),
+                            &tool.id,
+                        )?;
+                    }
+                    Err(e) => {
+                        child.send_json(
+                            &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32000, "message": e.to_string()}}),
+                            &tool.id,
+                        )?;
+                    }
+                }
+            }
+        } else if method == "fs/write_text_file" {
+            if let Some(id_val) = cb_id {
+                let (allowed, decided_by, reason) = evaluate_permission_hook(
+                    "fs/write_text_file",
+                    &params,
+                    tool,
+                    envelope,
+                    ctx,
+                );
+                perms.push(json!({
+                    "method": "fs/write_text_file",
+                    "path": params.get("path").cloned().unwrap_or(Value::Null),
+                    "allowed": allowed,
+                    "decided_by": decided_by,
+                    "reason": reason,
+                }));
+                if !allowed {
+                    let msg_txt = reason.unwrap_or_else(|| "blocked by decflow permission policy".into());
+                    child.send_json(
+                        &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32001, "message": msg_txt}}),
+                        &tool.id,
+                    )?;
+                } else {
+                    let path_str = params.get("path").and_then(|p| p.as_str()).unwrap_or("");
+                    let content = params.get("content").and_then(|c| c.as_str()).unwrap_or("");
+                    match std::fs::write(path_str, content) {
+                        Ok(()) => child.send_json(
+                            &json!({"jsonrpc": "2.0", "id": id_val, "result": {}}),
+                            &tool.id,
+                        )?,
+                        Err(e) => child.send_json(
+                            &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32000, "message": e.to_string()}}),
+                            &tool.id,
+                        )?,
+                    }
+                }
+            }
+        } else if let Some(id_val) = cb_id {
+            child.send_json(
+                &json!({"jsonrpc": "2.0", "id": id_val, "error": {"code": -32601, "message": format!("unsupported client callback: {method}")}}),
+                &tool.id,
+            )?;
+        }
+    }
+}
+
+fn evaluate_permission_hook(
+    method: &str,
+    params: &Value,
+    tool: &ToolSpec,
+    envelope: &DelegateEnvelope,
+    ctx: &ExecutionContext<'_>,
+) -> (bool, String, Option<String>) {
+    if ctx.hooks.has_matching(
+        HookEventKind::OnPermissionRequest,
+        Some(&tool.id),
+        Some(&ToolTransport::Acp),
+        true,
+    ) {
+        let hctx = HookContext::new(
+            HookEventKind::OnPermissionRequest,
+            Some(tool.id.clone()),
+            Some(ToolTransport::Acp),
+            true,
+            if ctx.execution_id.is_empty() {
+                envelope.execution_id.clone()
+            } else {
+                Some(ctx.execution_id.to_string())
+            },
+            json!({"method": method, "params": params}),
+            envelope.clone(),
+        );
+        let dec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+        match dec.action {
+            HookAction::Allow => {
+                return (true, dec.decided_by.unwrap_or_else(|| "hook".into()), dec.reason);
+            }
+            HookAction::Deny => {
+                return (false, dec.decided_by.unwrap_or_else(|| "hook".into()), dec.reason);
+            }
+            HookAction::EscalateHuman => {
+                return (
+                    false,
+                    dec.decided_by.unwrap_or_else(|| "hook".into()),
+                    Some(dec.reason.unwrap_or_else(|| "escalated to human".into())),
+                );
+            }
+            HookAction::Defer => {}
+        }
+    }
+    if ctx.allow_mutating {
+        (true, "default:allow_mutating".into(), None)
+    } else {
+        (
+            false,
+            "default:allow_mutating=false".into(),
+            Some("denied (no matching hook approved and allow_mutating=false)".into()),
+        )
+    }
+}
+
 fn extract_update_text(params: &Value) -> Option<String> {
     let upd = params.get("update").unwrap_or(params);
-    // Support both agent_message_chunk content object and content arrays.
     if let Some(txt) = upd.get("content").and_then(|c| c.get("text")).and_then(|t| t.as_str()) {
         return Some(txt.to_string());
     }
@@ -256,9 +379,9 @@ fn extract_update_text(params: &Value) -> Option<String> {
     None
 }
 
-fn decide_acp_permission(params: &Value, allow_mutating: bool) -> Value {
+fn select_acp_option(params: &Value, allow: bool) -> Value {
     let options = params.get("options").and_then(|v| v.as_array());
-    if allow_mutating {
+    if allow {
         if let Some(opts) = options {
             if let Some(id) = opts
                 .iter()

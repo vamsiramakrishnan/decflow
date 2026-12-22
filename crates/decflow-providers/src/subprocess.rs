@@ -1,15 +1,12 @@
+use crate::process::run_command_with_timeout;
 use decflow_core::{DelegateEnvelope, ProviderError, ToolExecutor, ToolOutput, ToolSpec};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
 
-/// Safe subprocess / ACP-style executor for `tool` and `coding_agent` nodes.
-///
-/// Guarantees:
-/// - `shell=false` (`Command::new(&cmd[0]).args(&cmd[1..])`)
-/// - Stdin receives strictly `DelegateEnvelope` (Lane 1 + Lane 2 ONLY — zero Lane 3!)
-/// - Reads structured JSON `{ "evidence": ..., "resolved": ... }` or falls back to raw stdout.
+/// Safe subprocess executor (`shell=false`) with enforced `timeout_s`, Unix process-group
+/// cleanup, and bounded concurrent stderr draining (zero pipe deadlock risk).
 #[derive(Debug, Default, Clone)]
 pub struct SubprocessExecutor;
 
@@ -29,64 +26,62 @@ impl ToolExecutor for SubprocessExecutor {
             ProviderError::Tool(tool.id.clone(), format!("failed encoding delegate envelope: {e}"))
         })?;
 
-        let mut child = Command::new(&tool.cmd[0])
-            .args(&tool.cmd[1..])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| {
-                ProviderError::Tool(tool.id.clone(), format!("failed spawning '{}': {e}", tool.cmd[0]))
-            })?;
-
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(&payload).map_err(|e| {
-                ProviderError::Tool(tool.id.clone(), format!("failed writing stdin: {e}"))
-            })?;
+        let mut cmd = Command::new(&tool.cmd[0]);
+        cmd.args(&tool.cmd[1..])
+            .env("DECFLOW_INPUT_ID", &envelope.input_id)
+            .env("DECFLOW_TOOL_ID", &tool.id)
+            .env("DECFLOW_MODE", &envelope.mode);
+        if let Some(eid) = &envelope.execution_id {
+            cmd.env("DECFLOW_EXECUTION_ID", eid);
+        }
+        if let Some(cwd) = &tool.cwd {
+            cmd.current_dir(cwd);
         }
 
-        let output = child.wait_with_output().map_err(|e| {
-            ProviderError::Tool(tool.id.clone(), format!("wait failed: {e}"))
-        })?;
-
-        if !output.status.success() {
-            let err = String::from_utf8_lossy(&output.stderr);
-            let snippet: String = err.chars().take(400).collect();
+        let timeout = Duration::from_secs(tool.timeout_s.unwrap_or(60));
+        let output = run_command_with_timeout(cmd, &payload, timeout, &tool.id)?;
+        if output.timed_out {
             return Err(ProviderError::Tool(
                 tool.id.clone(),
-                format!("exit {:?}: {snippet}", output.status.code()),
+                format!("timed out after {}s", timeout.as_secs()),
+            ));
+        }
+        if !output.status.success() {
+            return Err(ProviderError::Tool(
+                tool.id.clone(),
+                format!("exit {:?}: {}", output.status.code(), output.stderr_snippet),
             ));
         }
 
-        let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if raw.is_empty() {
-            return Ok(ToolOutput {
-                evidence: None,
-                resolved: BTreeMap::new(),
-            });
-        }
+        parse_tool_stdout(&output.stdout)
+    }
+}
 
-        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-            if let Some(obj) = val.as_object() {
-                let evidence = obj
-                    .get("evidence")
-                    .or_else(|| obj.get("summary"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .or_else(|| Some(raw.clone()));
-                let mut resolved = BTreeMap::new();
-                if let Some(res_obj) = obj.get("resolved").and_then(|v| v.as_object()) {
-                    for (k, v) in res_obj {
-                        resolved.insert(k.clone(), v.clone());
-                    }
-                }
-                return Ok(ToolOutput { evidence, resolved });
+pub(crate) fn parse_tool_stdout(bytes: &[u8]) -> Result<ToolOutput, ProviderError> {
+    let raw = String::from_utf8_lossy(bytes).trim().to_string();
+    if raw.is_empty() {
+        return Ok(ToolOutput {
+            evidence: None,
+            resolved: BTreeMap::new(),
+        });
+    }
+    if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw) {
+        let evidence = obj
+            .get("evidence")
+            .or_else(|| obj.get("summary"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .or_else(|| Some(raw.clone()));
+        let mut resolved = BTreeMap::new();
+        if let Some(Value::Object(res_obj)) = obj.get("resolved") {
+            for (k, v) in res_obj {
+                resolved.insert(k.clone(), v.clone());
             }
         }
-
-        Ok(ToolOutput {
-            evidence: Some(raw),
-            resolved: BTreeMap::new(),
-        })
+        return Ok(ToolOutput { evidence, resolved });
     }
+    Ok(ToolOutput {
+        evidence: Some(raw),
+        resolved: BTreeMap::new(),
+    })
 }

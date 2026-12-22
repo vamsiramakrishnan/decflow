@@ -1,40 +1,54 @@
+use crate::pool::{read_rpc_response, StdioMcpPool};
+use crate::process::ManagedRpcChild;
 use decflow_core::{DelegateEnvelope, ProviderError, ToolOutput, ToolSpec};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::env;
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 const MCP_VERSION_STATELESS: &str = "2026-07-28";
 const MCP_VERSION_LEGACY: &str = "2025-11-25";
 
 /// Discover tools from an MCP server over stdio (`cmd`) or HTTP (`url`).
-/// Supports both `2026-07-28` stateless (`_meta`, optional `server/discover`)
-/// and `2025-11-25` legacy (`initialize` -> `notifications/initialized`).
+/// Supports both `2026-07-28` stateless (`_meta`) and `2025-11-25` legacy (`initialize`).
 pub fn list_mcp_tools(
     cmd: &[String],
     url: Option<&str>,
     mode: &str,
     auth_env: Option<&str>,
 ) -> Result<Value, ProviderError> {
+    let timeout = Duration::from_secs(60);
     if let Some(u) = url {
-        mcp_http_rpc(u, "tools/list", json!({}), mode, auth_env)
+        mcp_http_rpc(u, "tools/list", json!({}), mode, auth_env, timeout)
     } else {
-        mcp_stdio_rpc(cmd, None, "tools/list", json!({}), mode)
+        mcp_stdio_rpc(cmd, None, "tools/list", json!({}), mode, timeout)
     }
 }
 
-/// Invoke an MCP tool via `tools/call` over stdio or HTTP.
-/// Passes strictly Lane-1/Lane-2 `DelegateEnvelope` inside `arguments.context` (zero Lane 3!).
+/// Invoke an MCP tool via `tools/call` over stdio (with optional warm `StdioMcpPool`) or HTTP.
+/// Merges static `mcp_args`, closed-set `envelope.args` slots, and Lane-1/Lane-2 `context`.
 pub fn run_mcp_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
+    run_mcp_tool_pooled(tool, envelope, None)
+}
+
+pub fn run_mcp_tool_pooled(
+    tool: &ToolSpec,
+    envelope: &DelegateEnvelope,
+    pool: Option<&StdioMcpPool>,
+) -> Result<ToolOutput, ProviderError> {
     let tool_name = tool.mcp_tool.as_deref().unwrap_or(&tool.id);
     let mode = tool.mcp_mode.as_deref().unwrap_or("auto");
+    let timeout = Duration::from_secs(tool.timeout_s.unwrap_or(60));
 
     let mut args = match &tool.mcp_args {
         Some(Value::Object(map)) => map.clone(),
         _ => serde_json::Map::new(),
     };
+    // Overlay closed-set typed argument slots extracted by `ToolRouter`.
+    for (k, v) in &envelope.args {
+        args.insert(k.clone(), v.clone());
+    }
     args.insert(
         "context".to_string(),
         serde_json::to_value(envelope).unwrap_or(Value::Null),
@@ -45,9 +59,13 @@ pub fn run_mcp_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<Tool
     });
 
     let res = if let Some(url) = &tool.url {
-        mcp_http_rpc(url, "tools/call", params, mode, tool.auth_env.as_deref())?
+        mcp_http_rpc(url, "tools/call", params, mode, tool.auth_env.as_deref(), timeout)?
     } else if !tool.cmd.is_empty() {
-        mcp_stdio_rpc(&tool.cmd, tool.cwd.as_deref(), "tools/call", params, mode)?
+        if let (Some(p), true) = (pool, mode != "stateless") {
+            p.call(&tool.cmd, tool.cwd.as_deref(), "tools/call", params, timeout)?
+        } else {
+            mcp_stdio_rpc(&tool.cmd, tool.cwd.as_deref(), "tools/call", params, mode, timeout)?
+        }
     } else {
         return Err(ProviderError::Tool(
             tool.id.clone(),
@@ -102,17 +120,19 @@ fn mcp_http_rpc(
     params: Value,
     mode: &str,
     auth_env: Option<&str>,
+    timeout: Duration,
 ) -> Result<Value, ProviderError> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(60))
+        .timeout_read(timeout)
+        .timeout_write(Duration::from_secs(30))
         .build();
 
     let post = |payload: Value, session_id: Option<&str>| -> Result<(Value, Option<String>), ProviderError> {
         let mut req = agent
             .post(url)
             .set("Content-Type", "application/json")
-            .set("Accept", "application/json");
+            .set("Accept", "application/json, text/event-stream");
         if let Some(var) = auth_env {
             let tok = env::var(var).map_err(|_| ProviderError::Auth(format!("env var '{var}' not set")))?;
             req = req.set("Authorization", &format!("Bearer {tok}"));
@@ -122,10 +142,19 @@ fn mcp_http_rpc(
         }
         match req.send_json(payload) {
             Ok(r) => {
+                let status = r.status();
                 let sid = r.header("Mcp-Session-Id").map(|s| s.to_string());
-                let body = r
-                    .into_json::<Value>()
-                    .map_err(|e| ProviderError::Protocol(format!("invalid MCP HTTP JSON: {e}")))?;
+                let ctype = r
+                    .header("Content-Type")
+                    .unwrap_or("application/json")
+                    .to_ascii_lowercase();
+                if status == 202 || status == 204 {
+                    return Ok((Value::Null, sid));
+                }
+                let text = r
+                    .into_string()
+                    .map_err(|e| ProviderError::Protocol(format!("reading MCP HTTP body failed: {e}")))?;
+                let body = parse_mcp_http_body(&ctype, &text)?;
                 Ok((body, sid))
             }
             Err(ureq::Error::Status(code, r)) => Err(ProviderError::Transport(format!(
@@ -188,92 +217,102 @@ fn mcp_stdio_rpc(
     method: &str,
     mut params: Value,
     mode: &str,
+    timeout: Duration,
 ) -> Result<Value, ProviderError> {
     if cmd_args.is_empty() {
         return Err(ProviderError::Tool("mcp".into(), "empty stdio cmd".into()));
     }
     let mut cmd = Command::new(&cmd_args[0]);
-    cmd.args(&cmd_args[1..])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(&cmd_args[1..]);
     if let Some(d) = cwd {
         cmd.current_dir(d);
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| ProviderError::Tool("mcp".into(), format!("spawn '{}' failed: {e}", cmd_args[0])))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| ProviderError::Tool("mcp".into(), "missing stdin".into()))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| ProviderError::Tool("mcp".into(), "missing stdout".into()))?;
-    let mut reader = BufReader::new(stdout);
-
-    let send = |w: &mut std::process::ChildStdin, msg: &Value| -> Result<(), ProviderError> {
-        let s = serde_json::to_string(msg).map_err(|e| ProviderError::Protocol(e.to_string()))?;
-        writeln!(w, "{s}")
-            .and_then(|_| w.flush())
-            .map_err(|e| ProviderError::Transport(format!("MCP stdio write failed: {e}")))
-    };
-    let read_id = |r: &mut BufReader<std::process::ChildStdout>, target: u64| -> Result<Value, ProviderError> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let n = r
-                .read_line(&mut line)
-                .map_err(|e| ProviderError::Transport(format!("MCP stdio read failed: {e}")))?;
-            if n == 0 {
-                return Err(ProviderError::Protocol(format!("MCP server closed stdout waiting for id={target}")));
-            }
-            let t = line.trim();
-            if t.is_empty() {
-                continue;
-            }
-            let v: Value = serde_json::from_str(t)
-                .map_err(|e| ProviderError::Protocol(format!("invalid MCP stdio JSON: {e}")))?;
-            if v.get("id").and_then(|x| x.as_u64()) == Some(target) {
-                if let Some(err) = v.get("error") {
-                    return Err(ProviderError::Protocol(format!("MCP error: {err}")));
-                }
-                return Ok(v.get("result").cloned().unwrap_or(Value::Null));
-            }
-        }
-    };
+    let mut child = ManagedRpcChild::spawn(cmd, "mcp")?;
+    let deadline = Instant::now() + timeout;
 
     let result = if mode == "stateless" {
         attach_stateless_meta(&mut params);
-        send(&mut stdin, &json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))?;
-        read_id(&mut reader, 1)
+        child.send_json(
+            &json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
+            "mcp",
+        )?;
+        read_rpc_response(&child, 1, deadline, "mcp")
     } else {
-        // Legacy / auto stdio: initialize handshake works with all stdio MCP servers cleanly.
-        let init = send(
-            &mut stdin,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": MCP_VERSION_LEGACY,
-                    "capabilities": {},
-                    "clientInfo": { "name": "decflow", "version": env!("CARGO_PKG_VERSION") }
-                }
-            }),
-        )
-        .and_then(|_| read_id(&mut reader, 1));
+        let init = child
+            .send_json(
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": MCP_VERSION_LEGACY,
+                        "capabilities": {},
+                        "clientInfo": { "name": "decflow", "version": env!("CARGO_PKG_VERSION") }
+                    }
+                }),
+                "mcp",
+            )
+            .and_then(|_| read_rpc_response(&child, 1, deadline, "mcp"));
         if init.is_ok() {
-            let _ = send(&mut stdin, &json!({"jsonrpc":"2.0","method":"notifications/initialized","params":{}}));
-            send(&mut stdin, &json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}))?;
-            read_id(&mut reader, 2)
+            let _ = child.send_json(
+                &json!({"jsonrpc":"2.0","method":"notifications/initialized","params":{}}),
+                "mcp",
+            );
+            child.send_json(
+                &json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}),
+                "mcp",
+            )?;
+            read_rpc_response(&child, 2, deadline, "mcp")
         } else {
             init
         }
     };
 
-    drop(stdin);
-    let _ = child.wait();
+    child.shutdown();
     result
 }
+
+/// Parse MCP Streamable HTTP response bodies: plain `application/json` OR `text/event-stream` SSE.
+pub(crate) fn parse_mcp_http_body(content_type: &str, text: &str) -> Result<Value, ProviderError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(Value::Null);
+    }
+    if content_type.contains("text/event-stream") || trimmed.starts_with("event:") || trimmed.starts_with("data:") {
+        let mut last_msg: Option<Value> = None;
+        for line in trimmed.lines() {
+            if let Some(payload) = line.trim().strip_prefix("data:") {
+                let data = payload.trim();
+                if data.is_empty() || data == "[DONE]" {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<Value>(data) {
+                    if v.get("result").is_some() || v.get("error").is_some() {
+                        last_msg = Some(v);
+                    }
+                }
+            }
+        }
+        return last_msg.ok_or_else(|| {
+            ProviderError::Protocol(format!("no JSON-RPC result/error found in MCP SSE stream: {trimmed}"))
+        });
+    }
+    serde_json::from_str::<Value>(trimmed)
+        .map_err(|e| ProviderError::Protocol(format!("invalid MCP HTTP JSON: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_mcp_streamable_http_sse_and_json() {
+        let sse = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"adk_search\"}]}}\n";
+        let v = parse_mcp_http_body("text/event-stream", sse).unwrap();
+        assert_eq!(v["result"]["tools"][0]["name"], "adk_search");
+
+        let plain = r#"{"jsonrpc":"2.0","id":1,"result":{"ok":true}}"#;
+        assert_eq!(parse_mcp_http_body("application/json", plain).unwrap()["result"]["ok"], true);
+    }
+}
+

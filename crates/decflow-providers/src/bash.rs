@@ -1,16 +1,16 @@
+use crate::process::run_command_with_timeout;
+use crate::subprocess::parse_tool_stdout;
 use decflow_core::{DelegateEnvelope, ProviderError, ToolOutput, ToolSpec};
-use serde_json::Value;
-use std::collections::BTreeMap;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
 
 /// Execute a local bash command (`/bin/bash -c <command>`) configured in a declarative pack.
 ///
-/// Safety notes:
-/// - Only executed when `ToolRouter` explicitly permits the tool (`mutating=true` is hidden
-///   unless `--allow-mutating` is passed).
+/// Hardening:
+/// - Enforces `tool.timeout_s` with Unix process-group kill.
+/// - Drains `stderr` concurrently into a bounded 64 KiB ring buffer (no deadlock).
 /// - Stdin receives strictly `DelegateEnvelope` (Lane 1 + Lane 2 ONLY — zero Lane 3!).
-/// - `DECFLOW_INPUT_ID` and `DECFLOW_TOOL_ID` are exported for convenience.
+/// - Exports `DECFLOW_INPUT_ID`, `DECFLOW_TOOL_ID`, `DECFLOW_MODE`, and `DECFLOW_EXECUTION_ID`.
 pub fn run_bash_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
     let script = tool
         .command
@@ -25,57 +25,27 @@ pub fn run_bash_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<Too
     cmd.args(["-c", script])
         .env("DECFLOW_INPUT_ID", &envelope.input_id)
         .env("DECFLOW_TOOL_ID", &tool.id)
-        .env("DECFLOW_MODE", &envelope.mode)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .env("DECFLOW_MODE", &envelope.mode);
+    if let Some(eid) = &envelope.execution_id {
+        cmd.env("DECFLOW_EXECUTION_ID", eid);
+    }
     if let Some(cwd) = &tool.cwd {
         cmd.current_dir(cwd);
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| ProviderError::Tool(tool.id.clone(), format!("failed spawning /bin/bash: {e}")))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(&payload);
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|e| ProviderError::Tool(tool.id.clone(), format!("bash wait failed: {e}")))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        let snippet: String = err.chars().take(400).collect();
+    let timeout = Duration::from_secs(tool.timeout_s.unwrap_or(60));
+    let output = run_command_with_timeout(cmd, &payload, timeout, &tool.id)?;
+    if output.timed_out {
         return Err(ProviderError::Tool(
             tool.id.clone(),
-            format!("bash exit {:?}: {snippet}", output.status.code()),
+            format!("bash timed out after {}s", timeout.as_secs()),
         ));
     }
-
-    let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if raw.is_empty() {
-        return Ok(ToolOutput {
-            evidence: None,
-            resolved: BTreeMap::new(),
-        });
+    if !output.status.success() {
+        return Err(ProviderError::Tool(
+            tool.id.clone(),
+            format!("bash exit {:?}: {}", output.status.code(), output.stderr_snippet),
+        ));
     }
-    if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw) {
-        let evidence = obj
-            .get("evidence")
-            .or_else(|| obj.get("summary"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .or_else(|| Some(raw.clone()));
-        let mut resolved = BTreeMap::new();
-        if let Some(Value::Object(rmap)) = obj.get("resolved") {
-            for (k, v) in rmap {
-                resolved.insert(k.clone(), v.clone());
-            }
-        }
-        return Ok(ToolOutput { evidence, resolved });
-    }
-    Ok(ToolOutput {
-        evidence: Some(raw),
-        resolved: BTreeMap::new(),
-    })
+    parse_tool_stdout(&output.stdout)
 }

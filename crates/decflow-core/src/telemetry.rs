@@ -31,12 +31,17 @@ pub struct ApiUsage {
 /// Per-model USD pricing per 1M tokens `(input_usd, output_and_thought_usd)`.
 /// Defaults are conservative relative rates for Pareto tracking.
 pub fn model_pricing(model: &str, is_decision: bool) -> (f64, f64) {
+    if model.starts_with("ollama/") || model.starts_with("local/") {
+        return (0.0, 0.0);
+    }
     match model {
         "gemini-decision-2" | "gemini-decision-1" => (0.10, 0.00),
         "gemini-4-hydrogen" => (0.50, 2.50),
         "gemini-4-helium" => (1.00, 5.00),
         "gemini-4-neon" => (1.50, 7.50),
         "gemini-4-carbon" => (3.00, 15.00),
+        _ if model.starts_with("claude-") => (3.00, 15.00),
+        _ if model.starts_with("gpt-") || model.starts_with("o1") || model.starts_with("o3") || model.starts_with("o4") => (2.50, 10.00),
         _ if is_decision => (0.10, 0.00),
         _ => (1.00, 5.00),
     }

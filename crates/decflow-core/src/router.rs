@@ -1,11 +1,18 @@
 use crate::cascade::run_cascade;
-use crate::ledger::{EvidenceItem, ProvenanceLedger};
-use crate::provider::{
-    DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, FrontierProvider,
-    FrontierRequest, ProviderError, ToolExecutor,
+use crate::dag::run_dag;
+use crate::engine::run_domain_pack;
+use crate::hash::compute_execution_id;
+use crate::hooks::{
+    HookAction, HookChain, HookContext, HookEventKind, HookHandler, StaticHookHandler,
 };
+use crate::ledger::{EvidenceItem, ProvenanceLedger, UNABLE_TO_DETERMINE};
+use crate::provider::{
+    DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
+    FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
+};
+use crate::registry::{ClosureCascadeLoader, NodeRef, RuntimeContext};
 use crate::session::{SessionEvent, SessionRecorder};
-use crate::spec::{CascadePack, RouterPack, ToolKind, ToolSpec};
+use crate::spec::{AxisSpec, CascadePack, RouterPack, SlotSpec, ToolKind, ToolSpec};
 use crate::telemetry::Telemetry;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,6 +25,8 @@ pub struct RouterStep {
     pub chosen_tool: String,
     pub conf: f64,
     pub stop_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wave_tools: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +38,30 @@ pub struct RouterResult {
     pub evidence_sources: Vec<String>,
     pub steps: Vec<RouterStep>,
     pub telemetry: Telemetry,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShadowHookEvent {
+    pub seq: u64,
+    pub event: String,
+    pub tool: String,
+    pub action: HookAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShadowReplayReport {
+    pub pack: String,
+    pub total_events: usize,
+    pub checked_tool_events: usize,
+    pub would_allow: usize,
+    pub would_deny: usize,
+    pub would_escalate: usize,
+    pub decisions: Vec<ShadowHookEvent>,
+    pub baseline: RouterResult,
 }
 
 /// Offline deterministic replay of a saved `events.jsonl` session log (zero network calls).
@@ -48,13 +81,26 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 let conf = ev.payload.get("conf").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let stop_reason = ev.payload.get("stop_reason").and_then(|v| v.as_str()).map(|s| s.to_string());
                 let step = ev.payload.get("step").and_then(|v| v.as_u64()).unwrap_or(steps.len() as u64) as usize;
+                let wave_tools = ev
+                    .payload
+                    .get("wave_tools")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .unwrap_or_default();
                 if stop_reason.as_deref() == Some("escalate_human") {
                     escalated.push(pack_name.to_string());
                 }
                 if let Some(u) = ev.payload.get("usage") {
                     merge_usage_json(&mut telemetry, true, u);
                 }
-                steps.push(RouterStep { step, p_goal_done: p_done, chosen_tool: chosen, conf, stop_reason });
+                steps.push(RouterStep {
+                    step,
+                    p_goal_done: p_done,
+                    chosen_tool: chosen,
+                    conf,
+                    stop_reason,
+                    wave_tools,
+                });
             }
             "tool_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
@@ -107,6 +153,17 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                     merge_usage_json(&mut telemetry, false, u);
                 }
             }
+            "hook_denied" | "hook_escalated" => {
+                if ev.kind == "hook_escalated" {
+                    escalated.push(
+                        ev.payload
+                            .get("tool")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(pack_name)
+                            .to_string(),
+                    );
+                }
+            }
             _ => {}
         }
     }
@@ -119,6 +176,98 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
         evidence_sources,
         steps,
         telemetry: telemetry.rounded(),
+    }
+}
+
+/// Shadow-mode policy replay: evaluate a NEW `HookChain` offline against saved `events.jsonl`
+/// records to quantify blocks/escalations before deploying policy changes.
+pub fn replay_router_with_hooks(
+    pack_name: &str,
+    events: &[SessionEvent],
+    hooks: &HookChain,
+    handler: &dyn HookHandler,
+) -> ShadowReplayReport {
+    let baseline = replay_router(pack_name, events);
+    let mut ledger = ProvenanceLedger::new();
+    let mut resolved = BTreeMap::new();
+    let mut decisions = Vec::new();
+    let mut would_allow = 0usize;
+    let mut would_deny = 0usize;
+    let mut would_escalate = 0usize;
+
+    for ev in events {
+        match ev.kind.as_str() {
+            "tool_completed" => {
+                let tool = ev.payload.get("tool").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let transport = ev
+                    .payload
+                    .get("transport")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok());
+                let mutating = ev
+                    .payload
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.ends_with(":mutating"))
+                    .unwrap_or(false);
+                let exec_id = ev
+                    .payload
+                    .get("execution_id")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                let env = ledger.delegate_envelope(&ev.session_id, if mutating { "mutating" } else { "readonly" }, &resolved);
+                let ctx = HookContext::new(
+                    HookEventKind::PreToolCall,
+                    Some(tool.clone()),
+                    transport,
+                    mutating,
+                    exec_id,
+                    ev.payload.clone(),
+                    env,
+                );
+                let dec = hooks.evaluate(&ctx, handler);
+                match dec.action {
+                    HookAction::Deny => would_deny += 1,
+                    HookAction::EscalateHuman => would_escalate += 1,
+                    HookAction::Allow | HookAction::Defer => would_allow += 1,
+                }
+                decisions.push(ShadowHookEvent {
+                    seq: ev.seq,
+                    event: ev.kind.clone(),
+                    tool,
+                    action: dec.action,
+                    decided_by: dec.decided_by,
+                    reason: dec.reason,
+                });
+
+                if let Some(res_obj) = ev.payload.get("resolved").and_then(|v| v.as_object()) {
+                    for (k, v) in res_obj {
+                        resolved.insert(k.clone(), v.clone());
+                    }
+                }
+                if let Some(txt) = ev.payload.get("evidence").and_then(|v| v.as_str()) {
+                    let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or("replayed");
+                    ledger.add_evidence(EvidenceItem::new(src, txt));
+                }
+            }
+            "self_recurse_completed" | "frontier_completed" => {
+                if let Some(txt) = ev.payload.get("evidence").or_else(|| ev.payload.get("text")).and_then(|v| v.as_str()) {
+                    let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or("replayed");
+                    ledger.add_evidence(EvidenceItem::new(src, txt));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    ShadowReplayReport {
+        pack: pack_name.to_string(),
+        total_events: events.len(),
+        checked_tool_events: decisions.len(),
+        would_allow,
+        would_deny,
+        would_escalate,
+        decisions,
+        baseline,
     }
 }
 
@@ -141,6 +290,7 @@ fn merge_usage_json(tel: &mut Telemetry, is_decision: bool, u: &Value) {
     tel.est_usd += cost;
 }
 
+/// Backward-compatible wrapper around `run_router_ctx` (uses pack-embedded hooks + static handler).
 #[allow(clippy::too_many_arguments)]
 pub fn run_router(
     pack: &RouterPack,
@@ -150,7 +300,7 @@ pub fn run_router(
     frontier_provider: &dyn FrontierProvider,
     tool_executor: &dyn ToolExecutor,
     cascade_loader: &dyn Fn(&str) -> Result<CascadePack, ProviderError>,
-    mut recorder: Option<&mut SessionRecorder<'_>>,
+    recorder: Option<&mut SessionRecorder<'_>>,
 ) -> Result<RouterResult, ProviderError> {
     run_router_with_resume(
         pack,
@@ -161,15 +311,11 @@ pub fn run_router(
         tool_executor,
         cascade_loader,
         &[],
-        recorder.as_deref_mut(),
+        recorder,
     )
 }
 
-/// Closed-set Graph Traversal / Tool Router with durable `--resume` fast-forwarding.
-///
-/// *The tool itself is a closed-set choice*: `gemini-decision-2` picks strictly from
-/// policy-filtered `ToolSpec` items across local `subprocess`/`bash`, `mcp`, `acp`, `a2a`,
-/// `self_recurse`, `frontier_llm`, `stop`, and `escalate_human`.
+/// Backward-compatible wrapper with `--resume` fast-forwarding.
 #[allow(clippy::too_many_arguments)]
 pub fn run_router_with_resume(
     pack: &RouterPack,
@@ -180,7 +326,48 @@ pub fn run_router_with_resume(
     tool_executor: &dyn ToolExecutor,
     cascade_loader: &dyn Fn(&str) -> Result<CascadePack, ProviderError>,
     resume_events: &[SessionEvent],
-    mut recorder: Option<&mut SessionRecorder<'_>>,
+    recorder: Option<&mut SessionRecorder<'_>>,
+) -> Result<RouterResult, ProviderError> {
+    let hooks = HookChain::new(pack.hooks.clone());
+    let static_handler = StaticHookHandler;
+    let loader = ClosureCascadeLoader(cascade_loader);
+    let sid = recorder
+        .as_ref()
+        .map(|r| r.session_id.clone())
+        .unwrap_or_else(|| input_id.to_string());
+    let mut ctx = RuntimeContext {
+        decision: decision_provider,
+        frontier: frontier_provider,
+        executor: tool_executor,
+        hooks: &hooks,
+        hook_handler: &static_handler,
+        node_loader: &loader,
+        recorder,
+        session_id: sid,
+        depth: 0,
+        active_packs: BTreeSet::from([pack.name.clone()]),
+    };
+    run_router_ctx(pack, input_id, ledger, resume_events, &mut ctx)
+}
+
+/// Full modular, hook-aware, slot-extracting, parallel-wave `ToolRouter` over `RuntimeContext`.
+///
+/// Architectural guarantees:
+/// 1. Strict 3-lane provenance (`DelegateEnvelope` never carries Lane 3).
+/// 2. Append-only prefix-stable prompt layout (immutable Lane 1 first, dynamic state last)
+///    for maximum Gemini prefix caching (`cached_tokens`).
+/// 3. Closed-set typed `slots` extracted inside the SAME batched `gemini-decision-2` call.
+/// 4. Dynamic fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`,
+///    `post_tool_call`, `pre_stop`, `on_step`) across ALL transports.
+/// 5. Deterministic `execution_id = sha256(session, step, tool, args)` for exactly-once resume.
+/// 6. Optional speculative parallel read-only `VoI` waves (`idempotent && !mutating`).
+/// 7. Unified recursive `NodeRef` subgraphs (`Cascade | Router | Domain | Dag`) with cycle detection.
+pub fn run_router_ctx(
+    pack: &RouterPack,
+    input_id: &str,
+    ledger: &mut ProvenanceLedger,
+    resume_events: &[SessionEvent],
+    ctx: &mut RuntimeContext<'_, '_>,
 ) -> Result<RouterResult, ProviderError> {
     let mut visited: BTreeSet<String> = BTreeSet::new();
     let mut history: Vec<String> = Vec::new();
@@ -189,8 +376,9 @@ pub fn run_router_with_resume(
     let mut steps: Vec<RouterStep> = Vec::new();
     let mut telemetry = Telemetry::default();
     let mut remaining_budget = pack.budget;
+    let mut blocked_tools: BTreeSet<String> = BTreeSet::new();
 
-    // Fast-forward already-completed durable events on --resume (never re-runs finished tools!).
+    // Fast-forward durable events on --resume (never re-runs completed tools!).
     for ev in resume_events {
         match ev.kind.as_str() {
             "router_step" => {
@@ -202,7 +390,20 @@ pub fn run_router_with_resume(
                 let conf = ev.payload.get("conf").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let stop_reason = ev.payload.get("stop_reason").and_then(|v| v.as_str()).map(|s| s.to_string());
                 let step = ev.payload.get("step").and_then(|v| v.as_u64()).unwrap_or(steps.len() as u64) as usize;
-                steps.push(RouterStep { step, p_goal_done: p_done, chosen_tool: chosen, conf, stop_reason });
+                let wave_tools = ev
+                    .payload
+                    .get("wave_tools")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .unwrap_or_default();
+                steps.push(RouterStep {
+                    step,
+                    p_goal_done: p_done,
+                    chosen_tool: chosen,
+                    conf,
+                    stop_reason,
+                    wave_tools,
+                });
             }
             "tool_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
@@ -224,6 +425,11 @@ pub fn run_router_with_resume(
                         let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(tid);
                         ledger.add_evidence(EvidenceItem::new(src, txt).with_hint(tid));
                     }
+                }
+            }
+            "hook_denied" => {
+                if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                    blocked_tools.insert(tid.to_string());
                 }
             }
             "self_recurse_completed" => {
@@ -278,6 +484,7 @@ pub fn run_router_with_resume(
             .tools
             .iter()
             .filter(|t| t.repeatable || !visited.contains(&t.id))
+            .filter(|t| !blocked_tools.contains(&t.id))
             .filter(|t| t.cost <= remaining_budget)
             .filter(|t| pack.allow_mutating || !t.mutating)
             .filter(|t| history.len() >= t.min_prior_tools)
@@ -287,7 +494,7 @@ pub fn run_router_with_resume(
         if legal.is_empty() {
             let ev = json!({"node": "ToolRouter", "step": step, "stop_reason": "no_legal_tools"});
             ledger.log(ev.clone());
-            if let Some(rec) = recorder.as_deref_mut() {
+            if let Some(rec) = ctx.recorder.as_deref_mut() {
                 let _ = rec.emit("router_stop", ev);
             }
             break;
@@ -317,6 +524,7 @@ pub fn run_router_with_resume(
             history.join(", ")
         };
 
+        // Single-prefill coalesced batch: __goal_done__ + __next_tool__ + closed-set parameter slots!
         let mut questions = BTreeMap::new();
         questions.insert(
             "__goal_done__".to_string(),
@@ -339,10 +547,34 @@ pub fn run_router_with_resume(
                 criteria,
             },
         );
+        for t in &legal {
+            for (sname, slot) in &t.slots {
+                let qk = format!("{}__slot__{sname}", t.id);
+                let q = match slot {
+                    SlotSpec::Enum { instructions, values } => DecisionQuestion::Choice {
+                        instructions: format!("[Tool {} arg `{sname}`] {instructions}", t.id),
+                        criteria: values.clone(),
+                    },
+                    SlotSpec::Bool { instructions, .. } => DecisionQuestion::Noul {
+                        instructions: format!("[Tool {} arg `{sname}`] {instructions}", t.id),
+                    },
+                    SlotSpec::Score { instructions } => DecisionQuestion::Score {
+                        instructions: format!("[Tool {} arg `{sname}`] {instructions}", t.id),
+                    },
+                };
+                questions.insert(qk, q);
+            }
+        }
 
-        let res = decision_provider.decide(&DecisionRequest {
+        // Prefix-stable prompt: immutable Lane 1/Lane 2 first, tiny dynamic router tail last.
+        let stable_input = format!(
+            "{}\n\nROUTER_GOAL: {}\nROUTER_EXECUTED: {hist_str}",
+            ledger.render_for_model(),
+            pack.goal
+        );
+        let res = ctx.decision.decide(&DecisionRequest {
             model: pack.decision_model.clone(),
-            input: ledger.render_for_model(),
+            input: stable_input,
             questions,
         })?;
         let cost = telemetry.record_decision(&pack.decision_model, &res.usage);
@@ -361,7 +593,7 @@ pub fn run_router_with_resume(
             _ => ("escalate_human".to_string(), 0.0, BTreeMap::new()),
         };
 
-        let stop_reason = if p_done >= pack.th_stop {
+        let mut stop_reason = if p_done >= pack.th_stop {
             Some("goal_satisfied".to_string())
         } else if chosen_id == "stop" {
             Some("tool_stop".to_string())
@@ -372,145 +604,276 @@ pub fn run_router_with_resume(
             None
         };
 
+        // `pre_stop` hook: lets domain packs block premature stopping until mandatory checks run.
+        if matches!(stop_reason.as_deref(), Some("goal_satisfied") | Some("tool_stop"))
+            && ctx.hooks.has_matching(HookEventKind::PreStop, None, None, false)
+        {
+            let env = ledger.delegate_envelope(input_id, "readonly", &resolved);
+            let hctx = HookContext::new(
+                HookEventKind::PreStop,
+                None,
+                None,
+                false,
+                None,
+                json!({"stop_reason": stop_reason, "executed": history, "p_goal_done": p_done}),
+                env,
+            );
+            let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+            match hdec.action {
+                HookAction::Deny => {
+                    let ev = json!({"hook_event": "pre_stop", "action": "deny", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                    ledger.log(ev.clone());
+                    if let Some(rec) = ctx.recorder.as_deref_mut() {
+                        let _ = rec.emit("hook_denied", ev);
+                    }
+                    stop_reason = None;
+                    if chosen_id == "stop" || !legal.iter().any(|t| t.id == chosen_id) {
+                        // Pick highest-probability non-stop legal tool if available.
+                        let alt = legal
+                            .iter()
+                            .filter(|t| !matches!(t.kind, ToolKind::Stop | ToolKind::EscalateHuman))
+                            .max_by(|a, b| {
+                                let pa = probs.get(&a.id).copied().unwrap_or(0.0);
+                                let pb = probs.get(&b.id).copied().unwrap_or(0.0);
+                                pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
+                            });
+                        if let Some(t) = alt {
+                            let tid = t.id.clone();
+                            let event = json!({"node": "ToolRouter", "step": step, "p_goal_done": round3(p_done), "chosen_tool": tid, "conf": round3(conf), "probs": probs, "stop_reason": Value::Null, "usage": cost, "pre_stop_override": true});
+                            ledger.log(event.clone());
+                            if let Some(rec) = ctx.recorder.as_deref_mut() {
+                                let _ = rec.emit("router_step", event);
+                            }
+                            steps.push(RouterStep {
+                                step,
+                                p_goal_done: round3(p_done),
+                                chosen_tool: tid.clone(),
+                                conf: round3(conf),
+                                stop_reason: None,
+                                wave_tools: vec![tid.clone()],
+                            });
+                            let args = extract_slots(t, &res.answers);
+                            let exec_id = compute_execution_id(&ctx.session_id, step, &tid, &serde_json::to_string(&args).unwrap_or_default());
+                            execute_single_tool(
+                                pack,
+                                input_id,
+                                step,
+                                t,
+                                args,
+                                exec_id,
+                                ledger,
+                                &mut visited,
+                                &mut blocked_tools,
+                                &mut history,
+                                &mut resolved,
+                                &mut escalated,
+                                &mut telemetry,
+                                &mut remaining_budget,
+                                ctx,
+                            )?;
+                            continue;
+                        }
+                    }
+                }
+                HookAction::EscalateHuman => {
+                    escalated.push(pack.name.clone());
+                    stop_reason = Some("escalate_human".to_string());
+                }
+                HookAction::Allow | HookAction::Defer => {}
+            }
+        }
+
+        // Optional speculative parallel read-only VoI wave!
+        let mut selected: Vec<&ToolSpec> = Vec::new();
+        if stop_reason.is_none() {
+            if let Some(primary) = legal.iter().copied().find(|t| t.id == chosen_id) {
+                selected.push(primary);
+                if pack.parallel_wave
+                    && matches!(primary.kind, ToolKind::Tool | ToolKind::CodingAgent)
+                    && primary.idempotent
+                    && !primary.mutating
+                    && pack.max_wave_size > 1
+                {
+                    let mut budget_left = remaining_budget - primary.cost;
+                    let mut extras: Vec<(&ToolSpec, f64)> = legal
+                        .iter()
+                        .copied()
+                        .filter(|t| t.id != primary.id)
+                        .filter(|t| matches!(t.kind, ToolKind::Tool | ToolKind::CodingAgent))
+                        .filter(|t| t.idempotent && !t.mutating)
+                        .filter_map(|t| {
+                            let p = probs.get(&t.id).copied().unwrap_or(0.0);
+                            if p >= pack.wave_min_prob && t.cost <= budget_left {
+                                let voi = p / t.cost.max(0.01);
+                                Some((t, voi))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    extras.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                    for (t, _) in extras {
+                        if selected.len() >= pack.max_wave_size {
+                            break;
+                        }
+                        if t.cost <= budget_left {
+                            budget_left -= t.cost;
+                            selected.push(t);
+                        }
+                    }
+                }
+            }
+        }
+
+        let wave_ids: Vec<String> = selected.iter().map(|t| t.id.clone()).collect();
         let event = json!({
             "node": "ToolRouter",
             "step": step,
-            "p_goal_done": (p_done * 1000.0).round() / 1000.0,
+            "p_goal_done": round3(p_done),
             "chosen_tool": chosen_id,
-            "conf": (conf * 1000.0).round() / 1000.0,
+            "conf": round3(conf),
             "probs": probs,
             "stop_reason": stop_reason,
+            "wave_tools": wave_ids,
             "usage": cost,
         });
         ledger.log(event.clone());
-        if let Some(rec) = recorder.as_deref_mut() {
+        if let Some(rec) = ctx.recorder.as_deref_mut() {
             let _ = rec.emit("router_step", event);
+        }
+
+        // `on_step` read-only audit sink.
+        if ctx.hooks.has_matching(HookEventKind::OnStep, None, None, false) {
+            let env = ledger.delegate_envelope(input_id, "readonly", &resolved);
+            let hctx = HookContext::new(
+                HookEventKind::OnStep,
+                Some(chosen_id.clone()),
+                None,
+                false,
+                None,
+                json!({"step": step, "p_goal_done": p_done, "wave_tools": wave_ids, "stop_reason": stop_reason}),
+                env,
+            );
+            let _ = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
         }
 
         steps.push(RouterStep {
             step,
-            p_goal_done: (p_done * 1000.0).round() / 1000.0,
+            p_goal_done: round3(p_done),
             chosen_tool: chosen_id.clone(),
-            conf: (conf * 1000.0).round() / 1000.0,
+            conf: round3(conf),
             stop_reason: stop_reason.clone(),
+            wave_tools: wave_ids,
         });
 
-        if stop_reason.is_some() {
+        if stop_reason.is_some() || selected.is_empty() {
             break;
         }
 
-        let Some(tool) = legal.into_iter().find(|t| t.id == chosen_id) else {
-            break;
-        };
-
-        visited.insert(tool.id.clone());
-        history.push(tool.id.clone());
-        remaining_budget -= tool.cost;
-        telemetry.tool_calls += 1;
-
-        match tool.kind {
-            ToolKind::Tool | ToolKind::CodingAgent => {
-                let is_agent = tool.kind == ToolKind::CodingAgent;
-                if is_agent {
+        if selected.len() > 1 {
+            // Parallel read-only wave with `pre_tool_call` / `post_tool_call` hooks on every member!
+            let mut prepared: Vec<(&ToolSpec, crate::ledger::DelegateEnvelope, String, BTreeMap<String, Value>)> = Vec::new();
+            for t in selected {
+                let args = extract_slots(t, &res.answers);
+                let canon_args = serde_json::to_string(&args).unwrap_or_default();
+                let exec_id = compute_execution_id(&ctx.session_id, step, &t.id, &canon_args);
+                let env = ledger
+                    .delegate_envelope(input_id, "readonly", &resolved)
+                    .with_execution_id(exec_id.clone())
+                    .with_args(args.clone());
+                let hctx = HookContext::new(
+                    HookEventKind::PreToolCall,
+                    Some(t.id.clone()),
+                    Some(t.transport.clone()),
+                    false,
+                    Some(exec_id.clone()),
+                    json!({"args": args, "cost": t.cost}),
+                    env.clone(),
+                );
+                let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+                match hdec.action {
+                    HookAction::Deny => {
+                        blocked_tools.insert(t.id.clone());
+                        let ev = json!({"tool": t.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                        ledger.log(ev.clone());
+                        if let Some(rec) = ctx.recorder.as_deref_mut() {
+                            let _ = rec.emit("hook_denied", ev);
+                        }
+                    }
+                    HookAction::EscalateHuman => {
+                        escalated.push(t.id.clone());
+                        let ev = json!({"tool": t.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                        ledger.log(ev.clone());
+                        if let Some(rec) = ctx.recorder.as_deref_mut() {
+                            let _ = rec.emit("hook_escalated", ev);
+                        }
+                    }
+                    HookAction::Allow | HookAction::Defer => {
+                        prepared.push((t, env, exec_id, args));
+                    }
+                }
+            }
+            if prepared.is_empty() {
+                continue;
+            }
+            let batch_refs: Vec<(&ToolSpec, &crate::ledger::DelegateEnvelope, String)> = prepared
+                .iter()
+                .map(|(t, e, eid, _)| (*t, e, eid.clone()))
+                .collect();
+            let exec_base = ExecutionContext {
+                allow_mutating: pack.allow_mutating,
+                execution_id: "",
+                hooks: ctx.hooks,
+                hook_handler: ctx.hook_handler,
+            };
+            let results = ctx.executor.execute_batch(&batch_refs, &exec_base);
+            for ((t, env, exec_id, args), out_res) in prepared.into_iter().zip(results.into_iter()) {
+                let out = out_res?;
+                visited.insert(t.id.clone());
+                history.push(t.id.clone());
+                remaining_budget -= t.cost;
+                telemetry.tool_calls += 1;
+                if t.kind == ToolKind::CodingAgent {
                     telemetry.agent_calls += 1;
                 }
-                let env = ledger.delegate_envelope(
-                    input_id,
-                    if tool.mutating { "mutating" } else { "readonly" },
-                    &resolved,
+                finalize_tool_output(
+                    t,
+                    &env,
+                    &exec_id,
+                    &args,
+                    out,
+                    ledger,
+                    &mut resolved,
+                    &mut escalated,
+                    ctx,
                 );
-                let out = tool_executor.execute_with_policy(tool, &env, pack.allow_mutating)?;
-                for (k, v) in &out.resolved {
-                    resolved.insert(k.clone(), v.clone());
-                }
-                let src = format!(
-                    "{}:{}",
-                    tool.id,
-                    if tool.mutating { "mutating" } else { "readonly" }
-                );
-                if let Some(text) = &out.evidence {
-                    ledger.add_evidence(EvidenceItem::new(src.clone(), text.clone()).with_hint(tool.id.clone()));
-                }
-                if let Some(rec) = recorder.as_deref_mut() {
-                    let _ = rec.emit(
-                        "tool_completed",
-                        json!({
-                            "tool": tool.id,
-                            "transport": tool.transport,
-                            "is_agent": is_agent,
-                            "idempotent": tool.idempotent,
-                            "source": src,
-                            "evidence": out.evidence,
-                            "resolved": out.resolved,
-                        }),
-                    );
-                }
             }
-            ToolKind::SelfRecurse => {
-                let path = tool.cascade_pack.as_deref().ok_or_else(|| {
-                    ProviderError::Tool(tool.id.clone(), "missing cascade_pack path".into())
-                })?;
-                let sub_pack = cascade_loader(path)?;
-                let sub_res = run_cascade(&sub_pack, ledger, decision_provider, frontier_provider)?;
-                telemetry.merge(&sub_res.telemetry);
-                let sub_summary: BTreeMap<String, String> = sub_res
-                    .outcomes
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.final_value.clone()))
-                    .collect();
-                resolved.insert(tool.id.clone(), serde_json::to_value(&sub_summary).unwrap_or(Value::Null));
-                let src = format!("self_recurse:{}", sub_res.pack);
-                let ev_text = ledger
-                    .evidence()
-                    .last()
-                    .map(|e| e.text.clone())
-                    .unwrap_or_default();
-                if let Some(rec) = recorder.as_deref_mut() {
-                    let _ = rec.emit(
-                        "self_recurse_completed",
-                        json!({
-                            "tool": tool.id,
-                            "pack": sub_res.pack,
-                            "source": src,
-                            "evidence": ev_text,
-                            "summary": sub_summary,
-                            "chars_saved_pct": sub_res.chars_saved_pct,
-                            "telemetry": sub_res.telemetry,
-                        }),
-                    );
-                }
-            }
-            ToolKind::FrontierLlm => {
-                let prompt_tmpl = tool.prompt.as_deref().unwrap_or(
-                    "Synthesize a concise, grounded summary using ONLY the evidence below. Do not invent facts.",
-                );
-                let full_prompt = format!("{prompt_tmpl}\n\n{}", ledger.render_for_model());
-                let fresp = frontier_provider.generate(&FrontierRequest {
-                    model: pack.frontier_model.clone(),
-                    input: full_prompt,
-                    thinking_level: tool.thinking_level.clone().or_else(|| Some("low".into())),
-                })?;
-                let fcost = telemetry.record_frontier(&pack.frontier_model, &fresp.usage);
-                resolved.insert(tool.id.clone(), Value::String(fresp.text.clone()));
-                let src = format!("frontier:{}", tool.id);
-                ledger.add_evidence(EvidenceItem::new(src.clone(), fresp.text.clone()).with_hint(tool.id.clone()));
-                if let Some(rec) = recorder.as_deref_mut() {
-                    let _ = rec.emit(
-                        "frontier_completed",
-                        json!({
-                            "tool": tool.id,
-                            "source": src,
-                            "text": fresp.text,
-                            "usage": fcost,
-                        }),
-                    );
-                }
-            }
-            ToolKind::Stop => break,
-            ToolKind::EscalateHuman => {
-                escalated.push(tool.id.clone());
-                break;
-            }
+            continue;
+        }
+
+        let tool = selected[0];
+        let args = extract_slots(tool, &res.answers);
+        let canon_args = serde_json::to_string(&args).unwrap_or_default();
+        let exec_id = compute_execution_id(&ctx.session_id, step, &tool.id, &canon_args);
+        let should_stop = execute_single_tool(
+            pack,
+            input_id,
+            step,
+            tool,
+            args,
+            exec_id,
+            ledger,
+            &mut visited,
+            &mut blocked_tools,
+            &mut history,
+            &mut resolved,
+            &mut escalated,
+            &mut telemetry,
+            &mut remaining_budget,
+            ctx,
+        )?;
+        if should_stop {
+            break;
         }
     }
 
@@ -526,9 +889,346 @@ pub fn run_router_with_resume(
     })
 }
 
+fn extract_slots(tool: &ToolSpec, answers: &BTreeMap<String, DecisionAnswer>) -> BTreeMap<String, Value> {
+    let mut args = BTreeMap::new();
+    for (sname, slot) in &tool.slots {
+        let qk = format!("{}__slot__{sname}", tool.id);
+        let Some(ans) = answers.get(&qk) else {
+            continue;
+        };
+        let val = match (slot, ans) {
+            (SlotSpec::Enum { .. }, DecisionAnswer::Choice { choice, .. }) => Value::String(choice.clone()),
+            (SlotSpec::Bool { threshold, .. }, DecisionAnswer::Noul { noul, .. }) => Value::Bool(*noul >= *threshold),
+            (SlotSpec::Score { .. }, DecisionAnswer::Score { score, .. }) => json!(round3(*score)),
+            _ => continue,
+        };
+        args.insert(sname.clone(), val);
+    }
+    args
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_tool_output(
+    tool: &ToolSpec,
+    env: &crate::ledger::DelegateEnvelope,
+    exec_id: &str,
+    args: &BTreeMap<String, Value>,
+    out: crate::provider::ToolOutput,
+    ledger: &mut ProvenanceLedger,
+    resolved: &mut BTreeMap<String, Value>,
+    escalated: &mut Vec<String>,
+    ctx: &mut RuntimeContext<'_, '_>,
+) {
+    let mut evidence_opt = out.evidence;
+    let mut out_resolved = out.resolved;
+    let is_agent = tool.kind == ToolKind::CodingAgent;
+    let src = format!(
+        "{}:{}",
+        tool.id,
+        if tool.mutating { "mutating" } else { "readonly" }
+    );
+
+    if ctx.hooks.has_matching(
+        HookEventKind::PostToolCall,
+        Some(&tool.id),
+        Some(&tool.transport),
+        tool.mutating,
+    ) {
+        let hctx = HookContext::new(
+            HookEventKind::PostToolCall,
+            Some(tool.id.clone()),
+            Some(tool.transport.clone()),
+            tool.mutating,
+            Some(exec_id.to_string()),
+            json!({"evidence": evidence_opt, "resolved": out_resolved, "args": args}),
+            env.clone(),
+        );
+        let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+        match hdec.action {
+            HookAction::Deny => {
+                let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                ledger.log(ev.clone());
+                if let Some(rec) = ctx.recorder.as_deref_mut() {
+                    let _ = rec.emit("hook_denied", ev);
+                }
+                return;
+            }
+            HookAction::EscalateHuman => {
+                escalated.push(tool.id.clone());
+                let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                ledger.log(ev.clone());
+                if let Some(rec) = ctx.recorder.as_deref_mut() {
+                    let _ = rec.emit("hook_escalated", ev);
+                }
+            }
+            HookAction::Allow | HookAction::Defer => {
+                if let Some(mp) = hdec.modified_payload {
+                    if let Some(ev_txt) = mp.get("evidence").and_then(|v| v.as_str()) {
+                        evidence_opt = Some(ev_txt.to_string());
+                    }
+                    if let Some(Value::Object(rmap)) = mp.get("resolved") {
+                        out_resolved = rmap.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                    }
+                }
+            }
+        }
+    }
+
+    for (k, v) in &out_resolved {
+        resolved.insert(k.clone(), v.clone());
+    }
+    if let Some(text) = &evidence_opt {
+        ledger.add_evidence(EvidenceItem::new(src.clone(), text.clone()).with_hint(tool.id.clone()));
+    }
+    if let Some(rec) = ctx.recorder.as_deref_mut() {
+        let _ = rec.emit(
+            "tool_completed",
+            json!({
+                "tool": tool.id,
+                "transport": tool.transport,
+                "is_agent": is_agent,
+                "idempotent": tool.idempotent,
+                "execution_id": exec_id,
+                "args": args,
+                "source": src,
+                "evidence": evidence_opt,
+                "resolved": out_resolved,
+            }),
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_single_tool(
+    pack: &RouterPack,
+    input_id: &str,
+    _step: usize,
+    tool: &ToolSpec,
+    args: BTreeMap<String, Value>,
+    exec_id: String,
+    ledger: &mut ProvenanceLedger,
+    visited: &mut BTreeSet<String>,
+    blocked_tools: &mut BTreeSet<String>,
+    history: &mut Vec<String>,
+    resolved: &mut BTreeMap<String, Value>,
+    escalated: &mut Vec<String>,
+    telemetry: &mut Telemetry,
+    remaining_budget: &mut f64,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<bool, ProviderError> {
+    let env = ledger
+        .delegate_envelope(
+            input_id,
+            if tool.mutating { "mutating" } else { "readonly" },
+            resolved,
+        )
+        .with_execution_id(exec_id.clone())
+        .with_args(args.clone());
+
+    // `pre_tool_call` hook across ALL tool kinds and transports.
+    if ctx.hooks.has_matching(
+        HookEventKind::PreToolCall,
+        Some(&tool.id),
+        Some(&tool.transport),
+        tool.mutating,
+    ) {
+        let hctx = HookContext::new(
+            HookEventKind::PreToolCall,
+            Some(tool.id.clone()),
+            Some(tool.transport.clone()),
+            tool.mutating,
+            Some(exec_id.clone()),
+            json!({"args": args, "cost": tool.cost, "kind": tool.kind}),
+            env.clone(),
+        );
+        let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+        match hdec.action {
+            HookAction::Deny => {
+                blocked_tools.insert(tool.id.clone());
+                let ev = json!({"tool": tool.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                ledger.log(ev.clone());
+                if let Some(rec) = ctx.recorder.as_deref_mut() {
+                    let _ = rec.emit("hook_denied", ev);
+                }
+                return Ok(false);
+            }
+            HookAction::EscalateHuman => {
+                escalated.push(tool.id.clone());
+                let ev = json!({"tool": tool.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                ledger.log(ev.clone());
+                if let Some(rec) = ctx.recorder.as_deref_mut() {
+                    let _ = rec.emit("hook_escalated", ev);
+                }
+                return Ok(true);
+            }
+            HookAction::Allow | HookAction::Defer => {}
+        }
+    }
+
+    visited.insert(tool.id.clone());
+    history.push(tool.id.clone());
+    *remaining_budget -= tool.cost;
+    telemetry.tool_calls += 1;
+
+    match tool.kind {
+        ToolKind::Tool | ToolKind::CodingAgent => {
+            if tool.kind == ToolKind::CodingAgent {
+                telemetry.agent_calls += 1;
+            }
+            let exec_ctx = ExecutionContext {
+                allow_mutating: pack.allow_mutating,
+                execution_id: &exec_id,
+                hooks: ctx.hooks,
+                hook_handler: ctx.hook_handler,
+            };
+            let out = ctx.executor.execute_with_context(tool, &env, &exec_ctx)?;
+            finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, resolved, escalated, ctx);
+        }
+        ToolKind::SelfRecurse => {
+            let path = tool
+                .node_pack
+                .as_deref()
+                .or(tool.cascade_pack.as_deref())
+                .ok_or_else(|| {
+                    ProviderError::Tool(tool.id.clone(), "missing node_pack / cascade_pack path".into())
+                })?;
+            if ctx.depth >= pack.max_recurse_depth {
+                return Err(ProviderError::Tool(
+                    tool.id.clone(),
+                    format!("max_recurse_depth={} exceeded", pack.max_recurse_depth),
+                ));
+            }
+            let node = ctx.node_loader.load_node(path)?;
+            if ctx.active_packs.contains(node.name()) {
+                return Err(ProviderError::Tool(
+                    tool.id.clone(),
+                    format!("cycle detected invoking recursive pack '{}'", node.name()),
+                ));
+            }
+
+            let src = format!("self_recurse:{}:{}", node.kind_str(), node.name());
+            let (summary_val, ev_text, sub_tel) = match node {
+                NodeRef::Cascade(sub_pack) => {
+                    let sub_res = run_cascade(&sub_pack, ledger, ctx.decision, ctx.frontier)?;
+                    let sub_summary: BTreeMap<String, String> = sub_res
+                        .outcomes
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.final_value.clone()))
+                        .collect();
+                    let ev_t = ledger.evidence().last().map(|e| e.text.clone()).unwrap_or_default();
+                    (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, sub_res.telemetry)
+                }
+                NodeRef::Dag(dag_pack) => {
+                    let sub_res = run_dag(&dag_pack, ledger, ctx.decision, ctx.frontier)?;
+                    let sub_summary: BTreeMap<String, String> = sub_res
+                        .outcomes
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.final_value.clone()))
+                        .collect();
+                    let ev_t = serde_json::to_string(&sub_summary).unwrap_or_default();
+                    ledger.add_evidence(EvidenceItem::new(src.clone(), ev_t.clone()).with_hint(tool.id.clone()));
+                    (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, sub_res.telemetry)
+                }
+                NodeRef::Domain(dom_pack) => {
+                    let raw = ledger.render_for_model();
+                    let noop_oracle = |_ax: &AxisSpec| UNABLE_TO_DETERMINE.to_string();
+                    let sub_res = run_domain_pack(&dom_pack, input_id, &raw, ctx.decision, &noop_oracle)?;
+                    let ev_t = json!({"emitted_codes": sub_res.emitted_codes, "resolved": sub_res.resolved, "pending_queries": sub_res.pending_queries});
+                    let ev_str = serde_json::to_string(&ev_t).unwrap_or_default();
+                    ledger.add_evidence(EvidenceItem::new(src.clone(), ev_str.clone()).with_hint(tool.id.clone()));
+                    (ev_t, ev_str, sub_res.telemetry)
+                }
+                NodeRef::Router(mut sub_router) => {
+                    sub_router.budget = sub_router.budget.min((*remaining_budget).max(0.0));
+                    sub_router.allow_mutating = sub_router.allow_mutating && pack.allow_mutating;
+                    let mut child_active = ctx.active_packs.clone();
+                    child_active.insert(sub_router.name.clone());
+                    let mut child_ctx = RuntimeContext {
+                        decision: ctx.decision,
+                        frontier: ctx.frontier,
+                        executor: ctx.executor,
+                        hooks: ctx.hooks,
+                        hook_handler: ctx.hook_handler,
+                        node_loader: ctx.node_loader,
+                        recorder: None,
+                        session_id: format!("{}::{}", ctx.session_id, sub_router.name),
+                        depth: ctx.depth + 1,
+                        active_packs: child_active,
+                    };
+                    let mut child_ledger = ledger.clone();
+                    let sub_res = run_router_ctx(&sub_router, input_id, &mut child_ledger, &[], &mut child_ctx)?;
+                    let projected = json!({"tool_path": sub_res.tool_path, "resolved": sub_res.resolved, "escalated": sub_res.escalated});
+                    let ev_str = serde_json::to_string(&projected).unwrap_or_default();
+                    ledger.add_evidence(EvidenceItem::new(src.clone(), ev_str.clone()).with_hint(tool.id.clone()));
+                    (projected, ev_str, sub_res.telemetry)
+                }
+            };
+            telemetry.merge(&sub_tel);
+            resolved.insert(tool.id.clone(), summary_val.clone());
+            if let Some(rec) = ctx.recorder.as_deref_mut() {
+                let _ = rec.emit(
+                    "self_recurse_completed",
+                    json!({
+                        "tool": tool.id,
+                        "source": src,
+                        "execution_id": exec_id,
+                        "evidence": ev_text,
+                        "summary": summary_val,
+                        "telemetry": sub_tel,
+                    }),
+                );
+            }
+        }
+        ToolKind::FrontierLlm => {
+            let prompt_tmpl = tool.prompt.as_deref().unwrap_or(
+                "Synthesize a concise, grounded summary using ONLY the evidence below. Do not invent facts.",
+            );
+            let target_model = tool.model.as_deref().unwrap_or(&pack.frontier_model);
+            let full_prompt = format!("{prompt_tmpl}\n\n{}", ledger.render_for_model());
+            let fresp = ctx.frontier.generate(&FrontierRequest {
+                model: target_model.to_string(),
+                input: full_prompt,
+                thinking_level: tool.thinking_level.clone().or_else(|| Some("low".into())),
+                provider: tool.llm_provider.clone().or_else(|| pack.frontier_provider.clone()),
+                base_url: tool.url.clone().or_else(|| pack.frontier_url.clone()),
+                auth_env: tool.auth_env.clone().or_else(|| pack.frontier_auth_env.clone()),
+            })?;
+            let billed_model = if fresp.model.is_empty() { target_model } else { fresp.model.as_str() };
+            let fcost = telemetry.record_frontier(billed_model, &fresp.usage);
+            resolved.insert(tool.id.clone(), Value::String(fresp.text.clone()));
+            let src = format!("frontier:{}:{billed_model}", tool.id);
+            ledger.add_evidence(EvidenceItem::new(src.clone(), fresp.text.clone()).with_hint(tool.id.clone()));
+            if let Some(rec) = ctx.recorder.as_deref_mut() {
+                let _ = rec.emit(
+                    "frontier_completed",
+                    json!({
+                        "tool": tool.id,
+                        "model": billed_model,
+                        "execution_id": exec_id,
+                        "source": src,
+                        "text": fresp.text,
+                        "usage": fcost,
+                    }),
+                );
+            }
+        }
+        ToolKind::Stop => return Ok(true),
+        ToolKind::EscalateHuman => {
+            escalated.push(tool.id.clone());
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn round3(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hooks::{HookBackend, HookFailMode, HookSpec};
     use crate::provider::{DecisionResponse, FrontierResponse, ToolOutput};
     use crate::session::MemorySessionStore;
     use crate::spec::ToolTransport;
@@ -551,14 +1251,20 @@ mod tests {
             mcp_tool: None,
             mcp_args: None,
             mcp_mode: None,
+            slots: BTreeMap::new(),
             cwd: None,
             auth_env: None,
             prompt: None,
             timeout_s: None,
             cascade_pack: None,
+            node_pack: None,
             requires_tools: vec![],
             min_prior_tools: 0,
             thinking_level: None,
+            model: None,
+            llm_provider: None,
+            a2a_mode: None,
+            a2a_context_id: None,
         }
     }
 
@@ -570,11 +1276,23 @@ mod tests {
             if let Some(DecisionQuestion::Choice { criteria, .. }) = req.questions.get("__next_tool__") {
                 assert!(!criteria.contains_key("nuke_db"));
                 let pick = if criteria.contains_key("calc") { "calc" } else { "stop" };
+                let mut probs = BTreeMap::new();
+                probs.insert(pick.into(), 0.95);
                 answers.insert(
                     "__next_tool__".into(),
                     DecisionAnswer::Choice {
                         choice: pick.into(),
                         confidence: 0.95,
+                        probabilities: probs,
+                    },
+                );
+            }
+            if req.questions.contains_key("calc__slot__env") {
+                answers.insert(
+                    "calc__slot__env".into(),
+                    DecisionAnswer::Choice {
+                        choice: "staging".into(),
+                        confidence: 0.92,
                         probabilities: BTreeMap::new(),
                     },
                 );
@@ -592,12 +1310,16 @@ mod tests {
 
     struct AssertNoLeakExec {
         ran: RefCell<Vec<String>>,
+        last_exec_id: RefCell<Option<String>>,
+        last_env_arg: RefCell<Option<String>>,
     }
     impl ToolExecutor for AssertNoLeakExec {
         fn execute(&self, tool: &ToolSpec, env: &crate::ledger::DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
             let wire = serde_json::to_string(env).unwrap();
             assert!(!wire.contains("scratchpad"));
             self.ran.borrow_mut().push(tool.id.clone());
+            *self.last_exec_id.borrow_mut() = env.execution_id.clone();
+            *self.last_env_arg.borrow_mut() = env.args.get("env").and_then(|v| v.as_str()).map(|s| s.to_string());
             Ok(ToolOutput {
                 evidence: Some("shortfall=720000".into()),
                 resolved: BTreeMap::new(),
@@ -606,21 +1328,41 @@ mod tests {
     }
 
     #[test]
-    fn blocks_mutating_tool_and_supports_resume_and_replay() {
+    fn blocks_mutating_tool_extracts_slots_sets_execution_id_and_supports_resume_shadow_replay() {
+        let mut calc = mk_tool("calc", false, 1.0);
+        calc.slots.insert(
+            "env".into(),
+            SlotSpec::Enum {
+                instructions: "target environment".into(),
+                values: BTreeMap::from([("staging".into(), "staging".into()), ("prod".into(), "prod".into())]),
+            },
+        );
         let pack = RouterPack {
             name: "test".into(),
             goal: "check cap".into(),
             decision_model: "gemini-decision-2".into(),
             frontier_model: "gemini-4-helium".into(),
+            frontier_provider: None,
+            frontier_url: None,
+            frontier_auth_env: None,
             max_steps: 4,
             budget: 10.0,
             allow_mutating: false,
             th_stop: 0.85,
-            tools: vec![mk_tool("calc", false, 1.0), mk_tool("nuke_db", true, 0.1)],
+            max_recurse_depth: 3,
+            parallel_wave: false,
+            wave_min_prob: 0.2,
+            max_wave_size: 4,
+            hooks: vec![],
+            tools: vec![calc, mk_tool("nuke_db", true, 0.1)],
         };
         let mut ledger = ProvenanceLedger::new();
         ledger.add_evidence(EvidenceItem::new("raw", "cap=0.5x"));
-        let exec = AssertNoLeakExec { ran: RefCell::new(vec![]) };
+        let exec = AssertNoLeakExec {
+            ran: RefCell::new(vec![]),
+            last_exec_id: RefCell::new(None),
+            last_env_arg: RefCell::new(None),
+        };
         let mut store = MemorySessionStore::default();
         {
             let mut rec = SessionRecorder::new("sess-1", &mut store).unwrap();
@@ -636,6 +1378,8 @@ mod tests {
             )
             .unwrap();
             assert_eq!(res.tool_path, vec!["calc".to_string()]);
+            assert!(exec.last_exec_id.borrow().as_ref().unwrap().starts_with("exec_"));
+            assert_eq!(exec.last_env_arg.borrow().as_deref(), Some("staging"));
         }
 
         // Offline replay reconstructs exact path with zero network/tool calls!
@@ -643,8 +1387,27 @@ mod tests {
         assert_eq!(replayed.tool_path, vec!["calc".to_string()]);
         assert_eq!(replayed.telemetry.tool_calls, 1);
 
+        // Shadow replay with a deny hook on calc reports would_deny=1!
+        let strict = HookChain::new(vec![HookSpec {
+            id: "deny_calc".into(),
+            description: "shadow test".into(),
+            on: vec![HookEventKind::PreToolCall],
+            match_tools: vec!["calc".into()],
+            match_transports: vec![],
+            only_mutating: false,
+            backend: HookBackend::Deny { reason: Some("blocked in shadow".into()) },
+            on_error: HookFailMode::Deny,
+        }]);
+        let shadow = replay_router_with_hooks("test", store.events(), &strict, &StaticHookHandler);
+        assert_eq!(shadow.checked_tool_events, 1);
+        assert_eq!(shadow.would_deny, 1);
+
         // Resume skips already-completed `calc` tool!
-        let exec2 = AssertNoLeakExec { ran: RefCell::new(vec![]) };
+        let exec2 = AssertNoLeakExec {
+            ran: RefCell::new(vec![]),
+            last_exec_id: RefCell::new(None),
+            last_env_arg: RefCell::new(None),
+        };
         let mut ledger2 = ProvenanceLedger::new();
         ledger2.add_evidence(EvidenceItem::new("raw", "cap=0.5x"));
         let resumed = run_router_with_resume(
@@ -661,5 +1424,53 @@ mod tests {
         .unwrap();
         assert_eq!(resumed.tool_path, vec!["calc".to_string()]);
         assert!(exec2.ran.borrow().is_empty(), "calc must not re-run on resume!");
+    }
+
+    #[test]
+    fn speculative_parallel_wave_selects_eligible_readonly_tools() {
+        struct WaveDec;
+        impl DecisionProvider for WaveDec {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                let mut answers = BTreeMap::new();
+                answers.insert("__goal_done__".into(), DecisionAnswer::Noul { noul: 0.1, confidence: 0.9 });
+                if let Some(DecisionQuestion::Choice { criteria, .. }) = req.questions.get("__next_tool__") {
+                    if criteria.contains_key("a") {
+                        let probs = BTreeMap::from([("a".into(), 0.55), ("b".into(), 0.35), ("stop".into(), 0.10)]);
+                        answers.insert("__next_tool__".into(), DecisionAnswer::Choice { choice: "a".into(), confidence: 0.55, probabilities: probs });
+                    } else {
+                        answers.insert("__next_tool__".into(), DecisionAnswer::Choice { choice: "stop".into(), confidence: 0.99, probabilities: BTreeMap::new() });
+                    }
+                }
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        let pack = RouterPack {
+            name: "wave".into(),
+            goal: "gather a and b".into(),
+            decision_model: "gemini-decision-2".into(),
+            frontier_model: "gemini-4-helium".into(),
+            frontier_provider: None,
+            frontier_url: None,
+            frontier_auth_env: None,
+            max_steps: 4,
+            budget: 10.0,
+            allow_mutating: false,
+            th_stop: 0.85,
+            max_recurse_depth: 3,
+            parallel_wave: true,
+            wave_min_prob: 0.25,
+            max_wave_size: 3,
+            hooks: vec![],
+            tools: vec![mk_tool("a", false, 1.0), mk_tool("b", false, 1.0)],
+        };
+        let mut ledger = ProvenanceLedger::new();
+        let exec = AssertNoLeakExec {
+            ran: RefCell::new(vec![]),
+            last_exec_id: RefCell::new(None),
+            last_env_arg: RefCell::new(None),
+        };
+        let res = run_router(&pack, "doc-w", &mut ledger, &WaveDec, &UnusedFront, &exec, &|_| Err(ProviderError::Tool("x".into(), "x".into())), None).unwrap();
+        assert_eq!(res.tool_path, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(res.steps[0].wave_tools, vec!["a".to_string(), "b".to_string()]);
     }
 }

@@ -47,6 +47,10 @@ pub struct DelegateEnvelope {
     pub protocol: String,
     pub mode: String,
     pub input_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_id: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, Value>,
     pub lane1_evidence: Vec<EvidenceItem>,
     pub lane2_attestations: BTreeMap<String, String>,
     pub resolved: BTreeMap<String, Value>,
@@ -145,10 +149,24 @@ impl ProvenanceLedger {
             protocol: DELEGATE_PROTOCOL.to_string(),
             mode: mode.into(),
             input_id: input_id.into(),
+            execution_id: None,
+            args: BTreeMap::new(),
             lane1_evidence: self.chart_evidence.clone(),
             lane2_attestations: self.attestations.clone(),
             resolved: resolved.clone(),
         }
+    }
+}
+
+impl DelegateEnvelope {
+    pub fn with_execution_id(mut self, exec_id: impl Into<String>) -> Self {
+        self.execution_id = Some(exec_id.into());
+        self
+    }
+
+    pub fn with_args(mut self, args: BTreeMap<String, Value>) -> Self {
+        self.args = args;
+        self
     }
 }
 

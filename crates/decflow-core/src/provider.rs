@@ -84,6 +84,15 @@ pub struct FrontierRequest {
     pub input: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<String>,
+    /// Optional provider backend override: `"gemini"`, `"openai"` (incl. OpenRouter/vLLM/Ollama), or `"anthropic"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Optional endpoint base URL override (e.g. `http://localhost:11434/v1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// Optional env var name holding the API key for this request (never hardcoded!).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_env: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,7 +121,16 @@ pub trait FrontierProvider {
     fn generate(&self, req: &FrontierRequest) -> Result<FrontierResponse, ProviderError>;
 }
 
-/// Trait implemented by safe subprocess/ACP/A2A/MCP/bash adapters or host callbacks.
+/// Runtime execution context passed to `ToolExecutor` implementations.
+/// Carries dynamic hooks and deterministic `execution_id` without exposing Lane 3.
+pub struct ExecutionContext<'a> {
+    pub allow_mutating: bool,
+    pub execution_id: &'a str,
+    pub hooks: &'a crate::hooks::HookChain,
+    pub hook_handler: &'a dyn crate::hooks::HookHandler,
+}
+
+/// Trait implemented by safe subprocess/ACP/A2A/MCP/bash adapters, extensible registries, or host callbacks.
 pub trait ToolExecutor {
     fn execute(&self, tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<ToolOutput, ProviderError>;
 
@@ -124,5 +142,36 @@ pub trait ToolExecutor {
         _allow_mutating: bool,
     ) -> Result<ToolOutput, ProviderError> {
         self.execute(tool, envelope)
+    }
+
+    /// Full hook-aware execution path (preferred by `ToolRouter`).
+    fn execute_with_context(
+        &self,
+        tool: &ToolSpec,
+        envelope: &DelegateEnvelope,
+        ctx: &ExecutionContext<'_>,
+    ) -> Result<ToolOutput, ProviderError> {
+        self.execute_with_policy(tool, envelope, ctx.allow_mutating)
+    }
+
+    /// Batch execution hook for speculative parallel read-only `VoI` waves.
+    /// Defaults to sequential execution so non-`Sync` custom/WASM executors stay compatible.
+    fn execute_batch(
+        &self,
+        items: &[(&ToolSpec, &DelegateEnvelope, String)],
+        ctx_base: &ExecutionContext<'_>,
+    ) -> Vec<Result<ToolOutput, ProviderError>> {
+        items
+            .iter()
+            .map(|(tool, env, exec_id)| {
+                let item_ctx = ExecutionContext {
+                    allow_mutating: ctx_base.allow_mutating,
+                    execution_id: exec_id,
+                    hooks: ctx_base.hooks,
+                    hook_handler: ctx_base.hook_handler,
+                };
+                self.execute_with_context(tool, env, &item_ctx)
+            })
+            .collect()
     }
 }
