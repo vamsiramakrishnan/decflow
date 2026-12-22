@@ -74,6 +74,34 @@ impl CheckSpec {
         }
     }
 
+    /// The whole question as the frontier model needs it: full instructions, and what each
+    /// label means. `slice_hint` is the short form used to score sections for relevance.
+    pub fn full_question(&self) -> String {
+        match self {
+            CheckSpec::Noul { instructions, .. } => instructions.clone(),
+            CheckSpec::Bipolar {
+                pos_instructions,
+                neg_instructions,
+                pos_label,
+                neg_label,
+                default_label,
+                hint,
+                ..
+            } => {
+                let claim = hint.as_ref().map(|h| format!("{h}\n")).unwrap_or_default();
+                format!(
+                    "{claim}Label `{pos_label}` if yes to: {pos_instructions}\n\
+                     Label `{neg_label}` if yes to: {neg_instructions}\n\
+                     Label `{default_label}` if neither."
+                )
+            }
+            CheckSpec::PermutedChoice { instructions, criteria, .. } => {
+                let labels: Vec<String> = criteria.iter().map(|(k, v)| format!("Label `{k}`: {v}")).collect();
+                format!("{instructions}\n{}", labels.join("\n"))
+            }
+        }
+    }
+
     pub fn slice_hint(&self) -> String {
         match self {
             CheckSpec::Noul { instructions, .. } | CheckSpec::PermutedChoice { instructions, .. } => {

@@ -78,3 +78,16 @@ fn every_kind_of_check_reports_confidence_on_the_same_scale() {
         assert_eq!(r.outcomes["k"].scores["confidence"], 1.0, "{checks}");
     }
 }
+#[test]
+fn the_frontier_sees_the_whole_question_and_what_each_label_means() {
+    let long = format!("{} END_OF_QUESTION", "word ".repeat(100));
+    let unsure = Fast::new(&[("k", 0.5)], &[("k__p0", "a", 0.0)]);
+    let large = Large::new(r#"{"k":"a"}"#);
+    cascade(&CHOICE.replace("'pick'", &format!("'{long}'")), &unsure, &large);
+    let seen = large.1.borrow().clone();
+    assert!(seen.contains("END_OF_QUESTION"), "instructions were cut short");
+    assert!(seen.contains("first meaning") && seen.contains("second meaning"), "labels had no meaning");
+    let large = Large::new(r#"{"k":"yes"}"#);
+    cascade(&YES_NO.replace("'i'", &format!("'{long}'")), &unsure, &large);
+    assert!(large.1.borrow().contains("END_OF_QUESTION"));
+}

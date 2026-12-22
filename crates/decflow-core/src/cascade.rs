@@ -219,7 +219,7 @@ pub fn run_cascade(
         for k in &flagged {
             let desc = check_map
                 .get(k.as_str())
-                .map(|c| c.slice_hint())
+                .map(|c| c.full_question())
                 .unwrap_or_else(|| k.clone());
             hyp_lines.push(format!("  {}: {}", serde_json::to_string(k).unwrap(), serde_json::to_string(&desc).unwrap()));
         }
