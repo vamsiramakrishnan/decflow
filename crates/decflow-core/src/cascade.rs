@@ -83,6 +83,9 @@ pub fn run_cascade(
     if let Some(k) = cfg.min_confidence.keys().find(|k| !pack.checks.iter().any(|c| c.key() == k.as_str())) {
         return Err(ProviderError::Protocol(format!("min_confidence names '{k}', which is not a check in '{}'", pack.name)));
     }
+    if let Some(k) = cfg.escalation_policy.keys().find(|k| !pack.checks.iter().any(|c| c.key() == k.as_str())) {
+        return Err(ProviderError::Protocol(format!("escalation_policy names '{k}', which is not a check in '{}'", pack.name)));
+    }
     let mut telemetry = Telemetry::default();
     let raw_ev_chars = ledger.total_evidence_chars();
     let bypassed = cfg.bypass_above_chars.map(|lim| raw_ev_chars > lim).unwrap_or(false);
@@ -135,9 +138,38 @@ pub fn run_cascade(
             let key = ch.key().to_string();
             let mut fast = read_fast_answer(ch, &res.answers, cfg);
             let confidence = fast.scores.get("confidence").copied().unwrap_or(0.0);
-            if let Some(min) = cfg.min_confidence.get(&key).filter(|min| confidence < **min) {
-                fast.escalate_because
-                    .get_or_insert_with(|| format!("confidence {confidence:.2} is below {min:.2}"));
+            let tension = fast.scores.get("tension").copied();
+            if fast.value != UNRESOLVED {
+                if let Some(rule) = cfg.escalation_policy.get(&key) {
+                    fast.escalate_because = match rule {
+                        crate::spec::EscalationRule::Never => None,
+                        crate::spec::EscalationRule::Always => {
+                            Some("escalation policy is set to always".to_string())
+                        }
+                        crate::spec::EscalationRule::Confidence { threshold } => {
+                            (confidence < *threshold)
+                                .then(|| format!("confidence {confidence:.2} is below {threshold:.2}"))
+                        }
+                        crate::spec::EscalationRule::Tension { threshold } => match tension {
+                            Some(t) => (t >= *threshold)
+                                .then(|| format!("tension {t:.2} is at or above {threshold:.2}")),
+                            None => (confidence < cfg.min_confidence.get(&key).copied().unwrap_or(0.0))
+                                .then(|| format!("tension unavailable; confidence {confidence:.2} fell back")),
+                        },
+                        crate::spec::EscalationRule::Hybrid { min_confidence, max_tension } => {
+                            if tension.is_some_and(|t| t >= *max_tension) {
+                                Some(format!("tension {:.2} is at or above {max_tension:.2}", tension.unwrap_or(0.0)))
+                            } else if confidence < *min_confidence {
+                                Some(format!("confidence {confidence:.2} is below {min_confidence:.2}"))
+                            } else {
+                                None
+                            }
+                        }
+                    };
+                } else if let Some(min) = cfg.min_confidence.get(&key).filter(|min| confidence < **min) {
+                    fast.escalate_because
+                        .get_or_insert_with(|| format!("confidence {confidence:.2} is below {min:.2}"));
+                }
             }
             if fast.escalate_because.is_some() {
                 flagged.push(key.clone());

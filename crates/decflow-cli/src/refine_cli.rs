@@ -63,6 +63,8 @@ fn rows_for(rows: &[Row], check: &str) -> Vec<Row> {
                 input: r.input.clone(),
                 gold: BTreeMap::from([(check.to_string(), gold)]),
                 baseline: BTreeMap::new(),
+                frontier: BTreeMap::new(),
+                tool_outputs: BTreeMap::new(),
                 checks: None,
             })
         })
@@ -74,6 +76,7 @@ fn with_check(pack: &CascadePack, check: &CheckSpec) -> Result<CascadePack> {
     only.checks = vec![check.clone()];
     // Chosen for the old question.
     only.config.min_confidence.clear();
+    only.config.escalation_policy.clear();
     Ok(only)
 }
 
@@ -146,6 +149,7 @@ pub fn exec_refine(args: RefineArgs) -> Result<Value> {
         let (improved, report) = refine_check(&args, &pack, &check, &rows, &kept[key], &provider, &mut telemetry)?;
         if let Some(better) = improved {
             pack.config.min_confidence.remove(key);
+            pack.config.escalation_policy.remove(key);
             for c in pack.checks.iter_mut().filter(|c| c.key() == key) {
                 *c = better.clone();
             }
@@ -279,6 +283,8 @@ mod tests {
             input: String::new(),
             gold: BTreeMap::from([("k".to_string(), label.to_string())]),
             baseline: BTreeMap::new(),
+            frontier: BTreeMap::new(),
+            tool_outputs: BTreeMap::new(),
             checks: None,
         };
         let mut rows: Vec<Row> = (0..88).map(|i| row(i, "common")).collect();

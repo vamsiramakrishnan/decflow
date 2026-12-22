@@ -1,14 +1,19 @@
 use crate::dataset::{load_rows, run_rows, Decision, Row};
 use anyhow::{anyhow, bail, Context, Result};
 use decflow_core::{
-    calibrate_binary_thresholds, choose_min_confidence, confusion_summary, paired_bootstrap_macro_f1,
-    parse_node_pack, NodeRef, ScoredDecision, ThresholdChoice, UNRESOLVED,
+    calibrate_binary_thresholds, choose_escalation_policy, choose_min_confidence,
+    confusion_summary, paired_bootstrap_macro_f1, parse_node_pack, run_router_ctx,
+    sweep_precondition_thresholds, CascadePack, DelegateEnvelope, EvidenceItem, HookChain,
+    MemorySessionStore, NodeRef, PolicyChoice, ProvenanceLedger, ProviderError, RouterPack,
+    RuntimeContext, ScoredDecision, SessionStore, Telemetry, ThresholdChoice, ToolExecutor,
+    ToolOutput, ToolSpec, TradeoffDecision, UNRESOLVED,
 };
-use decflow_providers::{MultiFrontierProvider, VcrMode, VcrProvider};
+use decflow_providers::{CompositeHookHandler, MultiFrontierProvider, VcrMode, VcrProvider};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// Overall chance that a chosen threshold does not meet its error target.
@@ -26,6 +31,9 @@ pub struct EvalArgs {
     pub jobs: usize,
     pub rows_out: Option<PathBuf>,
     pub target_error: Option<f64>,
+    pub cost_ratio: Option<f64>,
+    pub max_escalation: Option<f64>,
+    pub compare_large: bool,
     pub pack_out: Option<PathBuf>,
     pub progress: bool,
 }
@@ -34,8 +42,8 @@ pub fn load_eval_pack(path: &Path) -> Result<NodeRef> {
     let raw = fs::read_to_string(path).with_context(|| format!("reading pack {}", path.display()))?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("toml");
     let node = parse_node_pack(&raw, ext).map_err(|e| anyhow!("{}: {e}", path.display()))?;
-    if !matches!(node, NodeRef::Cascade(_) | NodeRef::Dag(_)) {
-        bail!("{}: only cascade and dag packs can be evaluated", path.display());
+    if !matches!(node, NodeRef::Cascade(_) | NodeRef::Dag(_) | NodeRef::Router(_)) {
+        bail!("{}: only cascade, dag, and router packs can be evaluated", path.display());
     }
     Ok(node)
 }
@@ -48,24 +56,58 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
         if !(t > 0.0 && t < 1.0) {
             bail!("--target-error must be between 0 and 1, for example 0.05");
         }
-        // Old thresholds would hide the decisions the new ones are chosen from.
+    }
+    if let Some(cr) = args.cost_ratio {
+        if !(cr >= 0.0 && cr.is_finite()) {
+            bail!("--cost-ratio must be non-negative and finite, for example 0.05");
+        }
+    }
+    if let Some(me) = args.max_escalation {
+        if !(0.0..=1.0).contains(&me) {
+            bail!("--max-escalation must be between 0 and 1, for example 0.25");
+        }
+    }
+    let adapting = args.target_error.is_some() || args.cost_ratio.is_some() || args.max_escalation.is_some();
+    if let NodeRef::Router(rpack) = node {
+        return exec_router_eval(rpack, &rows, args, adapting);
+    }
+    if adapting {
+        // Old thresholds/policies would hide the decisions the new ones are chosen from.
         match &mut node {
-            NodeRef::Cascade(p) => p.config.min_confidence.clear(),
+            NodeRef::Cascade(p) => {
+                p.config.min_confidence.clear();
+                p.config.escalation_policy.clear();
+            }
             NodeRef::Dag(p) => p.config.min_confidence.clear(),
             _ => {}
         }
     }
-    if args.pack_out.is_some() && !(args.target_error.is_some() && matches!(node, NodeRef::Cascade(_))) {
-        bail!("--pack-out needs --target-error and a cascade pack");
+    if args.pack_out.is_some() && !(adapting && matches!(node, NodeRef::Cascade(_))) {
+        bail!("--pack-out needs --target-error, --cost-ratio, or --max-escalation (or a router pack)");
     }
     let inner = MultiFrontierProvider::from_env().with_defaults(
-        args.frontier_provider,
-        args.frontier_url,
-        args.frontier_auth_env,
+        args.frontier_provider.clone(),
+        args.frontier_url.clone(),
+        args.frontier_auth_env.clone(),
     );
-    let provider = VcrProvider::new(inner, args.vcr_dir, args.vcr_mode);
+    let provider = VcrProvider::new(inner, args.vcr_dir.clone(), args.vcr_mode);
     let t0 = Instant::now();
     let run = run_rows(&node, &rows, &provider, args.jobs, args.progress)?;
+
+    let mut telemetry = run.telemetry.clone();
+    let mut frontier_labels = frontier_labels(&rows);
+    if args.compare_large {
+        if let NodeRef::Cascade(ref cpack) = node {
+            let mut large: CascadePack = cpack.clone();
+            large.config.bypass_above_chars = Some(0);
+            large.config.slice_chunks = false;
+            let lrun = run_rows(&NodeRef::Cascade(large), &rows, &provider, args.jobs, args.progress)?;
+            telemetry.merge(&lrun.telemetry);
+            for d in lrun.decisions {
+                frontier_labels.insert((d.row, d.check), d.final_value);
+            }
+        }
+    }
 
     if let Some(path) = &args.rows_out {
         let lines: Vec<String> = run.decisions.iter().map(serde_json::to_string).collect::<Result<_, _>>()?;
@@ -78,6 +120,7 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
     }
     let baselines = baseline_labels(&rows);
     let mut thresholds: BTreeMap<String, ThresholdChoice> = BTreeMap::new();
+    let mut policies: BTreeMap<String, PolicyChoice> = BTreeMap::new();
     let mut per_check = BTreeMap::new();
     let mut ranked: Vec<(usize, &str, usize)> = Vec::new();
     for (check, decisions) in &by_check {
@@ -86,6 +129,25 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
             let choice = choose_min_confidence(&decisions.iter().map(|d| scored(d)).collect::<Vec<_>>(), target, ALPHA);
             report["threshold"] = serde_json::to_value(&choice)?;
             thresholds.insert(check.to_string(), choice);
+        }
+        if adapting {
+            let tdecs: Vec<TradeoffDecision> = decisions
+                .iter()
+                .map(|d| TradeoffDecision {
+                    group: d.group.clone(),
+                    confidence: d.confidence,
+                    tension: d.scores.get("tension").copied(),
+                    fast_wrong: d.fast != d.gold,
+                    frontier_wrong: frontier_labels
+                        .get(&(d.row.clone(), d.check.clone()))
+                        .map(|fl| fl != &d.gold)
+                        .or_else(|| (d.escalated && d.fast != "bypassed").then(|| d.final_value != d.gold)),
+                    escalated: d.escalated,
+                })
+                .collect();
+            let pol = choose_escalation_policy(&tdecs, args.target_error, args.cost_ratio, args.max_escalation, ALPHA);
+            report["policy"] = serde_json::to_value(&pol)?;
+            policies.insert(check.to_string(), pol);
         }
         ranked.push((errors, check, decisions.len()));
         per_check.insert(check.to_string(), report);
@@ -98,12 +160,29 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
         .collect();
 
     if let (Some(path), NodeRef::Cascade(pack)) = (&args.pack_out, &mut node) {
-        // A check whose target could not be shown is always escalated.
-        pack.config.min_confidence = thresholds
-            .iter()
-            .filter(|(k, _)| pack.checks.iter().any(|c| c.key() == k.as_str()))
-            .map(|(k, t)| (k.clone(), t.min_confidence.unwrap_or(1.1)))
-            .collect();
+        if args.cost_ratio.is_some() || args.max_escalation.is_some() {
+            pack.config.min_confidence.clear();
+            pack.config.escalation_policy = policies
+                .iter()
+                .filter(|(k, _)| pack.checks.iter().any(|c| c.key() == k.as_str()))
+                .map(|(k, p)| (k.clone(), p.rule.clone()))
+                .collect();
+        } else if args.target_error.is_some() {
+            // Preserve backward-compatible min_confidence while also emitting adaptive policy if tension wins.
+            pack.config.min_confidence = thresholds
+                .iter()
+                .filter(|(k, _)| pack.checks.iter().any(|c| c.key() == k.as_str()))
+                .map(|(k, t)| (k.clone(), t.min_confidence.unwrap_or(1.1)))
+                .collect();
+            pack.config.escalation_policy = policies
+                .iter()
+                .filter(|(k, p)| {
+                    pack.checks.iter().any(|c| c.key() == k.as_str())
+                        && matches!(p.rule, decflow_core::EscalationRule::Tension { .. })
+                })
+                .map(|(k, p)| (k.clone(), p.rule.clone()))
+                .collect();
+        }
         fs::write(path, toml::to_string_pretty(pack)?).with_context(|| format!("writing {}", path.display()))?;
     }
 
@@ -116,11 +195,170 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
         "escalated_rows": escalated_rows.len(),
         "elapsed_ms": t0.elapsed().as_millis(),
         "vcr_mode": args.vcr_mode,
-        "telemetry": run.telemetry.rounded(),
+        "telemetry": telemetry.rounded(),
         "totals": routes(&all),
         "questions_by_errors": questions_by_errors,
         "per_check": per_check,
     }))
+}
+
+struct DryRunEvalExecutor {
+    mock_outputs: BTreeMap<String, String>,
+    called: Mutex<Vec<String>>,
+}
+
+impl ToolExecutor for DryRunEvalExecutor {
+    fn execute(&self, tool: &ToolSpec, _env: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
+        if let Ok(mut c) = self.called.lock() {
+            c.push(tool.id.clone());
+        }
+        let ev = self
+            .mock_outputs
+            .get(&tool.id)
+            .cloned()
+            .unwrap_or_else(|| format!("(dry-run) executed {}", tool.id));
+        Ok(ToolOutput {
+            evidence: Some(ev),
+            resolved: BTreeMap::from([(format!("ran_{}", tool.id), json!(true))]),
+        })
+    }
+}
+
+struct DryRunNodeLoader;
+
+impl decflow_core::NodeLoader for DryRunNodeLoader {
+    fn load_node(&self, path: &str) -> Result<NodeRef, ProviderError> {
+        Err(ProviderError::Protocol(format!("nested node '{path}' is not loaded in dry-run router eval")))
+    }
+}
+
+fn exec_router_eval(mut pack: RouterPack, rows: &[Row], args: EvalArgs, _adapting: bool) -> Result<Value> {
+    let inner = MultiFrontierProvider::from_env().with_defaults(
+        args.frontier_provider.clone(),
+        args.frontier_url.clone(),
+        args.frontier_auth_env.clone(),
+    );
+    let provider = VcrProvider::new(inner, args.vcr_dir.clone(), args.vcr_mode);
+    let hook_base = args.pack.parent().unwrap_or_else(|| Path::new("."));
+    let hook_handler = CompositeHookHandler::new()
+        .with_base_dir(hook_base)
+        .with_multi_provider(Arc::new(MultiFrontierProvider::from_env()));
+    let hooks = HookChain::new(pack.hooks.clone());
+    let loader = DryRunNodeLoader;
+    let abstain_label = "NONE_RELEVANT";
+
+    let t0 = Instant::now();
+    let mut telemetry = Telemetry::default();
+    let mut out_rows = Vec::with_capacity(rows.len());
+    let mut sweep_rows = Vec::with_capacity(rows.len());
+    let mut ok = 0usize;
+    let mut v_ok = 0usize;
+    let mut v_n = 0usize;
+    let mut a_ok = 0usize;
+    let mut a_n = 0usize;
+
+    for (i, row) in rows.iter().enumerate() {
+        let id = row.id_or(i);
+        let gold = row
+            .gold
+            .get("tool")
+            .cloned()
+            .or_else(|| row.gold.values().next().cloned())
+            .unwrap_or_else(|| abstain_label.to_string());
+        let mut ledger = ProvenanceLedger::new();
+        ledger.add_evidence(EvidenceItem::new("dataset", row.input.as_str()));
+        let exec = DryRunEvalExecutor {
+            mock_outputs: row.tool_outputs.clone(),
+            called: Mutex::new(Vec::new()),
+        };
+        let mut store = MemorySessionStore::default();
+        let mut rec = decflow_core::SessionRecorder::new(format!("eval_{id}"), &mut store)
+            .map_err(|e| anyhow!(e))?;
+        let res = {
+            let mut ctx = RuntimeContext {
+                decision: &provider,
+                frontier: &provider,
+                executor: &exec,
+                hooks: &hooks,
+                hook_handler: &hook_handler,
+                node_loader: &loader,
+                recorder: Some(&mut rec),
+                session_id: format!("eval_{id}"),
+                depth: 0,
+                active_packs: BTreeSet::new(),
+            };
+            run_router_ctx(&pack, &id, &mut ledger, &[], &mut ctx)?
+        };
+        telemetry.merge(&res.telemetry);
+        let executed = exec.called.lock().map(|v| v.clone()).unwrap_or_default();
+        let pred = executed.first().cloned().unwrap_or_else(|| abstain_label.to_string());
+        let mut min_precond: Option<f64> = None;
+        let mut stage1_tool = pred.clone();
+        for ev in store.load_all().unwrap_or_default() {
+            if ev.kind == "precondition_checked" {
+                if let Some(t) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                    stage1_tool = t.to_string();
+                }
+                if let Some(ms) = ev.payload.get("min_score").and_then(|v| v.as_f64()) {
+                    min_precond = Some(min_precond.map_or(ms, |m| m.min(ms)));
+                }
+            }
+        }
+        let right = pred == gold;
+        if right {
+            ok += 1;
+        }
+        if gold == abstain_label {
+            a_n += 1;
+            if right { a_ok += 1; }
+        } else {
+            v_n += 1;
+            if right { v_ok += 1; }
+        }
+        sweep_rows.push((gold.clone(), stage1_tool.clone(), min_precond));
+        out_rows.push(json!({
+            "row": id,
+            "group": row.group(),
+            "gold": gold,
+            "pred": pred,
+            "stage1_tool": stage1_tool,
+            "min_precondition_score": min_precond,
+            "executed": executed,
+            "escalated": res.escalated,
+        }));
+    }
+
+    if let Some(path) = &args.rows_out {
+        let lines: Vec<String> = out_rows.iter().map(serde_json::to_string).collect::<Result<_, _>>()?;
+        fs::write(path, lines.join("\n") + "\n").with_context(|| format!("writing {}", path.display()))?;
+    }
+
+    let (best_th, curve) = sweep_precondition_thresholds(&sweep_rows, abstain_label);
+    if let Some(path) = &args.pack_out {
+        pack.precondition_threshold = best_th;
+        fs::write(path, toml::to_string_pretty(&pack)?).with_context(|| format!("writing {}", path.display()))?;
+    }
+    let n = rows.len().max(1) as f64;
+    Ok(json!({
+        "pack": pack.name,
+        "pack_kind": "router",
+        "rows": rows.len(),
+        "elapsed_ms": t0.elapsed().as_millis(),
+        "vcr_mode": args.vcr_mode,
+        "telemetry": telemetry.rounded(),
+        "overall_accuracy": (ok as f64 / n * 10000.0).round() / 10000.0,
+        "valid_tool_accuracy": if v_n > 0 { (v_ok as f64 / v_n as f64 * 10000.0).round() / 10000.0 } else { 0.0 },
+        "abstain_accuracy": if a_n > 0 { (a_ok as f64 / a_n as f64 * 10000.0).round() / 10000.0 } else { 0.0 },
+        "recommended_precondition_threshold": best_th,
+        "precondition_curve": curve,
+    }))
+}
+
+fn frontier_labels(rows: &[Row]) -> BTreeMap<(String, String), String> {
+    rows.iter()
+        .enumerate()
+        .flat_map(|(i, r)| r.frontier.iter().map(move |(k, v)| ((r.id_or(i), k.clone()), v.clone())))
+        .collect()
 }
 
 fn scored(d: &Decision) -> ScoredDecision {

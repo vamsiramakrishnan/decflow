@@ -30,9 +30,11 @@ pub use config::{
 pub use dag::{compile_dag, run_dag, DagNode, DagPack, DagResult};
 pub use engine::{run_domain_pack, EngineResult};
 pub use eval::{
-    calibrate_binary_thresholds, choose_min_confidence, confusion_summary, error_upper_bound,
-    paired_bootstrap_macro_f1, sign_test_p, BootstrapResult, CalibrationPoint, CalibrationReport,
-    ConfusionSummary, ScoredDecision, ThresholdChoice,
+    calibrate_binary_thresholds, choose_escalation_policy, choose_min_confidence,
+    choose_tension_threshold, confusion_summary, error_upper_bound, paired_bootstrap_macro_f1,
+    sign_test_p, sweep_precondition_thresholds, BootstrapResult, CalibrationPoint,
+    CalibrationReport, ConfusionSummary, PolicyChoice, PreconditionCurvePoint, ScoredDecision,
+    TensionChoice, ThresholdChoice, TradeoffDecision,
 };
 pub use facts::{apply_rules, FactRule, Facts, RuleOutcome};
 pub use hash::{compute_execution_id, sha256, sha256_hex};
@@ -64,7 +66,7 @@ pub use router::{
 pub use session::{MemorySessionStore, SessionEvent, SessionRecorder, SessionStore};
 pub use spec::{
     parse_pack, required_inputs_from_json_schema, AxisSpec, CascadeConfig, CascadePack, CheckSpec,
-    DomainPackSpec, ExpansionRule, GatePolicy, OnDisagreement, RequiredInputSpec, RouterPack, SlotSpec, ToolKind,
-    ToolSpec, ToolTransport,
+    DomainPackSpec, EscalationRule, ExpansionRule, GatePolicy, OnDisagreement, RequiredInputSpec,
+    RouterPack, SlotSpec, ToolKind, ToolSpec, ToolTransport,
 };
 pub use telemetry::{model_pricing, ApiUsage, CallCost, Telemetry};

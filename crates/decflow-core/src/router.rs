@@ -507,12 +507,20 @@ fn run_router_tracked(
                         st.telemetry.agent_calls += 1;
                     }
                     if !withheld {
+                        let item_opt = logged_evidence(ev, tid);
+                        let trust = item_opt
+                            .as_ref()
+                            .map(|i| i.trust)
+                            .unwrap_or(EvidenceTrust::ExternalUntrusted);
                         if let Some(res_obj) = ev.payload.get("resolved").and_then(|v| v.as_object()) {
                             for (k, v) in res_obj {
                                 st.resolved.insert(k.clone(), v.clone());
                             }
+                            if !res_obj.is_empty() {
+                                st.resolved_trust = st.resolved_trust.max(trust);
+                            }
                         }
-                        if let Some(item) = logged_evidence(ev, tid) {
+                        if let Some(item) = item_opt {
                             ledger.add_evidence(item.with_hint(tid));
                         }
                     }
@@ -531,10 +539,16 @@ fn run_router_tracked(
                         st.remaining_budget -= t.cost;
                     }
                     st.telemetry.tool_calls += 1;
+                    let item_opt = logged_evidence(ev, tid);
+                    let trust = item_opt
+                        .as_ref()
+                        .map(|i| i.trust)
+                        .unwrap_or(EvidenceTrust::ModelDerived);
                     if let Some(sum) = ev.payload.get("summary") {
                         st.resolved.insert(tid.to_string(), sum.clone());
+                        st.resolved_trust = st.resolved_trust.max(trust);
                     }
-                    if let Some(item) = logged_evidence(ev, tid) {
+                    if let Some(item) = item_opt {
                         ledger.add_evidence(item.with_hint(tid));
                     }
                     if let Some(sub_tel) = ev
@@ -556,6 +570,7 @@ fn run_router_tracked(
                     st.telemetry.tool_calls += 1;
                     if let Some(txt) = ev.payload.get("text").and_then(|v| v.as_str()) {
                         st.resolved.insert(tid.to_string(), Value::String(txt.to_string()));
+                        st.resolved_trust = st.resolved_trust.max(EvidenceTrust::ModelDerived);
                     }
                     if let Some(item) = logged_evidence(ev, tid) {
                         ledger.add_evidence(item.with_hint(tid));
@@ -715,6 +730,7 @@ fn run_router_tracked(
                 env,
             );
             let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+            hdec.merge_telemetry(&mut st.telemetry);
             match hdec.action {
                 HookAction::Deny => {
                     let ev = json!({"hook_event": "pre_stop", "action": "deny", "decided_by": hdec.decided_by, "reason": hdec.reason});
@@ -829,7 +845,8 @@ fn run_router_tracked(
                 json!({"step": step, "p_goal_done": p_done, "wave_tools": wave_ids, "stop_reason": stop_reason}),
                 env,
             );
-            let _ = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+            let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+            hdec.merge_telemetry(&mut st.telemetry);
         }
 
         steps.push(RouterStep {
@@ -888,6 +905,12 @@ fn extract_slots(tool: &ToolSpec, answers: &BTreeMap<String, DecisionAnswer>) ->
     args
 }
 
+struct PreconditionOutcome {
+    missing: Vec<String>,
+    scores: BTreeMap<String, f64>,
+    min_score: Option<f64>,
+}
+
 /// Stage-2 precondition verification gate: checks every declared required input and
 /// optional exact-fit/cardinality predicate against LANE 1/LANE 2 in ONE batched call
 /// so intent-matching priors never fabricate missing arguments.
@@ -897,7 +920,7 @@ fn verify_tool_preconditions(
     ledger: &ProvenanceLedger,
     telemetry: &mut Telemetry,
     ctx: &mut RuntimeContext<'_, '_>,
-) -> Result<Vec<String>, ProviderError> {
+) -> Result<PreconditionOutcome, ProviderError> {
     let th = tool.precondition_threshold.unwrap_or(pack.precondition_threshold);
     let mut questions = BTreeMap::new();
     for req in &tool.required_inputs {
@@ -924,7 +947,7 @@ fn verify_tool_preconditions(
         );
     }
     if questions.is_empty() {
-        return Ok(Vec::new());
+        return Ok(PreconditionOutcome { missing: Vec::new(), scores: BTreeMap::new(), min_score: None });
     }
     let input = format!(
         "{}\n\nCANDIDATE_TOOL: {}\nROUTER_GOAL: {}",
@@ -940,23 +963,29 @@ fn verify_tool_preconditions(
     telemetry.record_decision(&pack.decision_model, &res.usage);
 
     let mut missing = Vec::new();
+    let mut scores = BTreeMap::new();
+    let mut min_score: Option<f64> = None;
     for req in &tool.required_inputs {
         let p = res
             .answers
             .get(&format!("req__{}", req.name))
             .map(|a| a.as_noul())
             .unwrap_or(0.0);
+        scores.insert(req.name.clone(), round3(p));
+        min_score = Some(min_score.map_or(p, |m| m.min(p)));
         if p < th {
             missing.push(req.name.clone());
         }
     }
     if tool.verify_exact_fit {
         let p_fit = res.answers.get("exact_fit").map(|a| a.as_noul()).unwrap_or(0.0);
+        scores.insert("exact_fit".to_string(), round3(p_fit));
+        min_score = Some(min_score.map_or(p_fit, |m| m.min(p_fit)));
         if p_fit < th {
             missing.push("exact_fit".to_string());
         }
     }
-    Ok(missing)
+    Ok(PreconditionOutcome { missing, scores, min_score })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -996,6 +1025,7 @@ fn finalize_tool_output(
             env.clone(),
         );
         let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+        hdec.merge_telemetry(&mut st.telemetry);
         match hdec.action {
             HookAction::Deny => {
                 let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "execution_id": exec_id, "decided_by": hdec.decided_by, "reason": hdec.reason});
@@ -1155,7 +1185,21 @@ fn authorize_call<'t>(
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Result<Gate<'t>, ProviderError> {
     let tool = call.tool;
-    let missing = verify_tool_preconditions(pack, tool, ledger, &mut st.telemetry, ctx)?;
+    let precond = verify_tool_preconditions(pack, tool, ledger, &mut st.telemetry, ctx)?;
+    if !precond.scores.is_empty() {
+        let ev = json!({
+            "node": "ToolRouterPrecondition",
+            "step": step,
+            "tool": tool.id,
+            "scores": precond.scores,
+            "min_score": precond.min_score.map(round3),
+            "threshold": tool.precondition_threshold.unwrap_or(pack.precondition_threshold),
+            "passed": precond.missing.is_empty(),
+        });
+        ledger.log(ev.clone());
+        let _ = record(ctx, ledger, "precondition_checked", ev);
+    }
+    let missing = precond.missing;
     if !missing.is_empty() {
         let ev = json!({
             "node": "ToolRouterPrecondition",
@@ -1201,6 +1245,7 @@ fn authorize_call<'t>(
             env.clone(),
         );
         let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+        hdec.merge_telemetry(&mut st.telemetry);
         let ev = json!({"tool": tool.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
         match hdec.action {
             HookAction::Deny => {

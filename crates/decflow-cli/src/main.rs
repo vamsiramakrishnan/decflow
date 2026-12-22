@@ -225,7 +225,7 @@ enum Cmd {
         #[arg(long)]
         hooks: Option<PathBuf>,
     },
-    /// Evaluate a CascadePack or DagPack against a labeled JSONL dataset (paired bootstrap CI vs baseline).
+    /// Evaluate a CascadePack, DagPack, or RouterPack (dry-run) against a labeled JSONL dataset.
     Eval {
         #[arg(long)]
         pack: PathBuf,
@@ -253,7 +253,19 @@ enum Cmd {
         /// automatic answers stay under this error rate (for example 0.05).
         #[arg(long)]
         target_error: Option<f64>,
-        /// Write the pack with the thresholds from --target-error filled in.
+        /// Relative cost of one frontier escalation divided by the cost of one error (e.g. 0.05).
+        /// Enables adaptive cross-validated escalation policy selection (`never` / `confidence` /
+        /// `tension` / `hybrid` / `always`).
+        #[arg(long)]
+        cost_ratio: Option<f64>,
+        /// Maximum fraction of decisions allowed to escalate (0..1) when adapting escalation policy.
+        #[arg(long)]
+        max_escalation: Option<f64>,
+        /// Also run a full large-model-only pass (`bypass_above_chars = 0`) so cost-ratio policy
+        /// adaptation measures actual frontier accuracy rather than assuming the frontier is right.
+        #[arg(long)]
+        compare_large: bool,
+        /// Write the pack with adapted thresholds or escalation policies filled in.
         #[arg(long)]
         pack_out: Option<PathBuf>,
         #[arg(long)]
@@ -1019,11 +1031,12 @@ fn main() -> Result<()> {
         }
         Cmd::Eval {
             pack, dataset, frontier_provider, frontier_url, frontier_auth_env, vcr, vcr_dir, resamples, jobs,
-            rows_out, target_error, pack_out, progress,
+            rows_out, target_error, cost_ratio, max_escalation, compare_large, pack_out, progress,
         } => {
             let out = eval_cli::exec_eval(eval_cli::EvalArgs {
                 pack, dataset, vcr_mode: VcrMode::parse(&vcr), vcr_dir: resolve_vcr_dir(vcr_dir), resamples,
-                frontier_provider, frontier_url, frontier_auth_env, jobs, rows_out, target_error, pack_out, progress,
+                frontier_provider, frontier_url, frontier_auth_env, jobs, rows_out, target_error,
+                cost_ratio, max_escalation, compare_large, pack_out, progress,
             })?;
             println!("{}", serde_json::to_string_pretty(&out)?);
         }

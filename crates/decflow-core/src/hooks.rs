@@ -1,6 +1,7 @@
 use crate::ledger::DelegateEnvelope;
 use crate::provider::ProviderError;
 use crate::spec::ToolTransport;
+use crate::telemetry::Telemetry;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -298,6 +299,18 @@ impl HookDecision {
     pub fn is_explicitly_allowed(&self) -> bool {
         self.action == HookAction::Allow
     }
+
+    /// Merge any `metadata["telemetry"]` emitted by hooks (for example `HookBackend::DecisionPack`)
+    /// into the caller's running `Telemetry` so cost/latency trade-offs reflect hook spend.
+    pub fn merge_telemetry(&self, dst: &mut Telemetry) {
+        for v in &self.trace {
+            if let Some(raw) = v.metadata.get("telemetry") {
+                if let Ok(tel) = serde_json::from_value::<Telemetry>(raw.clone()) {
+                    dst.merge(&tel);
+                }
+            }
+        }
+    }
 }
 
 /// Pure extension point implemented by `CompositeHookHandler` (native), host RPC bridges, or mocks.
@@ -594,5 +607,27 @@ mod tests {
         assert!(matches_outcome_predicate("safe", &m));
         assert!(matches_outcome_predicate("tier=high", &m));
         assert!(!matches_outcome_predicate("tier=low", &m));
+    }
+
+    #[test]
+    fn hook_decision_merges_metadata_telemetry() {
+        let mut t = Telemetry::default();
+        t.decision_calls = 1;
+        t.decision_input_tokens = 400;
+        t.est_usd = 0.00004;
+        let mut v = HookVerdict::deny("ipi_guard", "injection");
+        v.metadata.insert("telemetry".into(), serde_json::to_value(&t).unwrap());
+        let dec = HookDecision {
+            action: HookAction::Deny,
+            decided_by: Some("ipi_guard".into()),
+            reason: Some("injection".into()),
+            modified_payload: None,
+            trace: vec![v],
+        };
+        let mut dst = Telemetry::default();
+        dec.merge_telemetry(&mut dst);
+        assert_eq!(dst.decision_calls, 1);
+        assert_eq!(dst.decision_input_tokens, 400);
+        assert!((dst.est_usd - 0.00004).abs() < 1e-9);
     }
 }

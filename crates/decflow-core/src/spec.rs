@@ -274,6 +274,27 @@ pub struct CascadeConfig {
     /// `decflow eval --target-error` can choose these from labelled data.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub min_confidence: BTreeMap<String, f64>,
+    /// Adaptive per-check escalation rule chosen from labelled data (`never`, `always`,
+    /// `confidence`, `tension`, or `hybrid`). Takes precedence over legacy scalar thresholds
+    /// for that check while still escalating missing/`unresolved` fast answers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub escalation_policy: BTreeMap<String, EscalationRule>,
+}
+
+/// Adaptive per-check rule controlling when a fast answer escalates to the frontier model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum EscalationRule {
+    /// Stay on the fast tier unless the fast answer is missing/unresolved.
+    Never,
+    /// Always escalate to the frontier model.
+    Always,
+    /// Escalate when `scores["confidence"] < threshold`.
+    Confidence { threshold: f64 },
+    /// Escalate when bipolar `scores["tension"] >= threshold`.
+    Tension { threshold: f64 },
+    /// Escalate when either `scores["confidence"] < min_confidence` or `scores["tension"] >= max_tension`.
+    Hybrid { min_confidence: f64, max_tension: f64 },
 }
 
 impl Default for CascadeConfig {
@@ -304,6 +325,7 @@ impl Default for CascadeConfig {
             slice_max_questions_per_call: default_slice_max_q(),
             slice_preamble_anchor: true,
             min_confidence: BTreeMap::new(),
+            escalation_policy: BTreeMap::new(),
         }
     }
 }

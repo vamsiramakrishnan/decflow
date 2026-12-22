@@ -323,6 +323,408 @@ pub fn choose_min_confidence(decisions: &[ScoredDecision], target: f64, alpha: f
     }
 }
 
+const TENSION_LEVELS: [f64; 8] = [1.1, 0.40, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TensionChoice {
+    /// Highest tension threshold whose automatic answers stay under the target error bound,
+    /// or `None` if no tension threshold meets the target.
+    pub max_tension: Option<f64>,
+    pub automatic_share: f64,
+    pub documents: usize,
+    pub documents_with_errors: usize,
+    pub error_upper_bound: f64,
+    pub documents_needed: usize,
+}
+
+/// One fast decision paired with optional bipolar tension and optional frontier error outcome.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TradeoffDecision {
+    pub group: String,
+    pub confidence: f64,
+    pub tension: Option<f64>,
+    pub fast_wrong: bool,
+    pub frontier_wrong: Option<bool>,
+    pub escalated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PolicyChoice {
+    pub rule: crate::spec::EscalationRule,
+    /// Why this rule was chosen (`target_error`, `cost_ratio_cv`, `max_escalation`, or `fallback`).
+    pub objective: String,
+    pub automatic_share: f64,
+    pub escalation_rate: f64,
+    pub expected_error_rate: f64,
+    /// Expected loss = error_rate + cost_ratio * escalation_rate (when cost_ratio is supplied).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_loss: Option<f64>,
+    /// Held-out fold loss (2-fold document-grouped CV) verifying the choice generalizes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cv_loss: Option<f64>,
+    /// Upper error bound on automatic documents (when selected by target_error).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_upper_bound: Option<f64>,
+}
+
+/// Choose the highest bipolar tension threshold (fewest escalations) whose automatic answers
+/// meet `target` with overall error probability `alpha`, counting documents rather than rows.
+pub fn choose_tension_threshold(
+    decisions: &[TradeoffDecision],
+    target: f64,
+    alpha: f64,
+) -> TensionChoice {
+    let alpha = alpha / TENSION_LEVELS.len() as f64;
+    let needed = (alpha.ln() / (1.0 - target.clamp(1e-6, 1.0 - 1e-6)).ln()).ceil() as usize;
+    let have_tension = decisions.iter().any(|d| d.tension.is_some());
+    if !have_tension || decisions.is_empty() {
+        return TensionChoice {
+            max_tension: None,
+            automatic_share: 0.0,
+            documents: decisions.iter().map(|d| &d.group).collect::<std::collections::BTreeSet<_>>().len(),
+            documents_with_errors: 0,
+            error_upper_bound: 1.0,
+            documents_needed: needed,
+        };
+    }
+    for level in TENSION_LEVELS {
+        let accepted: Vec<&TradeoffDecision> = decisions
+            .iter()
+            .filter(|d| !d.escalated && d.tension.is_some_and(|t| t < level))
+            .collect();
+        let mut documents: BTreeMap<&str, bool> = BTreeMap::new();
+        for d in &accepted {
+            *documents.entry(&d.group).or_default() |= d.fast_wrong;
+        }
+        let errors = documents.values().filter(|wrong| **wrong).count();
+        let bound = error_upper_bound(errors, documents.len(), alpha);
+        if !documents.is_empty() && bound <= target {
+            return TensionChoice {
+                max_tension: Some(level),
+                automatic_share: round4(accepted.len() as f64 / decisions.len() as f64),
+                documents: documents.len(),
+                documents_with_errors: errors,
+                error_upper_bound: round4(bound),
+                documents_needed: needed,
+            };
+        }
+    }
+    TensionChoice {
+        max_tension: None,
+        automatic_share: 0.0,
+        documents: decisions.iter().map(|d| &d.group).collect::<std::collections::BTreeSet<_>>().len(),
+        documents_with_errors: 0,
+        error_upper_bound: 1.0,
+        documents_needed: needed,
+    }
+}
+
+fn rule_escalates(rule: &crate::spec::EscalationRule, d: &TradeoffDecision) -> bool {
+    match rule {
+        crate::spec::EscalationRule::Never => false,
+        crate::spec::EscalationRule::Always => true,
+        crate::spec::EscalationRule::Confidence { threshold } => d.confidence < *threshold,
+        crate::spec::EscalationRule::Tension { threshold } => {
+            d.tension.is_some_and(|t| t >= *threshold)
+        }
+        crate::spec::EscalationRule::Hybrid { min_confidence, max_tension } => {
+            d.confidence < *min_confidence || d.tension.is_some_and(|t| t >= *max_tension)
+        }
+    }
+}
+
+fn eval_rule_on(
+    rule: &crate::spec::EscalationRule,
+    rows: &[&TradeoffDecision],
+    cost_ratio: f64,
+) -> (f64, f64, f64) {
+    if rows.is_empty() {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut esc = 0usize;
+    let mut errs = 0usize;
+    for d in rows {
+        let do_esc = rule_escalates(rule, d);
+        if do_esc {
+            esc += 1;
+            let wrong = d.frontier_wrong.unwrap_or(d.fast_wrong);
+            if wrong {
+                errs += 1;
+            }
+        } else if d.fast_wrong {
+            errs += 1;
+        }
+    }
+    let n = rows.len() as f64;
+    let err_rate = errs as f64 / n;
+    let esc_rate = esc as f64 / n;
+    let loss = err_rate + cost_ratio * esc_rate;
+    (err_rate, esc_rate, loss)
+}
+
+fn candidate_rules(has_tension: bool) -> Vec<crate::spec::EscalationRule> {
+    use crate::spec::EscalationRule;
+    let mut rules = vec![EscalationRule::Never, EscalationRule::Always];
+    for c in [0.30, 0.50, 0.70, 0.80, 0.90] {
+        rules.push(EscalationRule::Confidence { threshold: c });
+    }
+    if has_tension {
+        for t in [0.10, 0.15, 0.20, 0.25, 0.30, 0.40] {
+            rules.push(EscalationRule::Tension { threshold: t });
+        }
+        for c in [0.30, 0.50] {
+            for t in [0.20, 0.30] {
+                rules.push(EscalationRule::Hybrid { min_confidence: c, max_tension: t });
+            }
+        }
+    }
+    rules
+}
+
+/// Adaptively choose both escalation signal (`never`, `always`, `confidence`, `tension`, `hybrid`)
+/// and threshold from labelled decisions to match the caller's stated trade-off:
+/// - `cost_ratio = Some(c_frontier / c_error)`: minimizes expected loss `error_rate + cost_ratio * esc_rate`
+///   via deterministic 2-fold document-grouped cross-validation (never overfits to one split).
+/// - `target_error = Some(t)`: compares confidence vs tension Clopper-Pearson bounds and picks the
+///   feasible rule with the lowest escalation rate.
+/// - `max_escalation = Some(m)`: picks the feasible rule within escalation budget `m` with lowest error rate.
+pub fn choose_escalation_policy(
+    decisions: &[TradeoffDecision],
+    target_error: Option<f64>,
+    cost_ratio: Option<f64>,
+    max_escalation: Option<f64>,
+    alpha: f64,
+) -> PolicyChoice {
+    use crate::spec::EscalationRule;
+    let all_refs: Vec<&TradeoffDecision> = decisions.iter().collect();
+    let has_tension = decisions.iter().any(|d| d.tension.is_some());
+    if decisions.is_empty() {
+        return PolicyChoice {
+            rule: EscalationRule::Always,
+            objective: "empty".into(),
+            automatic_share: 0.0,
+            escalation_rate: 1.0,
+            expected_error_rate: 0.0,
+            expected_loss: None,
+            cv_loss: None,
+            error_upper_bound: Some(1.0),
+        };
+    }
+
+    if let Some(cr) = cost_ratio {
+        let cr = cr.max(0.0);
+        let rules = candidate_rules(has_tension);
+        // Deterministic 2-fold split grouped by document so thresholds cannot overfit.
+        let mut groups: Vec<&str> = decisions.iter().map(|d| d.group.as_str()).collect();
+        groups.sort();
+        groups.dedup();
+        let fold_a_groups: std::collections::BTreeSet<&str> = groups
+            .iter()
+            .copied()
+            .filter(|g| (crate::hash::sha256(g.as_bytes())[0] & 1) == 0)
+            .collect();
+        let fold_a: Vec<&TradeoffDecision> = all_refs.iter().copied().filter(|d| fold_a_groups.contains(d.group.as_str())).collect();
+        let fold_b: Vec<&TradeoffDecision> = all_refs.iter().copied().filter(|d| !fold_a_groups.contains(d.group.as_str())).collect();
+
+        let pick_best = |subset: &[&TradeoffDecision]| -> &EscalationRule {
+            rules
+                .iter()
+                .min_by(|r1, r2| {
+                    let (_, e1, l1) = eval_rule_on(r1, subset, cr);
+                    let (_, e2, l2) = eval_rule_on(r2, subset, cr);
+                    l1.partial_cmp(&l2)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| e1.partial_cmp(&e2).unwrap_or(std::cmp::Ordering::Equal))
+                })
+                .unwrap_or(&rules[0])
+        };
+
+        let cv_loss = if !fold_a.is_empty() && !fold_b.is_empty() {
+            let best_for_b = pick_best(&fold_a);
+            let best_for_a = pick_best(&fold_b);
+            let (_, _, loss_b) = eval_rule_on(best_for_b, &fold_b, cr);
+            let (_, _, loss_a) = eval_rule_on(best_for_a, &fold_a, cr);
+            let w_a = fold_a.len() as f64 / decisions.len() as f64;
+            let w_b = fold_b.len() as f64 / decisions.len() as f64;
+            Some(round4(w_a * loss_a + w_b * loss_b))
+        } else {
+            None
+        };
+
+        let chosen = pick_best(&all_refs).clone();
+        let (_err_rate, _esc_rate, loss) = eval_rule_on(&chosen, &all_refs, cr);
+        // Require CV-checked improvement over Never only when folds exist; otherwise use in-sample loss.
+        let (_, _, never_loss) = eval_rule_on(&EscalationRule::Never, &all_refs, cr);
+        let final_rule = if cv_loss.is_some_and(|cv| cv > never_loss + 1e-9) {
+            EscalationRule::Never
+        } else if loss > never_loss + 1e-9 {
+            EscalationRule::Never
+        } else {
+            chosen
+        };
+        let (ferr, fesc, floss) = eval_rule_on(&final_rule, &all_refs, cr);
+        return PolicyChoice {
+            rule: final_rule,
+            objective: "cost_ratio_cv".into(),
+            automatic_share: round4(1.0 - fesc),
+            escalation_rate: round4(fesc),
+            expected_error_rate: round4(ferr),
+            expected_loss: Some(round4(floss)),
+            cv_loss,
+            error_upper_bound: None,
+        };
+    }
+
+    if let Some(budget) = max_escalation {
+        let budget = budget.clamp(0.0, 1.0);
+        let rules = candidate_rules(has_tension);
+        let mut best: Option<(EscalationRule, f64, f64)> = None;
+        for r in rules {
+            let (err, esc, _) = eval_rule_on(&r, &all_refs, 0.0);
+            if esc <= budget + 1e-9 {
+                let better = match &best {
+                    None => true,
+                    Some((_, berr, besc)) => err < *berr - 1e-9 || ((err - *berr).abs() <= 1e-9 && esc < *besc),
+                };
+                if better {
+                    best = Some((r, err, esc));
+                }
+            }
+        }
+        let (rule, err, esc) = best.unwrap_or((EscalationRule::Never, eval_rule_on(&EscalationRule::Never, &all_refs, 0.0).0, 0.0));
+        return PolicyChoice {
+            rule,
+            objective: "max_escalation".into(),
+            automatic_share: round4(1.0 - esc),
+            escalation_rate: round4(esc),
+            expected_error_rate: round4(err),
+            expected_loss: None,
+            cv_loss: None,
+            error_upper_bound: None,
+        };
+    }
+
+    if let Some(target) = target_error {
+        let scored: Vec<ScoredDecision> = decisions
+            .iter()
+            .map(|d| ScoredDecision {
+                group: d.group.clone(),
+                confidence: d.confidence,
+                wrong: d.fast_wrong,
+                escalated: d.escalated,
+            })
+            .collect();
+        // Split alpha across both confidence and tension families when tension is present.
+        let family_alpha = if has_tension { alpha / 2.0 } else { alpha };
+        let cc = choose_min_confidence(&scored, target, family_alpha);
+        let tc = if has_tension {
+            Some(choose_tension_threshold(decisions, target, family_alpha))
+        } else {
+            None
+        };
+        let conf_opt = cc.min_confidence.map(|lvl| {
+            let rule = if lvl <= 0.0 { EscalationRule::Never } else { EscalationRule::Confidence { threshold: lvl } };
+            (rule, cc.automatic_share, cc.error_upper_bound)
+        });
+        let tens_opt = tc.and_then(|t| {
+            t.max_tension.map(|lvl| {
+                let rule = if lvl > 1.0 { EscalationRule::Never } else { EscalationRule::Tension { threshold: lvl } };
+                (rule, t.automatic_share, t.error_upper_bound)
+            })
+        });
+        let winner = match (conf_opt, tens_opt) {
+            (Some(c), Some(t)) => {
+                if t.1 > c.1 { t } else { c }
+            }
+            (Some(c), None) => c,
+            (None, Some(t)) => t,
+            (None, None) => (EscalationRule::Always, 0.0, 1.0),
+        };
+        let (err, esc, _) = eval_rule_on(&winner.0, &all_refs, 0.0);
+        return PolicyChoice {
+            rule: winner.0,
+            objective: "target_error".into(),
+            automatic_share: round4(winner.1),
+            escalation_rate: round4(esc),
+            expected_error_rate: round4(err),
+            expected_loss: None,
+            cv_loss: None,
+            error_upper_bound: Some(round4(winner.2)),
+        };
+    }
+
+    let (err, _, _) = eval_rule_on(&EscalationRule::Never, &all_refs, 0.0);
+    PolicyChoice {
+        rule: EscalationRule::Never,
+        objective: "default".into(),
+        automatic_share: 1.0,
+        escalation_rate: 0.0,
+        expected_error_rate: round4(err),
+        expected_loss: None,
+        cv_loss: None,
+        error_upper_bound: None,
+    }
+}
+
+/// One point on a ToolRouter precondition-threshold trade-off curve.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PreconditionCurvePoint {
+    pub threshold: f64,
+    pub overall_accuracy: f64,
+    pub valid_tool_accuracy: f64,
+    pub abstain_accuracy: f64,
+    pub abstained: usize,
+}
+
+/// Evaluate how changing `precondition_threshold` trades off valid-tool recall against
+/// abstention precision using `(gold_tool, stage1_tool, min_precond_score)` records with zero
+/// extra model calls. `abstain_label` identifies cases where abstaining is expected (e.g. `NONE_RELEVANT`).
+pub fn sweep_precondition_thresholds(
+    rows: &[(String, String, Option<f64>)],
+    abstain_label: &str,
+) -> (f64, Vec<PreconditionCurvePoint>) {
+    let levels = [0.0, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 1.01];
+    let mut curve = Vec::with_capacity(levels.len());
+    let mut best_th = 0.50;
+    let mut best_acc = -1.0;
+    for th in levels {
+        let (mut ok, mut v_ok, mut v_n, mut a_ok, mut a_n, mut abst) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+        for (gold, s1, min_p) in rows {
+            let pred = if s1 == abstain_label || min_p.is_some_and(|p| p < th) {
+                abst += 1;
+                abstain_label
+            } else {
+                s1.as_str()
+            };
+            let right = pred == gold;
+            if right {
+                ok += 1;
+            }
+            if gold == abstain_label {
+                a_n += 1;
+                if right { a_ok += 1; }
+            } else {
+                v_n += 1;
+                if right { v_ok += 1; }
+            }
+        }
+        let n = rows.len().max(1) as f64;
+        let acc = ok as f64 / n;
+        if acc > best_acc + 1e-9 || ((acc - best_acc).abs() <= 1e-9 && th < best_th) {
+            best_acc = acc;
+            best_th = th;
+        }
+        curve.push(PreconditionCurvePoint {
+            threshold: th,
+            overall_accuracy: round4(acc),
+            valid_tool_accuracy: round4(if v_n > 0 { v_ok as f64 / v_n as f64 } else { 0.0 }),
+            abstain_accuracy: round4(if a_n > 0 { a_ok as f64 / a_n as f64 } else { 0.0 }),
+            abstained: abst,
+        });
+    }
+    (best_th, curve)
+}
+
 /// Exact one-sided sign test: the chance of at least `better` improvements among
 /// `better + worse` changed documents if the change made no difference.
 pub fn sign_test_p(better: usize, worse: usize) -> f64 {
@@ -413,5 +815,71 @@ mod tests {
         assert_eq!(rep.n, 6);
         assert!((rep.best_f1 - 1.0).abs() < 1e-6);
         assert!((0.30..=0.45).contains(&rep.best_f1_threshold));
+    }
+
+    #[test]
+    fn tension_threshold_beats_confidence_when_ambiguity_is_legitimate() {
+        let mut rows = Vec::new();
+        for i in 0..180 {
+            rows.push(TradeoffDecision {
+                group: format!("ambig_{i}"),
+                confidence: 0.25, // low scalar confidence, yet genuinely right!
+                tension: Some(0.08),
+                fast_wrong: false,
+                frontier_wrong: Some(true),
+                escalated: false,
+            });
+        }
+        for i in 0..20 {
+            rows.push(TradeoffDecision {
+                group: format!("conflict_{i}"),
+                confidence: 0.65,
+                tension: Some(0.32),
+                fast_wrong: true,
+                frontier_wrong: Some(false),
+                escalated: false,
+            });
+        }
+        let pol = choose_escalation_policy(&rows, Some(0.05), None, None, 0.05);
+        assert!(matches!(pol.rule, crate::spec::EscalationRule::Tension { threshold } if threshold <= 0.30), "{pol:?}");
+        assert!(pol.automatic_share >= 0.89, "{pol:?}");
+
+        let cost_pol = choose_escalation_policy(&rows, None, Some(0.05), None, 0.05);
+        assert!(matches!(cost_pol.rule, crate::spec::EscalationRule::Tension { .. }), "{cost_pol:?}");
+        assert!(cost_pol.cv_loss.is_some());
+    }
+
+    #[test]
+    fn cost_ratio_picks_never_when_frontier_does_not_beat_fast() {
+        let rows: Vec<TradeoffDecision> = (0..60)
+            .map(|i| TradeoffDecision {
+                group: format!("d{i}"),
+                confidence: if i % 2 == 0 { 0.3 } else { 0.9 },
+                tension: Some(0.25),
+                fast_wrong: i < 6,
+                frontier_wrong: Some(i < 6),
+                escalated: false,
+            })
+            .collect();
+        let pol = choose_escalation_policy(&rows, None, Some(0.05), None, 0.05);
+        assert_eq!(pol.rule, crate::spec::EscalationRule::Never);
+        assert_eq!(pol.escalation_rate, 0.0);
+    }
+
+    #[test]
+    fn sweep_precondition_finds_best_tradeoff() {
+        let rows = vec![
+            ("tool_a".into(), "tool_a".into(), Some(0.92)),
+            ("tool_a".into(), "tool_a".into(), Some(0.75)),
+            ("NONE_RELEVANT".into(), "tool_a".into(), Some(0.35)),
+            ("NONE_RELEVANT".into(), "tool_a".into(), Some(0.45)),
+            ("NONE_RELEVANT".into(), "NONE_RELEVANT".into(), None),
+        ];
+        let (best_th, curve) = sweep_precondition_thresholds(&rows, "NONE_RELEVANT");
+        assert!((0.50..=0.70).contains(&best_th), "best_th={best_th} curve={curve:?}");
+        let pt = curve.iter().find(|p| p.threshold == best_th).unwrap();
+        assert_eq!(pt.overall_accuracy, 1.0);
+        assert_eq!(pt.valid_tool_accuracy, 1.0);
+        assert_eq!(pt.abstain_accuracy, 1.0);
     }
 }

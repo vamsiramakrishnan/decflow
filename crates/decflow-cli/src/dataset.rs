@@ -27,6 +27,12 @@ pub struct Row {
     /// Another system's labels, to compare against.
     #[serde(default)]
     pub baseline: BTreeMap<String, String>,
+    /// Optional frontier/large-model labels per check (for cost-aware policy adaptation).
+    #[serde(default)]
+    pub frontier: BTreeMap<String, String>,
+    /// Optional mock tool outputs for dry-run `RouterPack` evaluation (`tool_id -> evidence text`).
+    #[serde(default)]
+    pub tool_outputs: BTreeMap<String, String>,
     /// Checks to run on this row. All of them if absent.
     #[serde(default)]
     pub checks: Option<Vec<String>>,

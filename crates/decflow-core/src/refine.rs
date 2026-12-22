@@ -52,7 +52,8 @@ The expert labels are correct. The question may not ask what the experts labelle
 separates the labels, using the words of the documents. Then propose up to {candidates} better versions, \
 most promising first. Each is one of:\n\
 - \"reworded\": a clearer question, with what each label means.\n\
-- \"composed\": a direct question, plus 1 to 6 smaller yes/no facts, plus rules that turn the facts into a label.\n\n\
+- \"composed\": a direct question, plus 1 to 6 smaller yes/no facts, plus rules that turn the facts into a label.\n\
+- \"tension\": (for 3+ label checks with genuine ambiguity/conflict) a question plus two opposite yes/no conflict probes (\"tension_pos\" and \"tension_neg\") so conflicting evidence escalates while clear ambiguity stays fast.\n\n\
 Requirements:\n\
 - Use exactly these labels: \"{labels}\".\n\
 - Write for documents you have not seen. Do not use names, dates, amounts or clause numbers from these documents.\n\
@@ -62,6 +63,7 @@ Requirements:\n\
 Output ONLY this JSON:\n\
 {{\"diagnosis\": \"one or two sentences\", \"candidates\": [\n\
   {{\"kind\": \"reworded\", \"instructions\": \"...\", \"criteria\": {{\"<label>\": \"<meaning>\"}}}},\n\
+  {{\"kind\": \"tension\", \"instructions\": \"...\", \"criteria\": {{\"<label>\": \"<meaning>\"}}, \"tension_pos\": \"<yes/no affirmative probe>\", \"tension_neg\": \"<yes/no counter-evidence probe>\"}},\n\
   {{\"kind\": \"composed\", \"instructions\": \"...\", \"criteria\": {{\"<label>\": \"<meaning>\"}}, \
 \"facts\": {{\"<fact_name>\": \"<yes/no question>\"}}, \"rules\": [{{\"when\": {{\"<fact_name>\": true}}, \"label\": \"<label>\"}}]}}\n\
 ]}}",
@@ -81,6 +83,10 @@ struct Proposal {
     facts: BTreeMap<String, String>,
     #[serde(default)]
     rules: Vec<FactRule>,
+    #[serde(default)]
+    tension_pos: Option<String>,
+    #[serde(default)]
+    tension_neg: Option<String>,
 }
 
 /// Read the model's reply. Proposals that change the labels or break the rules are dropped.
@@ -122,6 +128,44 @@ fn to_check(check: &CheckSpec, p: Proposal) -> Result<CheckSpec, String> {
             CheckSpec::Noul { key, instructions: p.instructions, threshold: *threshold }
         }
         ("reworded", _) => {
+            let (n_orders, seed, tpos, tneg, tth, tonly) = match check {
+                CheckSpec::PermutedChoice {
+                    n_orders,
+                    seed,
+                    tension_pos_instructions,
+                    tension_neg_instructions,
+                    tension_threshold,
+                    tension_only,
+                    ..
+                } => (
+                    *n_orders,
+                    *seed,
+                    tension_pos_instructions.clone(),
+                    tension_neg_instructions.clone(),
+                    *tension_threshold,
+                    *tension_only,
+                ),
+                _ => (1, 42, None, None, None, true),
+            };
+            CheckSpec::PermutedChoice {
+                key,
+                instructions: p.instructions,
+                criteria: p.criteria,
+                n_orders,
+                seed,
+                tension_pos_instructions: tpos,
+                tension_neg_instructions: tneg,
+                tension_threshold: tth,
+                tension_only: tonly,
+            }
+        }
+        ("tension", _) => {
+            let (Some(pos), Some(neg)) = (
+                p.tension_pos.filter(|s| !s.trim().is_empty()),
+                p.tension_neg.filter(|s| !s.trim().is_empty()),
+            ) else {
+                return Err("tension proposal needs both tension_pos and tension_neg".into());
+            };
             let (n_orders, seed) = match check {
                 CheckSpec::PermutedChoice { n_orders, seed, .. } => (*n_orders, *seed),
                 _ => (1, 42),
@@ -132,10 +176,10 @@ fn to_check(check: &CheckSpec, p: Proposal) -> Result<CheckSpec, String> {
                 criteria: p.criteria,
                 n_orders,
                 seed,
-                tension_pos_instructions: None,
-                tension_neg_instructions: None,
-                tension_threshold: None,
-                tension_only: false,
+                tension_pos_instructions: Some(pos),
+                tension_neg_instructions: Some(neg),
+                tension_threshold: Some(0.20),
+                tension_only: true,
             }
         }
         ("composed", _) => CheckSpec::Composed {
@@ -265,5 +309,32 @@ mod tests {
         let one_doc: Vec<_> = (0..10).map(|_| ("d".to_string(), true, false)).collect();
         let v = judge(&one_doc, 0.05);
         assert_eq!((v.documents_better, v.errors_before, v.accepted), (1, 10, false));
+    }
+
+    #[test]
+    fn tension_proposals_parse_and_reword_preserves_tension() {
+        let reply = r#"{"diagnosis":"ambiguity","candidates":[
+            {"kind":"tension","instructions":"q","criteria":{"a":"A","b":"B","c":"C"},
+             "tension_pos":"yes?","tension_neg":"no?"},
+            {"kind":"tension","instructions":"q","criteria":{"a":"A","b":"B","c":"C"},"tension_pos":"only one"}
+        ]}"#;
+        let base = check("kind='permuted_choice'\ninstructions='old'\ncriteria={a='A',b='B',c='C'}");
+        let p = parse_proposals(&base, reply, 5);
+        assert_eq!((p.candidates.len(), p.rejected.len()), (1, 1), "{:?}", p.rejected);
+        let tension_check = &p.candidates[0];
+        assert!(matches!(tension_check, CheckSpec::PermutedChoice { tension_only: true, tension_pos_instructions: Some(_), .. }));
+
+        let reword = r#"{"candidates":[{"kind":"reworded","instructions":"better","criteria":{"a":"A","b":"B","c":"C"}}]}"#;
+        let p2 = parse_proposals(tension_check, reword, 2);
+        assert_eq!(p2.candidates.len(), 1);
+        assert!(matches!(
+            &p2.candidates[0],
+            CheckSpec::PermutedChoice {
+                tension_only: true,
+                tension_pos_instructions: Some(pos),
+                tension_neg_instructions: Some(neg),
+                ..
+            } if pos == "yes?" && neg == "no?"
+        ));
     }
 }
