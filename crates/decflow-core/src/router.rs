@@ -5,7 +5,7 @@ use crate::hash::compute_execution_id;
 use crate::hooks::{
     HookAction, HookChain, HookContext, HookEventKind, HookHandler, StaticHookHandler,
 };
-use crate::ledger::{EvidenceItem, ProvenanceLedger, UNABLE_TO_DETERMINE};
+use crate::ledger::{DelegateEnvelope, EvidenceItem, ProvenanceLedger, UNABLE_TO_DETERMINE};
 use crate::provider::{
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
     FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
@@ -369,21 +369,18 @@ pub fn run_router_ctx(
     resume_events: &[SessionEvent],
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Result<RouterResult, ProviderError> {
-    let mut visited: BTreeSet<String> = BTreeSet::new();
-    let mut history: Vec<String> = Vec::new();
-    let mut resolved: BTreeMap<String, Value> = BTreeMap::new();
-    let mut escalated: Vec<String> = Vec::new();
+    let mut st = RunState {
+        remaining_budget: pack.budget,
+        ..Default::default()
+    };
     let mut steps: Vec<RouterStep> = Vec::new();
-    let mut telemetry = Telemetry::default();
-    let mut remaining_budget = pack.budget;
-    let mut blocked_tools: BTreeSet<String> = BTreeSet::new();
 
     // Fast-forward durable events on --resume (never re-runs completed tools!).
     for ev in resume_events {
         match ev.kind.as_str() {
             "router_step" => {
                 if let Some(u) = ev.payload.get("usage") {
-                    merge_usage_json(&mut telemetry, true, u);
+                    merge_usage_json(&mut st.telemetry, true, u);
                 }
                 let p_done = ev.payload.get("p_goal_done").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let chosen = ev.payload.get("chosen_tool").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -407,18 +404,18 @@ pub fn run_router_ctx(
             }
             "tool_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
-                    visited.insert(tid.to_string());
-                    history.push(tid.to_string());
+                    st.visited.insert(tid.to_string());
+                    st.history.push(tid.to_string());
                     if let Some(t) = pack.tools.iter().find(|x| x.id == tid) {
-                        remaining_budget -= t.cost;
+                        st.remaining_budget -= t.cost;
                     }
-                    telemetry.tool_calls += 1;
+                    st.telemetry.tool_calls += 1;
                     if ev.payload.get("is_agent").and_then(|v| v.as_bool()).unwrap_or(false) {
-                        telemetry.agent_calls += 1;
+                        st.telemetry.agent_calls += 1;
                     }
                     if let Some(res_obj) = ev.payload.get("resolved").and_then(|v| v.as_object()) {
                         for (k, v) in res_obj {
-                            resolved.insert(k.clone(), v.clone());
+                            st.resolved.insert(k.clone(), v.clone());
                         }
                     }
                     if let Some(txt) = ev.payload.get("evidence").and_then(|v| v.as_str()) {
@@ -429,19 +426,19 @@ pub fn run_router_ctx(
             }
             "hook_denied" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
-                    blocked_tools.insert(tid.to_string());
+                    st.blocked_tools.insert(tid.to_string());
                 }
             }
             "self_recurse_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
-                    visited.insert(tid.to_string());
-                    history.push(tid.to_string());
+                    st.visited.insert(tid.to_string());
+                    st.history.push(tid.to_string());
                     if let Some(t) = pack.tools.iter().find(|x| x.id == tid) {
-                        remaining_budget -= t.cost;
+                        st.remaining_budget -= t.cost;
                     }
-                    telemetry.tool_calls += 1;
+                    st.telemetry.tool_calls += 1;
                     if let Some(sum) = ev.payload.get("summary") {
-                        resolved.insert(tid.to_string(), sum.clone());
+                        st.resolved.insert(tid.to_string(), sum.clone());
                     }
                     if let Some(txt) = ev.payload.get("evidence").and_then(|v| v.as_str()) {
                         let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(tid);
@@ -452,25 +449,25 @@ pub fn run_router_ctx(
                         .get("telemetry")
                         .and_then(|v| serde_json::from_value::<Telemetry>(v.clone()).ok())
                     {
-                        telemetry.merge(&sub_tel);
+                        st.telemetry.merge(&sub_tel);
                     }
                 }
             }
             "frontier_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
-                    visited.insert(tid.to_string());
-                    history.push(tid.to_string());
+                    st.visited.insert(tid.to_string());
+                    st.history.push(tid.to_string());
                     if let Some(t) = pack.tools.iter().find(|x| x.id == tid) {
-                        remaining_budget -= t.cost;
+                        st.remaining_budget -= t.cost;
                     }
-                    telemetry.tool_calls += 1;
+                    st.telemetry.tool_calls += 1;
                     if let Some(txt) = ev.payload.get("text").and_then(|v| v.as_str()) {
-                        resolved.insert(tid.to_string(), Value::String(txt.to_string()));
+                        st.resolved.insert(tid.to_string(), Value::String(txt.to_string()));
                         let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(tid);
                         ledger.add_evidence(EvidenceItem::new(src, txt).with_hint(tid));
                     }
                     if let Some(u) = ev.payload.get("usage") {
-                        merge_usage_json(&mut telemetry, false, u);
+                        merge_usage_json(&mut st.telemetry, false, u);
                     }
                 }
             }
@@ -483,12 +480,12 @@ pub fn run_router_ctx(
         let legal: Vec<&ToolSpec> = pack
             .tools
             .iter()
-            .filter(|t| t.repeatable || !visited.contains(&t.id))
-            .filter(|t| !blocked_tools.contains(&t.id))
-            .filter(|t| t.cost <= remaining_budget)
+            .filter(|t| t.repeatable || !st.visited.contains(&t.id))
+            .filter(|t| !st.blocked_tools.contains(&t.id))
+            .filter(|t| t.cost <= st.remaining_budget)
             .filter(|t| pack.allow_mutating || !t.mutating)
-            .filter(|t| history.len() >= t.min_prior_tools)
-            .filter(|t| t.requires_tools.iter().all(|r| visited.contains(r)))
+            .filter(|t| st.history.len() >= t.min_prior_tools)
+            .filter(|t| t.requires_tools.iter().all(|r| st.visited.contains(r)))
             .collect();
 
         if legal.is_empty() {
@@ -518,10 +515,10 @@ pub fn run_router_ctx(
                 .to_string()
         });
 
-        let hist_str = if history.is_empty() {
+        let hist_str = if st.history.is_empty() {
             "(none)".to_string()
         } else {
-            history.join(", ")
+            st.history.join(", ")
         };
 
         // Single-prefill coalesced batch: __goal_done__ + __next_tool__ + closed-set parameter slots!
@@ -577,7 +574,7 @@ pub fn run_router_ctx(
             input: stable_input,
             questions,
         })?;
-        let cost = telemetry.record_decision(&pack.decision_model, &res.usage);
+        let cost = st.telemetry.record_decision(&pack.decision_model, &res.usage);
 
         let p_done = res
             .answers
@@ -598,7 +595,7 @@ pub fn run_router_ctx(
         } else if chosen_id == "stop" {
             Some("tool_stop".to_string())
         } else if chosen_id == "escalate_human" {
-            escalated.push(pack.name.clone());
+            st.escalated.push(pack.name.clone());
             Some("escalate_human".to_string())
         } else {
             None
@@ -608,14 +605,14 @@ pub fn run_router_ctx(
         if matches!(stop_reason.as_deref(), Some("goal_satisfied") | Some("tool_stop"))
             && ctx.hooks.has_matching(HookEventKind::PreStop, None, None, false)
         {
-            let env = ledger.delegate_envelope(input_id, "readonly", &resolved);
+            let env = ledger.delegate_envelope(input_id, "readonly", &st.resolved);
             let hctx = HookContext::new(
                 HookEventKind::PreStop,
                 None,
                 None,
                 false,
                 None,
-                json!({"stop_reason": stop_reason, "executed": history, "p_goal_done": p_done}),
+                json!({"stop_reason": stop_reason, "executed": st.history, "p_goal_done": p_done}),
                 env,
             );
             let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
@@ -652,31 +649,16 @@ pub fn run_router_ctx(
                                 stop_reason: None,
                                 wave_tools: vec![tid.clone()],
                             });
-                            let args = extract_slots(t, &res.answers);
-                            let exec_id = compute_execution_id(&ctx.session_id, step, &tid, &serde_json::to_string(&args).unwrap_or_default());
-                            execute_single_tool(
-                                pack,
-                                input_id,
-                                step,
-                                t,
-                                args,
-                                exec_id,
-                                ledger,
-                                &mut visited,
-                                &mut blocked_tools,
-                                &mut history,
-                                &mut resolved,
-                                &mut escalated,
-                                &mut telemetry,
-                                &mut remaining_budget,
-                                ctx,
-                            )?;
+                            let calls = vec![ToolCall::new(&ctx.session_id, step, t, &res.answers)];
+                            if dispatch_tools(pack, input_id, step, calls, ledger, &mut st, ctx)? == Flow::Stop {
+                                break;
+                            }
                             continue;
                         }
                     }
                 }
                 HookAction::EscalateHuman => {
-                    escalated.push(pack.name.clone());
+                    st.escalated.push(pack.name.clone());
                     stop_reason = Some("escalate_human".to_string());
                 }
                 HookAction::Allow | HookAction::Defer => {}
@@ -694,7 +676,7 @@ pub fn run_router_ctx(
                     && !primary.mutating
                     && pack.max_wave_size > 1
                 {
-                    let mut budget_left = remaining_budget - primary.cost;
+                    let mut budget_left = st.remaining_budget - primary.cost;
                     let mut extras: Vec<(&ToolSpec, f64)> = legal
                         .iter()
                         .copied()
@@ -744,7 +726,7 @@ pub fn run_router_ctx(
 
         // `on_step` read-only audit sink.
         if ctx.hooks.has_matching(HookEventKind::OnStep, None, None, false) {
-            let env = ledger.delegate_envelope(input_id, "readonly", &resolved);
+            let env = ledger.delegate_envelope(input_id, "readonly", &st.resolved);
             let hctx = HookContext::new(
                 HookEventKind::OnStep,
                 Some(chosen_id.clone()),
@@ -770,132 +752,11 @@ pub fn run_router_ctx(
             break;
         }
 
-        if selected.len() > 1 {
-            // Parallel read-only wave with `pre_tool_call` / `post_tool_call` hooks on every member!
-            let mut prepared: Vec<(&ToolSpec, crate::ledger::DelegateEnvelope, String, BTreeMap<String, Value>)> = Vec::new();
-            for t in selected {
-                let args = extract_slots(t, &res.answers);
-                let canon_args = serde_json::to_string(&args).unwrap_or_default();
-                let exec_id = compute_execution_id(&ctx.session_id, step, &t.id, &canon_args);
-                let env = ledger
-                    .delegate_envelope(input_id, "readonly", &resolved)
-                    .with_execution_id(exec_id.clone())
-                    .with_args(args.clone());
-                let hctx = HookContext::new(
-                    HookEventKind::PreToolCall,
-                    Some(t.id.clone()),
-                    Some(t.transport.clone()),
-                    false,
-                    Some(exec_id.clone()),
-                    json!({"args": args, "cost": t.cost}),
-                    env.clone(),
-                );
-                let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
-                match hdec.action {
-                    HookAction::Deny => {
-                        blocked_tools.insert(t.id.clone());
-                        let ev = json!({"tool": t.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
-                        ledger.log(ev.clone());
-                        if let Some(rec) = ctx.recorder.as_deref_mut() {
-                            let _ = rec.emit("hook_denied", ev);
-                        }
-                    }
-                    HookAction::EscalateHuman => {
-                        escalated.push(t.id.clone());
-                        let ev = json!({"tool": t.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
-                        ledger.log(ev.clone());
-                        if let Some(rec) = ctx.recorder.as_deref_mut() {
-                            let _ = rec.emit("hook_escalated", ev);
-                        }
-                    }
-                    HookAction::Allow | HookAction::Defer => {
-                        prepared.push((t, env, exec_id, args));
-                    }
-                }
-            }
-            if prepared.is_empty() {
-                continue;
-            }
-            let batch_refs: Vec<(&ToolSpec, &crate::ledger::DelegateEnvelope, String)> = prepared
-                .iter()
-                .map(|(t, e, eid, _)| (*t, e, eid.clone()))
-                .collect();
-            let exec_base = ExecutionContext {
-                allow_mutating: pack.allow_mutating,
-                execution_id: "",
-                hooks: ctx.hooks,
-                hook_handler: ctx.hook_handler,
-            };
-            let results = ctx.executor.execute_batch(&batch_refs, &exec_base);
-            for ((t, env, exec_id, args), out_res) in prepared.into_iter().zip(results.into_iter()) {
-                let out = out_res?;
-                visited.insert(t.id.clone());
-                history.push(t.id.clone());
-                remaining_budget -= t.cost;
-                telemetry.tool_calls += 1;
-                if t.kind == ToolKind::CodingAgent {
-                    telemetry.agent_calls += 1;
-                }
-                finalize_tool_output(
-                    t,
-                    &env,
-                    &exec_id,
-                    &args,
-                    out,
-                    ledger,
-                    &mut resolved,
-                    &mut escalated,
-                    ctx,
-                );
-            }
-            continue;
-        }
-
-        let tool = selected[0];
-        if !tool.required_inputs.is_empty() || tool.verify_exact_fit {
-            let missing = verify_tool_preconditions(pack, tool, ledger, &mut telemetry, ctx)?;
-            if !missing.is_empty() {
-                let ev = json!({
-                    "node": "ToolRouterPrecondition",
-                    "step": step,
-                    "tool": tool.id,
-                    "missing": missing,
-                    "policy": pack.precondition_on_missing,
-                });
-                ledger.log(ev.clone());
-                if let Some(rec) = ctx.recorder.as_deref_mut() {
-                    let _ = rec.emit("precondition_missing", ev);
-                }
-                if pack.precondition_on_missing == "block" {
-                    blocked_tools.insert(tool.id.clone());
-                    continue;
-                } else {
-                    escalated.push(format!("{}:missing_preconditions({})", tool.id, missing.join(",")));
-                    break;
-                }
-            }
-        }
-        let args = extract_slots(tool, &res.answers);
-        let canon_args = serde_json::to_string(&args).unwrap_or_default();
-        let exec_id = compute_execution_id(&ctx.session_id, step, &tool.id, &canon_args);
-        let should_stop = execute_single_tool(
-            pack,
-            input_id,
-            step,
-            tool,
-            args,
-            exec_id,
-            ledger,
-            &mut visited,
-            &mut blocked_tools,
-            &mut history,
-            &mut resolved,
-            &mut escalated,
-            &mut telemetry,
-            &mut remaining_budget,
-            ctx,
-        )?;
-        if should_stop {
+        let calls = selected
+            .into_iter()
+            .map(|t| ToolCall::new(&ctx.session_id, step, t, &res.answers))
+            .collect();
+        if dispatch_tools(pack, input_id, step, calls, ledger, &mut st, ctx)? == Flow::Stop {
             break;
         }
     }
@@ -903,12 +764,12 @@ pub fn run_router_ctx(
     let evidence_sources = ledger.evidence().iter().map(|e| e.source.clone()).collect();
     Ok(RouterResult {
         pack: pack.name.clone(),
-        tool_path: history,
-        escalated,
-        resolved,
+        tool_path: st.history,
+        escalated: st.escalated,
+        resolved: st.resolved,
         evidence_sources,
         steps,
-        telemetry: telemetry.rounded(),
+        telemetry: st.telemetry.rounded(),
     })
 }
 
@@ -1004,13 +865,12 @@ fn verify_tool_preconditions(
 #[allow(clippy::too_many_arguments)]
 fn finalize_tool_output(
     tool: &ToolSpec,
-    env: &crate::ledger::DelegateEnvelope,
+    env: &DelegateEnvelope,
     exec_id: &str,
     args: &BTreeMap<String, Value>,
     out: crate::provider::ToolOutput,
     ledger: &mut ProvenanceLedger,
-    resolved: &mut BTreeMap<String, Value>,
-    escalated: &mut Vec<String>,
+    st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
 ) {
     let mut evidence_opt = out.evidence;
@@ -1048,7 +908,7 @@ fn finalize_tool_output(
                 return;
             }
             HookAction::EscalateHuman => {
-                escalated.push(tool.id.clone());
+                st.escalated.push(tool.id.clone());
                 let ev = json!({"tool": tool.id, "hook_event": "post_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
                 ledger.log(ev.clone());
                 if let Some(rec) = ctx.recorder.as_deref_mut() {
@@ -1069,7 +929,7 @@ fn finalize_tool_output(
     }
 
     for (k, v) in &out_resolved {
-        resolved.insert(k.clone(), v.clone());
+        st.resolved.insert(k.clone(), v.clone());
     }
     if let Some(text) = &evidence_opt {
         ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text.clone()).with_hint(tool.id.clone()));
@@ -1092,32 +952,123 @@ fn finalize_tool_output(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn execute_single_tool(
+/// Everything a router run accumulates as it goes.
+#[derive(Default)]
+struct RunState {
+    visited: BTreeSet<String>,
+    blocked_tools: BTreeSet<String>,
+    history: Vec<String>,
+    resolved: BTreeMap<String, Value>,
+    escalated: Vec<String>,
+    telemetry: Telemetry,
+    remaining_budget: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flow {
+    Continue,
+    Stop,
+}
+
+/// A tool the router picked. It cannot run until `authorize_call` accepts it.
+struct ToolCall<'t> {
+    tool: &'t ToolSpec,
+    args: BTreeMap<String, Value>,
+    execution_id: String,
+}
+
+impl<'t> ToolCall<'t> {
+    fn new(session_id: &str, step: usize, tool: &'t ToolSpec, answers: &BTreeMap<String, DecisionAnswer>) -> Self {
+        let args = extract_slots(tool, answers);
+        let canon_args = serde_json::to_string(&args).unwrap_or_default();
+        let execution_id = compute_execution_id(session_id, step, &tool.id, &canon_args);
+        Self { tool, args, execution_id }
+    }
+}
+
+/// A call that passed the required-input check and the `pre_tool_call` hooks.
+/// Only `authorize_call` builds one, and the executors accept nothing else.
+struct AuthorizedCall<'t> {
+    call: ToolCall<'t>,
+    env: DelegateEnvelope,
+}
+
+enum Gate<'t> {
+    Run(AuthorizedCall<'t>),
+    Skip,
+    Stop,
+}
+
+/// The single entry point for running tools: normal steps, parallel waves and `pre_stop`
+/// overrides all come through here. Every call is authorized before any call runs, so a
+/// wave that must escalate to a human has no partial effects.
+fn dispatch_tools<'t>(
     pack: &RouterPack,
     input_id: &str,
-    _step: usize,
-    tool: &ToolSpec,
-    args: BTreeMap<String, Value>,
-    exec_id: String,
+    step: usize,
+    calls: Vec<ToolCall<'t>>,
     ledger: &mut ProvenanceLedger,
-    visited: &mut BTreeSet<String>,
-    blocked_tools: &mut BTreeSet<String>,
-    history: &mut Vec<String>,
-    resolved: &mut BTreeMap<String, Value>,
-    escalated: &mut Vec<String>,
-    telemetry: &mut Telemetry,
-    remaining_budget: &mut f64,
+    st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
-) -> Result<bool, ProviderError> {
+) -> Result<Flow, ProviderError> {
+    let mut authorized = Vec::with_capacity(calls.len());
+    for call in calls {
+        match authorize_call(pack, input_id, step, call, ledger, st, ctx)? {
+            Gate::Run(c) => authorized.push(c),
+            Gate::Skip => {}
+            Gate::Stop => return Ok(Flow::Stop),
+        }
+    }
+    if authorized.len() > 1 {
+        return execute_wave(pack, authorized, ledger, st, ctx);
+    }
+    match authorized.pop() {
+        Some(call) => execute_single_tool(pack, input_id, call, ledger, st, ctx),
+        None => Ok(Flow::Continue),
+    }
+}
+
+/// Check required inputs, then `pre_tool_call` hooks.
+fn authorize_call<'t>(
+    pack: &RouterPack,
+    input_id: &str,
+    step: usize,
+    call: ToolCall<'t>,
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<Gate<'t>, ProviderError> {
+    let tool = call.tool;
+    let missing = verify_tool_preconditions(pack, tool, ledger, &mut st.telemetry, ctx)?;
+    if !missing.is_empty() {
+        let ev = json!({
+            "node": "ToolRouterPrecondition",
+            "step": step,
+            "tool": tool.id,
+            "missing": missing,
+            "policy": pack.precondition_on_missing,
+        });
+        ledger.log(ev.clone());
+        if let Some(rec) = ctx.recorder.as_deref_mut() {
+            let _ = rec.emit("precondition_missing", ev);
+        }
+        if pack.precondition_on_missing == "block" {
+            st.blocked_tools.insert(tool.id.clone());
+            return Ok(Gate::Skip);
+        }
+        st.escalated
+            .push(format!("{}:missing_preconditions({})", tool.id, missing.join(",")));
+        return Ok(Gate::Stop);
+    }
+
     let env = ledger
         .delegate_envelope(
             input_id,
             if tool.mutating { "mutating" } else { "readonly" },
-            resolved,
+            &st.resolved,
         )
-        .with_execution_id(exec_id.clone())
-        .with_args(args.clone());
+        .with_execution_id(call.execution_id.clone())
+        .with_args(call.args.clone());
 
     // `pre_tool_call` hook across ALL tool kinds and transports.
     if ctx.hooks.has_matching(
@@ -1131,44 +1082,85 @@ fn execute_single_tool(
             Some(tool.id.clone()),
             Some(tool.transport.clone()),
             tool.mutating,
-            Some(exec_id.clone()),
-            json!({"args": args, "cost": tool.cost, "kind": tool.kind}),
+            Some(call.execution_id.clone()),
+            json!({"args": call.args, "cost": tool.cost, "kind": tool.kind}),
             env.clone(),
         );
         let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+        let ev = json!({"tool": tool.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
         match hdec.action {
             HookAction::Deny => {
-                blocked_tools.insert(tool.id.clone());
-                let ev = json!({"tool": tool.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                st.blocked_tools.insert(tool.id.clone());
                 ledger.log(ev.clone());
                 if let Some(rec) = ctx.recorder.as_deref_mut() {
                     let _ = rec.emit("hook_denied", ev);
                 }
-                return Ok(false);
+                return Ok(Gate::Skip);
             }
             HookAction::EscalateHuman => {
-                escalated.push(tool.id.clone());
-                let ev = json!({"tool": tool.id, "hook_event": "pre_tool_call", "decided_by": hdec.decided_by, "reason": hdec.reason});
+                st.escalated.push(tool.id.clone());
                 ledger.log(ev.clone());
                 if let Some(rec) = ctx.recorder.as_deref_mut() {
                     let _ = rec.emit("hook_escalated", ev);
                 }
-                return Ok(true);
+                return Ok(Gate::Stop);
             }
             HookAction::Allow | HookAction::Defer => {}
         }
     }
+    Ok(Gate::Run(AuthorizedCall { call, env }))
+}
 
-    visited.insert(tool.id.clone());
-    history.push(tool.id.clone());
-    *remaining_budget -= tool.cost;
-    telemetry.tool_calls += 1;
+fn mark_dispatched(tool: &ToolSpec, st: &mut RunState) {
+    st.visited.insert(tool.id.clone());
+    st.history.push(tool.id.clone());
+    st.remaining_budget -= tool.cost;
+    st.telemetry.tool_calls += 1;
+    if tool.kind == ToolKind::CodingAgent {
+        st.telemetry.agent_calls += 1;
+    }
+}
+
+/// Run read-only, idempotent tools together.
+fn execute_wave(
+    pack: &RouterPack,
+    calls: Vec<AuthorizedCall<'_>>,
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<Flow, ProviderError> {
+    let batch: Vec<(&ToolSpec, &DelegateEnvelope, String)> = calls
+        .iter()
+        .map(|c| (c.call.tool, &c.env, c.call.execution_id.clone()))
+        .collect();
+    let exec_base = ExecutionContext {
+        allow_mutating: pack.allow_mutating,
+        execution_id: "",
+        hooks: ctx.hooks,
+        hook_handler: ctx.hook_handler,
+    };
+    let results = ctx.executor.execute_batch(&batch, &exec_base);
+    for (c, out) in calls.iter().zip(results) {
+        let out = out?;
+        mark_dispatched(c.call.tool, st);
+        finalize_tool_output(c.call.tool, &c.env, &c.call.execution_id, &c.call.args, out, ledger, st, ctx);
+    }
+    Ok(Flow::Continue)
+}
+
+fn execute_single_tool(
+    pack: &RouterPack,
+    input_id: &str,
+    authorized: AuthorizedCall<'_>,
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<Flow, ProviderError> {
+    let AuthorizedCall { call: ToolCall { tool, args, execution_id: exec_id }, env } = authorized;
+    mark_dispatched(tool, st);
 
     match tool.kind {
         ToolKind::Tool | ToolKind::CodingAgent => {
-            if tool.kind == ToolKind::CodingAgent {
-                telemetry.agent_calls += 1;
-            }
             let exec_ctx = ExecutionContext {
                 allow_mutating: pack.allow_mutating,
                 execution_id: &exec_id,
@@ -1176,7 +1168,7 @@ fn execute_single_tool(
                 hook_handler: ctx.hook_handler,
             };
             let out = ctx.executor.execute_with_context(tool, &env, &exec_ctx)?;
-            finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, resolved, escalated, ctx);
+            finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, st, ctx);
         }
         ToolKind::SelfRecurse => {
             let path = tool
@@ -1233,7 +1225,7 @@ fn execute_single_tool(
                     (ev_t, ev_str, sub_res.telemetry)
                 }
                 NodeRef::Router(mut sub_router) => {
-                    sub_router.budget = sub_router.budget.min((*remaining_budget).max(0.0));
+                    sub_router.budget = sub_router.budget.min(st.remaining_budget.max(0.0));
                     sub_router.allow_mutating = sub_router.allow_mutating && pack.allow_mutating;
                     let mut child_active = ctx.active_packs.clone();
                     child_active.insert(sub_router.name.clone());
@@ -1257,8 +1249,8 @@ fn execute_single_tool(
                     (projected, ev_str, sub_res.telemetry)
                 }
             };
-            telemetry.merge(&sub_tel);
-            resolved.insert(tool.id.clone(), summary_val.clone());
+            st.telemetry.merge(&sub_tel);
+            st.resolved.insert(tool.id.clone(), summary_val.clone());
             if let Some(rec) = ctx.recorder.as_deref_mut() {
                 let _ = rec.emit(
                     "self_recurse_completed",
@@ -1288,8 +1280,8 @@ fn execute_single_tool(
                 auth_env: tool.auth_env.clone().or_else(|| pack.frontier_auth_env.clone()),
             })?;
             let billed_model = if fresp.model.is_empty() { target_model } else { fresp.model.as_str() };
-            let fcost = telemetry.record_frontier(billed_model, &fresp.usage);
-            resolved.insert(tool.id.clone(), Value::String(fresp.text.clone()));
+            let fcost = st.telemetry.record_frontier(billed_model, &fresp.usage);
+            st.resolved.insert(tool.id.clone(), Value::String(fresp.text.clone()));
             let src = format!("frontier:{}:{billed_model}", tool.id);
             ledger.add_evidence(EvidenceItem::new(src.clone(), fresp.text.clone()).with_hint(tool.id.clone()));
             if let Some(rec) = ctx.recorder.as_deref_mut() {
@@ -1306,13 +1298,13 @@ fn execute_single_tool(
                 );
             }
         }
-        ToolKind::Stop => return Ok(true),
+        ToolKind::Stop => return Ok(Flow::Stop),
         ToolKind::EscalateHuman => {
-            escalated.push(tool.id.clone());
-            return Ok(true);
+            st.escalated.push(tool.id.clone());
+            return Ok(Flow::Stop);
         }
     }
-    Ok(false)
+    Ok(Flow::Continue)
 }
 
 fn round3(x: f64) -> f64 {
