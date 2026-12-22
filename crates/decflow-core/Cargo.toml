@@ -6,6 +6,7 @@ license.workspace = true
 description = "Pure, zero-network, WASM-ready core kernel for the decflow decision harness"
 
 [dependencies]
+indexmap.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

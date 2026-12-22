@@ -135,7 +135,7 @@ pub fn run_domain_pack(
                             .extract_prompt
                             .clone()
                             .unwrap_or_else(|| format!("Which option for {aid} is explicitly stated?")),
-                        criteria: ax.options.clone(),
+                        criteria: ax.options.clone().into_iter().collect(),
                     },
                 );
             }

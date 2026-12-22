@@ -1,6 +1,7 @@
 use crate::ledger::DelegateEnvelope;
 use crate::spec::ToolSpec;
 use crate::telemetry::ApiUsage;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -18,6 +19,9 @@ pub enum ProviderError {
     Tool(String, String),
 }
 
+/// Options of a choice question, as label to meaning. They are sent in this order.
+pub type Criteria = IndexMap<String, String>;
+
 /// Closed-set question sent to a Decisions provider (`v1beta/decisions`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -27,7 +31,7 @@ pub enum DecisionQuestion {
     },
     Choice {
         instructions: String,
-        criteria: BTreeMap<String, String>,
+        criteria: Criteria,
     },
     Score {
         instructions: String,

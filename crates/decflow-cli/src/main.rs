@@ -490,7 +490,7 @@ fn exec_decide(
         "decision".to_string(),
         DecisionQuestion::Choice {
             instructions: question.to_string(),
-            criteria: options,
+            criteria: options.into_iter().collect(),
         },
     );
     let res = provider

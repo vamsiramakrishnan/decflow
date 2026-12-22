@@ -151,12 +151,11 @@ pub fn run_cascade(
                     let orders = permute_criteria(criteria, *n_orders, *seed);
                     perm_orders.insert(key.clone(), orders.len());
                     for (oi, pairs) in orders.into_iter().enumerate() {
-                        let cmap: BTreeMap<String, String> = pairs.into_iter().collect();
                         questions.insert(
                             format!("{key}__p{oi}"),
                             DecisionQuestion::Choice {
                                 instructions: instructions.clone(),
-                                criteria: cmap,
+                                criteria: pairs.into_iter().collect(),
                             },
                         );
                     }

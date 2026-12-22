@@ -7,7 +7,7 @@ use crate::hooks::{
 };
 use crate::ledger::{DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, UNABLE_TO_DETERMINE};
 use crate::provider::{
-    DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
+    Criteria, DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
     FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
 };
 use crate::registry::{ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
@@ -596,7 +596,7 @@ fn run_router_tracked(
             break;
         }
 
-        let mut criteria = BTreeMap::new();
+        let mut criteria = Criteria::new();
         for t in &legal {
             criteria.insert(
                 t.id.clone(),
@@ -649,7 +649,7 @@ fn run_router_tracked(
                 let q = match slot {
                     SlotSpec::Enum { instructions, values } => DecisionQuestion::Choice {
                         instructions: format!("[Tool {} arg `{sname}`] {instructions}", t.id),
-                        criteria: values.clone(),
+                        criteria: values.clone().into_iter().collect(),
                     },
                     SlotSpec::Bool { instructions, .. } => DecisionQuestion::Noul {
                         instructions: format!("[Tool {} arg `{sname}`] {instructions}", t.id),

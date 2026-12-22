@@ -93,20 +93,26 @@ pub fn sanitize_question_id(orig: &str) -> String {
     format!("{prefix}_{}", &digest[..8])
 }
 
+/// Request body for `/v1beta/decisions`, plus the map from wire ids back to question keys.
+fn decide_body(req: &DecisionRequest) -> (Value, BTreeMap<String, String>) {
+    let mut wire_questions = BTreeMap::new();
+    let mut wire_to_orig = BTreeMap::new();
+    for (orig_k, q) in &req.questions {
+        let wire_k = sanitize_question_id(orig_k);
+        wire_to_orig.insert(wire_k.clone(), orig_k.clone());
+        wire_questions.insert(wire_k, q);
+    }
+    let body = json!({
+        "model": req.model,
+        "input": req.input,
+        "questions": wire_questions,
+    });
+    (body, wire_to_orig)
+}
+
 impl DecisionProvider for GeminiProvider {
     fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
-        let mut wire_questions = BTreeMap::new();
-        let mut wire_to_orig = BTreeMap::new();
-        for (orig_k, q) in &req.questions {
-            let wire_k = sanitize_question_id(orig_k);
-            wire_to_orig.insert(wire_k.clone(), orig_k.clone());
-            wire_questions.insert(wire_k, q);
-        }
-        let body = json!({
-            "model": req.model,
-            "input": req.input,
-            "questions": wire_questions,
-        });
+        let (body, wire_to_orig) = decide_body(req);
         let raw = self.post_json("/v1beta/decisions", &body)?;
         let usage = parse_usage(&raw);
         let ans_obj = raw
@@ -179,6 +185,20 @@ impl FrontierProvider for GeminiProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use decflow_core::DecisionQuestion;
+
+    #[test]
+    fn choice_options_keep_their_order_in_the_request_body() {
+        let criteria = ["c", "a", "b"].iter().map(|k| (k.to_string(), "v".to_string())).collect();
+        let question = DecisionQuestion::Choice { instructions: "i".into(), criteria };
+        let req = DecisionRequest {
+            model: "m".into(),
+            input: "x".into(),
+            questions: BTreeMap::from([("q".to_string(), question)]),
+        };
+        let body = decide_body(&req).0.to_string();
+        assert!(body.contains(r#""criteria":{"c":"v","a":"v","b":"v"}"#), "{body}");
+    }
 
     #[test]
     fn sanitizes_question_ids_within_limit_and_avoids_collisions() {

@@ -46,6 +46,7 @@ pub use math::{
     BipolarOutcome,
 };
 pub use provider::{
+    Criteria,
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, DecisionResponse,
     ExecutionContext, FrontierProvider, FrontierRequest, FrontierResponse, ProviderError,
     ToolExecutor, ToolOutput,

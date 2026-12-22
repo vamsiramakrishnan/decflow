@@ -73,18 +73,21 @@ pub fn resolve_bipolar(
     }
 }
 
-/// Deterministic order-permutation generator for `PermutedChoice`.
-/// Uses a simple LCG (zero external rng dependency, reproducible across native + WASM).
+/// Deterministic option orders for `PermutedChoice`: the pack's own order first, then up to
+/// `n_orders - 1` different shuffles. Orders never repeat, because asking the same question
+/// twice says nothing about order bias. Two options therefore give at most two orders.
+/// Uses a small generator with no rng dependency, reproducible across native and WASM.
 pub fn permute_criteria(
     criteria: &BTreeMap<String, String>,
     n_orders: usize,
     seed: u64,
 ) -> Vec<Vec<(String, String)>> {
     let base: Vec<(String, String)> = criteria.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let possible = (1..=base.len()).try_fold(1usize, |n, k| n.checked_mul(k)).unwrap_or(usize::MAX);
+    let target = n_orders.clamp(1, possible.max(1));
     let mut orders = vec![base.clone()];
-    let target = n_orders.max(1);
     let mut state = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    for _ in 1..target {
+    while orders.len() < target {
         let mut perm = base.clone();
         // Fisher-Yates shuffle with deterministic xorshift64*
         for i in (1..perm.len()).rev() {
@@ -92,10 +95,13 @@ pub fn permute_criteria(
             state ^= state << 25;
             state ^= state >> 27;
             let r = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
-            let j = (r as usize) % (i + 1);
+            // The high bits of xorshift64* are the well-mixed ones.
+            let j = ((r >> 33) as usize) % (i + 1);
             perm.swap(i, j);
         }
-        orders.push(perm);
+        if !orders.contains(&perm) {
+            orders.push(perm);
+        }
     }
     orders
 }
@@ -132,6 +138,22 @@ mod tests {
         sharp.insert("a".into(), 1.0);
         sharp.insert("b".into(), 0.0);
         assert!(normalized_entropy(&sharp) < 1e-6);
+    }
+
+    #[test]
+    fn option_orders_are_distinct_complete_and_reproducible() {
+        let options = |n: usize| (0..n).map(|i| (format!("k{i}"), "v".to_string())).collect::<BTreeMap<_, _>>();
+        for (n, asked, got) in [(1, 3, 1), (2, 3, 2), (3, 6, 6), (3, 9, 6), (9, 5, 5), (0, 3, 1)] {
+            let c = options(n);
+            for seed in 0..50 {
+                let orders = permute_criteria(&c, asked, seed);
+                assert_eq!(orders.len(), got, "{n} options, {asked} orders");
+                let distinct: std::collections::BTreeSet<_> = orders.iter().collect();
+                assert_eq!(distinct.len(), got);
+                assert!(orders.iter().all(|o| o.iter().cloned().collect::<BTreeMap<_, _>>() == c));
+                assert_eq!(orders, permute_criteria(&c, asked, seed));
+            }
+        }
     }
 
     #[test]
