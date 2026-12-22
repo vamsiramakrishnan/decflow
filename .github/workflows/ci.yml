@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Run unit tests
+        run: cargo test --workspace
+      - name: Verify pure kernel compiles for WebAssembly
+        run: cargo check -p decflow-core --target wasm32-unknown-unknown
+      - name: Build release binary
+        run: cargo build --release --bin decflow
+      - name: Cold-start & binary-size gate
+        run: bash scripts/bench_cold_start.sh
+
+  release-matrix:
+    needs: test-and-wasm
+    if: startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --bin decflow --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decflow-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/decflow

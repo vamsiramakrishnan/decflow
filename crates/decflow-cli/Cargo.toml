@@ -1,0 +1,18 @@
+[package]
+name = "decflow-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Single native CLI binary for the decflow decision harness"
+
+[[bin]]
+name = "decflow"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+decflow-core = { path = "../decflow-core" }
+decflow-providers = { path = "../decflow-providers" }
+serde.workspace = true
+serde_json.workspace = true

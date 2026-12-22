@@ -1,0 +1,18 @@
+# decflow — Machine-Readable Index
+
+> Tiny, open, native, durable decision-model harness CLI written in Rust (Apache-2.0). `4.92 MiB`, `~2.8 ms` cold start, WASM-ready core.
+
+- Commands:
+  - `decflow status --json` | `decflow doctor [--live] --json` | `decflow schema`
+  - `decflow decide --input <path|-|text> --question <q> --options <json>`
+  - `decflow cascade --pack <toml|json> --input <path|-|text>`
+  - `decflow route --pack <toml|json> --input <path|-|text> [--session <id>] [--resume <id>] [--allow-mutating]`
+  - `decflow replay <session_id> [--pack <name>]` — zero-network offline replay
+  - `decflow run --pack <toml|json> --input <path|-|text>`
+  - `decflow mcp list (--cmd ... | --url ...) [--mode auto|stateless|legacy]`
+  - `decflow a2a card <url> [--auth-env <VAR>]`
+  - `decflow serve` — stdio JSON-RPC 2.0 (`initialize`, `status`, `schema`, `decide`, `cascade`, `route`, `replay`, `run`)
+  - `decflow sessions list --json | show <id>`
+- Transports (`ToolSpec.transport`): `subprocess` (`shell=false`), `bash`, `mcp` (stdio/HTTP, `2026-07-28` & `2025-11-25`), `acp` (stdio JSON-RPC w/ permission gating), `a2a` (v1.0 HTTP JSON-RPC `message/send`).
+- Wire contract: `decflow.delegate.v1` — Lane 1 + Lane 2 ONLY (Lane 3 never crosses wire boundaries).
+- Verification: `cargo test --workspace`, `cargo check -p decflow-core --target wasm32-unknown-unknown`, `python3 tests/protocol_e2e.py`, `bash scripts/bench_cold_start.sh`.

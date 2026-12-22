@@ -1,0 +1,75 @@
+name = "contractnli_audit"
+description = "Declarative BipolarAsk + SharedContextCascade legal NDA audit pack (validated defaults: slice_min_chars=16000, window=1, thinking_level=low)"
+
+[config]
+decision_model = "gemini-decision-2"
+frontier_model = "gemini-4-helium"
+thinking_level = "low"
+min_tension = 0.25
+max_norm_entropy = 0.70
+slice_chunks = true
+slice_min_chars = 16000
+slice_threshold = 0.20
+max_slice_chunks = 6
+slice_neighbor_window = 1
+frontier_preamble = "You are a legal contract analyst. Using ONLY the provided NDA excerpts, classify each listed hypothesis strictly as \"entailment\", \"contradiction\", or \"not_mentioned\". Pay close attention to carve-outs, exceptions, survival clauses, and direct prohibitions."
+
+[[checks]]
+kind = "bipolar"
+key = "survival_after_term"
+hint = "Some obligations of Agreement may survive termination of Agreement."
+pos_instructions = "Does this NDA EXPLICITLY entail, affirm, or support that some obligations survive termination (including via express survival/exception clauses)?"
+neg_instructions = "Does this NDA EXPLICITLY contradict or prohibit confidentiality obligations surviving termination?"
+pos_label = "entailment"
+neg_label = "contradiction"
+default_label = "not_mentioned"
+th_pos = 0.40
+th_neg = 0.70
+
+[[checks]]
+kind = "bipolar"
+key = "non_solicitation"
+hint = "Receiving Party shall not solicit some of Disclosing Party's representatives."
+pos_instructions = "Does this NDA EXPLICITLY entail or state that the receiving party shall not solicit employees or representatives?"
+neg_instructions = "Does this NDA EXPLICITLY contradict or permit soliciting the disclosing party's employees/representatives?"
+pos_label = "entailment"
+neg_label = "contradiction"
+default_label = "not_mentioned"
+th_pos = 0.40
+th_neg = 0.70
+
+[[checks]]
+kind = "bipolar"
+key = "no_reverse_eng"
+hint = "Receiving Party shall not reverse engineer objects embodying Confidential Information."
+pos_instructions = "Does this NDA EXPLICITLY prohibit reverse engineering objects embodying Confidential Information?"
+neg_instructions = "Does this NDA EXPLICITLY permit reverse engineering Confidential Information?"
+pos_label = "entailment"
+neg_label = "contradiction"
+default_label = "not_mentioned"
+th_pos = 0.40
+th_neg = 0.70
+
+[[checks]]
+kind = "bipolar"
+key = "return_or_destroy"
+hint = "Receiving Party shall destroy or return some Confidential Information upon termination."
+pos_instructions = "Does this NDA EXPLICITLY require returning or destroying Confidential Information upon termination or request?"
+neg_instructions = "Does this NDA EXPLICITLY waive or forbid return/destruction of Confidential Information?"
+pos_label = "entailment"
+neg_label = "contradiction"
+default_label = "not_mentioned"
+th_pos = 0.40
+th_neg = 0.70
+
+[[checks]]
+kind = "bipolar"
+key = "third_party_sharing"
+hint = "Receiving Party may share some Confidential Information with third parties (consultants, agents, advisors)."
+pos_instructions = "Does this NDA EXPLICITLY permit sharing Confidential Information with third parties such as consultants, agents, or advisors?"
+neg_instructions = "Does this NDA EXPLICITLY prohibit sharing Confidential Information with all third parties without exception?"
+pos_label = "entailment"
+neg_label = "contradiction"
+default_label = "not_mentioned"
+th_pos = 0.40
+th_neg = 0.70

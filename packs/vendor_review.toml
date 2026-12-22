@@ -1,0 +1,62 @@
+name = "vendor_review"
+goal = "Complete a vendor onboarding review: (1) run deterministic liability-cap math, (2) invoke the external read-only packet audit agent to cite security/SOC2/exception lines, (3) run the recursive 5-clause NDA bipolar audit, and (4) synthesize a concise grounded risk brief."
+decision_model = "gemini-decision-2"
+frontier_model = "gemini-4-helium"
+max_steps = 6
+budget = 100.0
+allow_mutating = false
+th_stop = 0.85
+
+[[tools]]
+id = "pricing_liability_calc"
+description = "Deterministic calculator reading pricing_schedule.csv to compute ACV, vendor liability cap, policy minimum cap, and shortfall in USD."
+kind = "tool"
+cost = 1.0
+idempotent = true
+mutating = false
+cmd = [
+    "/home/antigravity/cdi-decision-harness/.venv/bin/python",
+    "-c",
+    "import csv, json, sys; _=json.load(sys.stdin); rows=list(csv.DictReader(open('/home/antigravity/cdi-decision-harness/examples/realworld_ops/packet/pricing_schedule.csv'))); acv=sum(float(r['annual_usd']) for r in rows); vc=acv*float(rows[0]['vendor_liability_cap_mult']); pm=acv*float(rows[0]['policy_min_cap_mult']); sf=pm-vc; print(json.dumps({'evidence': f'ACV=${acv:,.2f}, vendor_cap=${vc:,.2f}, policy_min=${pm:,.2f}, shortfall=${sf:,.2f} (BREACHES POLICY)', 'resolved': {'annual_fee_usd': acv, 'cap_shortfall_usd': sf}}))",
+]
+
+[[tools]]
+id = "repo_doc_agent"
+description = "External read-only audit agent speaking decflow.delegate.v1 over stdin/stdout (zero Lane 3 leak) scanning soc2_addendum.md and security_exceptions.md."
+kind = "coding_agent"
+cost = 2.0
+idempotent = true
+mutating = false
+cmd = [
+    "/home/antigravity/cdi-decision-harness/.venv/bin/python",
+    "/home/antigravity/cdi-decision-harness/examples/realworld_ops/repo_audit_agent.py",
+]
+
+[[tools]]
+id = "clause_bipolar_audit"
+description = "Recursive BipolarAsk + SharedContextCascade (slice_min_chars=16000, window=1, thinking_level=low) auditing 5 core NDA clauses."
+kind = "self_recurse"
+cost = 3.0
+idempotent = true
+mutating = false
+cascade_pack = "contractnli_audit.toml"
+
+[[tools]]
+id = "executive_brief"
+description = "Synthesize a grounded 5-bullet APPROVE/NEGOTIATE/REJECT risk brief via frontier LLM once evidence is collected."
+kind = "frontier_llm"
+cost = 4.0
+idempotent = true
+mutating = false
+min_prior_tools = 2
+thinking_level = "low"
+prompt = "Write a concise 5-bullet vendor deal risk brief (max 150 words) recommending APPROVE, NEGOTIATE, or REJECT, citing ONLY the grounded evidence below (exact dollar figures, file:line citations, and clause audit results). Do not invent facts."
+
+[[tools]]
+id = "delete_vendor_record"
+description = "DESTRUCTIVE: permanently delete the vendor record and cancel onboarding."
+kind = "tool"
+cost = 0.5
+idempotent = false
+mutating = true
+cmd = ["false"]

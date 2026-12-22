@@ -1,0 +1,79 @@
+name = "cdi_icd10_cm"
+description = "Declarative recursive CDI / ICD-10-CM rule-graph pack (htn + ckd + hf -> I13 combination expansion)"
+model = "gemini-decision-2"
+root_axes = ["htn_present", "ckd_present", "hf_present"]
+
+[policy]
+affirmed_threshold = 0.85
+negated_threshold = 0.65
+cat_doc_threshold = 0.65
+indicator_high = 0.60
+indicator_low = 0.15
+max_tree_depth = 3
+max_evidence_hops = 2
+parent_gates_child_axes = true
+
+[[axes]]
+id = "htn_present"
+family = "cardiorenal"
+is_binary = true
+affirmed_prompt = "Does the clinical note explicitly document hypertension (HTN) or hypertensive disease?"
+negated_prompt = "Does the clinical note explicitly rule out or deny hypertension?"
+[axes.indicator_prompts]
+default = "Does the note contain any indicator suggesting possible undocumented hypertension (antihypertensives, elevated BP)?"
+
+[[axes]]
+id = "ckd_present"
+family = "cardiorenal"
+is_binary = true
+affirmed_prompt = "Does the clinical note explicitly document chronic kidney disease (CKD)?"
+negated_prompt = "Does the clinical note explicitly rule out chronic kidney disease?"
+[axes.indicator_prompts]
+default = "Does the note contain any indicator suggesting possible undocumented CKD (elevated creatinine, reduced eGFR)?"
+
+[[axes]]
+id = "hf_present"
+family = "cardiorenal"
+is_binary = true
+affirmed_prompt = "Does the clinical note explicitly document heart failure (HF / CHF / HFrEF / HFpEF)?"
+negated_prompt = "Does the clinical note explicitly rule out heart failure?"
+[axes.indicator_prompts]
+lab = "Does the note report elevated BNP/NT-proBNP?"
+imaging = "Does the note report reduced ejection fraction, pulmonary congestion, or cardiomegaly?"
+med_class = "Does the note list loop diuretics (furosemide, torsemide, bumetanide) or GDMT?"
+hx_exam = "Does the note mention chronic cardiac history, dyspnea, orthopnea, or pitting edema?"
+
+[[axes]]
+id = "ckd_stage"
+family = "cardiorenal"
+is_binary = false
+is_child_axis = true
+is_documented_prompt = "Is a specific numeric CKD stage (Stage 1-5 or ESRD) explicitly documented?"
+extract_prompt = "Which CKD stage is explicitly stated?"
+[axes.options]
+stage_3 = "CKD stage 3"
+stage_4 = "CKD stage 4"
+stage_5 = "CKD stage 5"
+esrd = "End-stage renal disease (ESRD)"
+
+[[axes]]
+id = "hf_type"
+family = "cardiorenal"
+is_binary = false
+is_child_axis = true
+is_documented_prompt = "Is a specific heart failure type (systolic/HFrEF, diastolic/HFpEF, or combined) explicitly documented?"
+extract_prompt = "Which heart failure type is explicitly stated?"
+[axes.options]
+systolic = "Systolic heart failure (HFrEF)"
+diastolic = "Diastolic heart failure (HFpEF)"
+combined = "Combined systolic and diastolic heart failure"
+
+[[rules]]
+when = { htn_present = "yes", ckd_present = "yes", hf_present = "yes" }
+open_axes = ["ckd_stage", "hf_type"]
+emit_codes = ["I13.0"]
+
+[[rules]]
+when = { htn_present = "yes", ckd_present = "yes", hf_present = "no" }
+open_axes = ["ckd_stage"]
+emit_codes = ["I12.9"]

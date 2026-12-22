@@ -1,0 +1,373 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Declarative spec for a single closed-set check inside `SharedContextCascade` or `decflow cascade`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CheckSpec {
+    Noul {
+        key: String,
+        instructions: String,
+        #[serde(default = "default_half")]
+        threshold: f64,
+    },
+    Bipolar {
+        key: String,
+        pos_instructions: String,
+        neg_instructions: String,
+        #[serde(default = "default_entailment")]
+        pos_label: String,
+        #[serde(default = "default_contradiction")]
+        neg_label: String,
+        #[serde(default = "default_not_mentioned")]
+        default_label: String,
+        #[serde(default = "default_th_pos")]
+        th_pos: f64,
+        #[serde(default = "default_th_neg")]
+        th_neg: f64,
+        #[serde(default)]
+        hint: Option<String>,
+    },
+    PermutedChoice {
+        key: String,
+        instructions: String,
+        criteria: BTreeMap<String, String>,
+        #[serde(default = "default_orders")]
+        n_orders: usize,
+        #[serde(default = "default_seed")]
+        seed: u64,
+    },
+}
+
+impl CheckSpec {
+    pub fn key(&self) -> &str {
+        match self {
+            CheckSpec::Noul { key, .. }
+            | CheckSpec::Bipolar { key, .. }
+            | CheckSpec::PermutedChoice { key, .. } => key,
+        }
+    }
+
+    pub fn slice_hint(&self) -> String {
+        match self {
+            CheckSpec::Noul { instructions, .. } | CheckSpec::PermutedChoice { instructions, .. } => {
+                instructions.chars().take(240).collect()
+            }
+            CheckSpec::Bipolar {
+                hint: Some(h), ..
+            } => h.clone(),
+            CheckSpec::Bipolar {
+                pos_instructions,
+                neg_instructions,
+                ..
+            } => {
+                let p: String = pos_instructions.chars().take(140).collect();
+                let n: String = neg_instructions.chars().take(140).collect();
+                format!("Affirm: {p} | Negate: {n}")
+            }
+        }
+    }
+}
+
+/// Configuration for `SharedContextCascade` (empirically validated defaults).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CascadeConfig {
+    #[serde(default = "default_decision_model")]
+    pub decision_model: String,
+    #[serde(default = "default_frontier_model")]
+    pub frontier_model: String,
+    #[serde(default = "default_thinking_level")]
+    pub thinking_level: Option<String>,
+    #[serde(default = "default_min_tension")]
+    pub min_tension: f64,
+    #[serde(default = "default_max_ne")]
+    pub max_norm_entropy: f64,
+    #[serde(default = "default_true")]
+    pub slice_chunks: bool,
+    /// Empirically validated default: keep full context <= 16k chars; slice only > 16k chars.
+    #[serde(default = "default_slice_min_chars")]
+    pub slice_min_chars: usize,
+    #[serde(default = "default_slice_threshold")]
+    pub slice_threshold: f64,
+    #[serde(default = "default_max_slice_chunks")]
+    pub max_slice_chunks: usize,
+    /// Expand each semantic chunk hit by ±1 neighbor chunk to preserve carve-outs/definitions.
+    #[serde(default = "default_neighbor_window")]
+    pub slice_neighbor_window: usize,
+    #[serde(default)]
+    pub bypass_above_chars: Option<usize>,
+    #[serde(default)]
+    pub frontier_preamble: Option<String>,
+}
+
+impl Default for CascadeConfig {
+    fn default() -> Self {
+        Self {
+            decision_model: default_decision_model(),
+            frontier_model: default_frontier_model(),
+            thinking_level: default_thinking_level(),
+            min_tension: default_min_tension(),
+            max_norm_entropy: default_max_ne(),
+            slice_chunks: true,
+            slice_min_chars: default_slice_min_chars(),
+            slice_threshold: default_slice_threshold(),
+            max_slice_chunks: default_max_slice_chunks(),
+            slice_neighbor_window: default_neighbor_window(),
+            bypass_above_chars: None,
+            frontier_preamble: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CascadePack {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub config: CascadeConfig,
+    pub checks: Vec<CheckSpec>,
+}
+
+/// Declarative tool kinds selectable via closed-set `ToolRouter`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    Tool,
+    SelfRecurse,
+    CodingAgent,
+    FrontierLlm,
+    Stop,
+    EscalateHuman,
+}
+
+/// Unified downstream invocation transport behind the single closed-set `ToolSpec` contract.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolTransport {
+    /// Direct `shell=false` binary receiving `decflow.delegate.v1` JSON on stdin (default).
+    #[default]
+    Subprocess,
+    /// Local `/bin/bash -c <command>` receiving `DelegateEnvelope` on stdin and `DECFLOW_INPUT_ID`.
+    Bash,
+    /// Model Context Protocol (`tools/call`) over stdio (`cmd`) or HTTP (`url`).
+    /// Supports both stateless `2026-07-28` and legacy `2025-11-25` handshake modes.
+    Mcp,
+    /// Agent Client Protocol (stdio JSON-RPC 2.0: `initialize` -> `session/new` -> `session/prompt`)
+    /// for driving any coding harness (`fx acp`, `gemini --acp`, Claude Code, Codex, etc.).
+    Acp,
+    /// Agent2Agent v1.0 HTTP JSON-RPC 2.0 (`message/send`, optional `/.well-known/agent-card.json`).
+    A2a,
+}
+
+/// Declarative `ToolSpec` — unified contract across local tools, bash, MCP, ACP, A2A,
+/// recursive cascades, and frontier LLM leaves.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolSpec {
+    pub id: String,
+    pub description: String,
+    pub kind: ToolKind,
+    #[serde(default)]
+    pub transport: ToolTransport,
+    #[serde(default = "default_one")]
+    pub cost: f64,
+    #[serde(default)]
+    pub mutating: bool,
+    /// Required safety choice for crash-resume durability (like libfx).
+    #[serde(default = "default_true")]
+    pub idempotent: bool,
+    #[serde(default)]
+    pub repeatable: bool,
+    /// Command + args executed with `shell=false` (`subprocess`, stdio `mcp`, `acp`).
+    #[serde(default)]
+    pub cmd: Vec<String>,
+    /// Explicit shell script string for `transport = "bash"` (runs `/bin/bash -c <command>`).
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Remote HTTP endpoint URL for `a2a` or HTTP `mcp`.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// MCP tool name for `transport = "mcp"` (defaults to `self.id`).
+    #[serde(default)]
+    pub mcp_tool: Option<String>,
+    /// Static/base arguments JSON merged into MCP `tools/call` params.
+    #[serde(default)]
+    pub mcp_args: Option<serde_json::Value>,
+    /// MCP handshake mode: `"auto"` (default), `"stateless"` (2026-07-28), or `"legacy"` (2025-11-25).
+    #[serde(default)]
+    pub mcp_mode: Option<String>,
+    /// Working directory for `subprocess`, `bash`, stdio `mcp`, and `acp` (`session/new`).
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// Environment variable name holding Bearer token for `a2a` / HTTP `mcp` (never hardcoded!).
+    #[serde(default)]
+    pub auth_env: Option<String>,
+    /// Optional inline prompt for `frontier_llm` tools (or task prompt prefix for `acp`/`a2a`).
+    #[serde(default)]
+    pub prompt: Option<String>,
+    /// Optional per-tool timeout in seconds (default 60s for HTTP/tools, 120s for ACP).
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+    /// Optional nested `CascadePack` path for `self_recurse` tools.
+    #[serde(default)]
+    pub cascade_pack: Option<String>,
+    /// Optional list of tool IDs that must execute before this tool unlocks.
+    #[serde(default)]
+    pub requires_tools: Vec<String>,
+    /// Optional minimum number of executed tools before this tool unlocks.
+    #[serde(default)]
+    pub min_prior_tools: usize,
+    /// Optional `thinking_level` override for `frontier_llm` tools.
+    #[serde(default)]
+    pub thinking_level: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RouterPack {
+    pub name: String,
+    pub goal: String,
+    #[serde(default = "default_decision_model")]
+    pub decision_model: String,
+    #[serde(default = "default_frontier_model")]
+    pub frontier_model: String,
+    #[serde(default = "default_max_steps")]
+    pub max_steps: usize,
+    #[serde(default = "default_budget")]
+    pub budget: f64,
+    #[serde(default)]
+    pub allow_mutating: bool,
+    #[serde(default = "default_th_stop")]
+    pub th_stop: f64,
+    pub tools: Vec<ToolSpec>,
+}
+
+/// Asymmetric calibrated gate policy + 3-way VoI thresholds for `RecursiveDecisionEngine`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GatePolicy {
+    #[serde(default = "default_aff")]
+    pub affirmed_threshold: f64,
+    #[serde(default = "default_neg")]
+    pub negated_threshold: f64,
+    #[serde(default = "default_cat")]
+    pub cat_doc_threshold: f64,
+    #[serde(default = "default_ind_hi")]
+    pub indicator_high: f64,
+    #[serde(default = "default_ind_lo")]
+    pub indicator_low: f64,
+    #[serde(default = "default_depth")]
+    pub max_tree_depth: usize,
+    #[serde(default = "default_ev_hops")]
+    pub max_evidence_hops: usize,
+    #[serde(default = "default_true")]
+    pub parent_gates_child_axes: bool,
+}
+
+impl Default for GatePolicy {
+    fn default() -> Self {
+        Self {
+            affirmed_threshold: default_aff(),
+            negated_threshold: default_neg(),
+            cat_doc_threshold: default_cat(),
+            indicator_high: default_ind_hi(),
+            indicator_low: default_ind_lo(),
+            max_tree_depth: default_depth(),
+            max_evidence_hops: default_ev_hops(),
+            parent_gates_child_axes: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AxisSpec {
+    pub id: String,
+    #[serde(default)]
+    pub family: String,
+    #[serde(default)]
+    pub question: String,
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
+    #[serde(default)]
+    pub is_binary: bool,
+    #[serde(default)]
+    pub is_child_axis: bool,
+    #[serde(default)]
+    pub affirmed_prompt: Option<String>,
+    #[serde(default)]
+    pub negated_prompt: Option<String>,
+    #[serde(default)]
+    pub is_documented_prompt: Option<String>,
+    #[serde(default)]
+    pub extract_prompt: Option<String>,
+    #[serde(default)]
+    pub indicator_prompts: BTreeMap<String, String>,
+    #[serde(default = "default_max_agg")]
+    pub indicator_aggregator: String,
+}
+
+/// Declarative rule expanding child axes when ALL `when` key=value conditions hold.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExpansionRule {
+    pub when: BTreeMap<String, String>,
+    #[serde(default)]
+    pub open_axes: Vec<String>,
+    #[serde(default)]
+    pub emit_codes: Vec<String>,
+}
+
+/// Declarative recursive domain pack (TOML/JSON) runnable with zero Python or Rust glue!
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainPackSpec {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_decision_model")]
+    pub model: String,
+    #[serde(default)]
+    pub policy: GatePolicy,
+    pub root_axes: Vec<String>,
+    pub axes: Vec<AxisSpec>,
+    #[serde(default)]
+    pub rules: Vec<ExpansionRule>,
+    #[serde(default)]
+    pub dependencies: BTreeMap<String, Vec<String>>,
+}
+
+/// Parse TOML or JSON by file extension (defaults to TOML if ambiguous).
+pub fn parse_pack<T: for<'de> Deserialize<'de>>(content: &str, hint_ext: &str) -> Result<T, String> {
+    if hint_ext.eq_ignore_ascii_case("json") || content.trim_start().starts_with('{') {
+        serde_json::from_str(content).map_err(|e| format!("JSON parse error: {e}"))
+    } else {
+        toml::from_str(content).map_err(|e| format!("TOML parse error: {e}"))
+    }
+}
+
+fn default_true() -> bool { true }
+fn default_half() -> f64 { 0.50 }
+fn default_one() -> f64 { 1.0 }
+fn default_th_pos() -> f64 { 0.40 }
+fn default_th_neg() -> f64 { 0.70 }
+fn default_orders() -> usize { 3 }
+fn default_seed() -> u64 { 42 }
+fn default_min_tension() -> f64 { 0.25 }
+fn default_max_ne() -> f64 { 0.70 }
+fn default_slice_min_chars() -> usize { 16_000 }
+fn default_slice_threshold() -> f64 { 0.20 }
+fn default_max_slice_chunks() -> usize { 6 }
+fn default_neighbor_window() -> usize { 1 }
+fn default_max_steps() -> usize { 6 }
+fn default_budget() -> f64 { 100.0 }
+fn default_th_stop() -> f64 { 0.85 }
+fn default_aff() -> f64 { 0.85 }
+fn default_neg() -> f64 { 0.65 }
+fn default_cat() -> f64 { 0.65 }
+fn default_ind_hi() -> f64 { 0.60 }
+fn default_ind_lo() -> f64 { 0.15 }
+fn default_depth() -> usize { 3 }
+fn default_ev_hops() -> usize { 2 }
+fn default_entailment() -> String { "entailment".into() }
+fn default_contradiction() -> String { "contradiction".into() }
+fn default_not_mentioned() -> String { "not_mentioned".into() }
+fn default_decision_model() -> String { "gemini-decision-2".into() }
+fn default_frontier_model() -> String { "gemini-4-helium".into() }
+fn default_thinking_level() -> Option<String> { Some("low".into()) }
+fn default_max_agg() -> String { "max".into() }
