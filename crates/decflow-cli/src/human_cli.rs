@@ -465,7 +465,7 @@ pub fn exec_chat(
             }) {
                 Ok(resp) => {
                     println!("\ndecflow ({})> {}\n", resp.model, resp.text);
-                    ledger.add_evidence(EvidenceItem::new(format!("assistant:turn_{turn}"), resp.text));
+                    ledger.add_evidence(EvidenceItem::new_model_derived(format!("assistant:turn_{turn}"), resp.text));
                 }
                 Err(e) => println!("\n[error: {e}]\n"),
             }

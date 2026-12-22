@@ -35,6 +35,7 @@ Tiny, open, modular, embeddable, durable **decision-model harness** and single n
 - **Compile-time safety & durability:**
   - `DelegateEnvelope` (`decflow.delegate.v1`) physically omits Lane 3 (`scratchpad`, scores, traces) and includes deterministic `execution_id` + closed-set `args`.
   - Tool outputs are stamped `EvidenceTrust::ExternalUntrusted` and wrapped inside `<untrusted_external_data>` delimiters in Lane 1.
+  - Text written by a model step (cascade, DAG, domain, sub-router or frontier result) is stamped `EvidenceTrust::ModelDerived` and wrapped inside `<model_derived>`. A sub-router that relays tool output keeps it `ExternalUntrusted`. Wrapper tags inside either kind of text are escaped.
   - `mutating=true` tools stay hidden unless `--allow-mutating` is passed; every `ToolSpec` carries explicit `idempotent`.
   - Durable append-only JSONL logs (`~/.decflow/sessions/<id>/events.jsonl`) with crash-safe **`--resume`** and offline **`replay`**.
 

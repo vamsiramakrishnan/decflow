@@ -1,7 +1,7 @@
 use crate::chunker::{
     chunk_evidence_items_overlap, group_chunks_balanced, select_neighbor_window,
 };
-use crate::ledger::{EvidenceItem, ProvenanceLedger};
+use crate::ledger::{lane1_heading, safe_source_label, wrap_by_trust, EvidenceItem, EvidenceTrust, ProvenanceLedger};
 use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, top_margin};
 use crate::provider::{
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, FrontierProvider,
@@ -481,7 +481,7 @@ pub fn run_cascade(
         .values()
         .map(|o| format!("- {}: {} (escalated={})", o.key, o.final_value, o.escalated))
         .collect();
-    ledger.add_evidence(EvidenceItem::new(
+    ledger.add_evidence(EvidenceItem::new_model_derived(
         format!("self_recurse:{}", pack.name),
         format!("Completed cascade '{}' ({}/{} escalated, {:.1}% chars saved):\n{}", pack.name, flagged.len(), pack.checks.len(), chars_saved_pct, summary_lines.join("\n")),
     ));
@@ -511,11 +511,23 @@ fn slice_evidence(
     use std::collections::BTreeSet;
 
     let lane2 = ledger.render_lane2();
-    let chunks = chunk_evidence_items_overlap(
-        ledger.evidence(),
-        cfg.slice_chunk_chars.max(256),
-        cfg.slice_overlap_chars,
-    );
+    // Slicing cuts items apart, so each chunk of non-trusted evidence carries its own wrapper.
+    let chunks: Vec<(String, String)> = ledger
+        .evidence()
+        .iter()
+        .flat_map(|item| {
+            chunk_evidence_items_overlap(
+                std::slice::from_ref(item),
+                cfg.slice_chunk_chars.max(256),
+                cfg.slice_overlap_chars,
+            )
+            .into_iter()
+            .map(|(src, text)| match item.trust {
+                EvidenceTrust::Trusted => (src, text),
+                trust => (safe_source_label(&src), wrap_by_trust(trust, &src, &text)),
+            })
+        })
+        .collect();
     let raw_ev_chars = ledger.total_evidence_chars();
     let full = ledger.render_for_model();
 
@@ -696,7 +708,10 @@ fn slice_evidence(
     }
 
     let was_sliced = keep_chunks.len() < chunks.len();
-    let mut parts: Vec<String> = Vec::with_capacity(keep_chunks.len() + 2);
+    let mut parts: Vec<String> = Vec::with_capacity(keep_chunks.len() + 3);
+    if ledger.evidence().iter().any(|e| e.trust != EvidenceTrust::Trusted) {
+        parts.push(lane1_heading(ledger.evidence()));
+    }
     if was_sliced && cfg.slice_preamble_anchor && !keep_chunks.contains(&0) && !chunks.is_empty() {
         parts.push(format!("[DOC PREAMBLE / CHUNK 0 | source={}]\n{}", chunks[0].0, chunks[0].1));
     }

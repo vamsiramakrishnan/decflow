@@ -5,7 +5,7 @@ use crate::hash::compute_execution_id;
 use crate::hooks::{
     HookAction, HookChain, HookContext, HookEventKind, HookHandler, StaticHookHandler,
 };
-use crate::ledger::{DelegateEnvelope, EvidenceItem, ProvenanceLedger, UNABLE_TO_DETERMINE};
+use crate::ledger::{DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, UNABLE_TO_DETERMINE};
 use crate::provider::{
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
     FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
@@ -248,15 +248,13 @@ pub fn replay_router_with_hooks(
                         resolved.insert(k.clone(), v.clone());
                     }
                 }
-                if let Some(txt) = ev.payload.get("evidence").and_then(|v| v.as_str()) {
-                    let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or("replayed");
-                    ledger.add_evidence(EvidenceItem::new(src, txt));
+                if let Some(item) = logged_evidence(ev, "replayed") {
+                    ledger.add_evidence(item);
                 }
             }
             "self_recurse_completed" | "frontier_completed" => {
-                if let Some(txt) = ev.payload.get("evidence").or_else(|| ev.payload.get("text")).and_then(|v| v.as_str()) {
-                    let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or("replayed");
-                    ledger.add_evidence(EvidenceItem::new(src, txt));
+                if let Some(item) = logged_evidence(ev, "replayed") {
+                    ledger.add_evidence(item);
                 }
             }
             _ => {}
@@ -273,6 +271,28 @@ pub fn replay_router_with_hooks(
         decisions,
         baseline,
     }
+}
+
+/// Rebuild the Lane 1 item a completion event recorded, with the trust it had when logged.
+/// Logs written before `trust` was recorded get the least trust the event kind can carry:
+/// tool output, and routers that may relay it, are untrusted; other results are model-written.
+fn logged_evidence(ev: &SessionEvent, default_source: &str) -> Option<EvidenceItem> {
+    let text = ev
+        .payload
+        .get("evidence")
+        .or_else(|| ev.payload.get("text"))
+        .and_then(|v| v.as_str())?;
+    let source = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(default_source);
+    let trust = ev
+        .payload
+        .get("trust")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or(match ev.kind.as_str() {
+            "frontier_completed" => EvidenceTrust::ModelDerived,
+            "self_recurse_completed" if !source.starts_with("self_recurse:router:") => EvidenceTrust::ModelDerived,
+            _ => EvidenceTrust::ExternalUntrusted,
+        });
+    Some(EvidenceItem::new(source, text).with_trust(trust))
 }
 
 fn merge_usage_json(tel: &mut Telemetry, is_decision: bool, u: &Value) {
@@ -375,6 +395,23 @@ pub fn run_router_ctx(
     resume_events: &[SessionEvent],
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Result<RouterResult, ProviderError> {
+    run_router_tracked(pack, input_id, ledger, resume_events, ctx).map(|run| run.result)
+}
+
+/// A router result plus what a parent router must know about it.
+struct TrackedRun {
+    result: RouterResult,
+    /// Least trusted source of any value in `result.resolved`.
+    resolved_trust: EvidenceTrust,
+}
+
+fn run_router_tracked(
+    pack: &RouterPack,
+    input_id: &str,
+    ledger: &mut ProvenanceLedger,
+    resume_events: &[SessionEvent],
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<TrackedRun, ProviderError> {
     let mut st = RunState {
         remaining_budget: pack.budget,
         ..Default::default()
@@ -424,9 +461,8 @@ pub fn run_router_ctx(
                             st.resolved.insert(k.clone(), v.clone());
                         }
                     }
-                    if let Some(txt) = ev.payload.get("evidence").and_then(|v| v.as_str()) {
-                        let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(tid);
-                        ledger.add_evidence(EvidenceItem::new(src, txt).with_hint(tid));
+                    if let Some(item) = logged_evidence(ev, tid) {
+                        ledger.add_evidence(item.with_hint(tid));
                     }
                 }
             }
@@ -446,9 +482,8 @@ pub fn run_router_ctx(
                     if let Some(sum) = ev.payload.get("summary") {
                         st.resolved.insert(tid.to_string(), sum.clone());
                     }
-                    if let Some(txt) = ev.payload.get("evidence").and_then(|v| v.as_str()) {
-                        let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(tid);
-                        ledger.add_evidence(EvidenceItem::new(src, txt).with_hint(tid));
+                    if let Some(item) = logged_evidence(ev, tid) {
+                        ledger.add_evidence(item.with_hint(tid));
                     }
                     if let Some(sub_tel) = ev
                         .payload
@@ -469,8 +504,9 @@ pub fn run_router_ctx(
                     st.telemetry.tool_calls += 1;
                     if let Some(txt) = ev.payload.get("text").and_then(|v| v.as_str()) {
                         st.resolved.insert(tid.to_string(), Value::String(txt.to_string()));
-                        let src = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(tid);
-                        ledger.add_evidence(EvidenceItem::new(src, txt).with_hint(tid));
+                    }
+                    if let Some(item) = logged_evidence(ev, tid) {
+                        ledger.add_evidence(item.with_hint(tid));
                     }
                     if let Some(u) = ev.payload.get("usage") {
                         merge_usage_json(&mut st.telemetry, false, u);
@@ -762,14 +798,17 @@ pub fn run_router_ctx(
     }
 
     let evidence_sources = ledger.evidence().iter().map(|e| e.source.clone()).collect();
-    Ok(RouterResult {
-        pack: pack.name.clone(),
-        tool_path: st.history,
-        escalated: st.escalated,
-        resolved: st.resolved,
-        evidence_sources,
-        steps,
-        telemetry: st.telemetry.rounded(),
+    Ok(TrackedRun {
+        resolved_trust: st.resolved_trust,
+        result: RouterResult {
+            pack: pack.name.clone(),
+            tool_path: st.history,
+            escalated: st.escalated,
+            resolved: st.resolved,
+            evidence_sources,
+            steps,
+            telemetry: st.telemetry.rounded(),
+        },
     })
 }
 
@@ -924,6 +963,9 @@ fn finalize_tool_output(
         }
     }
 
+    if !out_resolved.is_empty() {
+        st.resolved_trust = EvidenceTrust::ExternalUntrusted;
+    }
     for (k, v) in &out_resolved {
         st.resolved.insert(k.clone(), v.clone());
     }
@@ -938,6 +980,7 @@ fn finalize_tool_output(
                 "execution_id": exec_id,
                 "args": args,
                 "source": src,
+                "trust": EvidenceTrust::ExternalUntrusted,
                 "evidence": evidence_opt,
                 "resolved": out_resolved,
             }));
@@ -950,6 +993,8 @@ struct RunState {
     blocked_tools: BTreeSet<String>,
     history: Vec<String>,
     resolved: BTreeMap<String, Value>,
+    /// Least trusted source of any value in `resolved`.
+    resolved_trust: EvidenceTrust,
     escalated: Vec<String>,
     telemetry: Telemetry,
     remaining_budget: f64,
@@ -1383,7 +1428,7 @@ fn execute_single_tool(
                 ProviderError::Tool(tool.id.clone(), "self_recurse tool has no loaded node".into())
             })?;
             let src = format!("self_recurse:{}:{}", node.kind_str(), node.name());
-            let (summary_val, ev_text, sub_tel) = match node {
+            let (summary_val, ev_text, trust, sub_tel) = match node {
                 NodeRef::Cascade(sub_pack) => {
                     let sub_res = run_cascade(&sub_pack, ledger, ctx.decision, ctx.frontier)?;
                     let sub_summary: BTreeMap<String, String> = sub_res
@@ -1392,7 +1437,7 @@ fn execute_single_tool(
                         .map(|(k, v)| (k.clone(), v.final_value.clone()))
                         .collect();
                     let ev_t = ledger.evidence().last().map(|e| e.text.clone()).unwrap_or_default();
-                    (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, sub_res.telemetry)
+                    (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, EvidenceTrust::ModelDerived, sub_res.telemetry)
                 }
                 NodeRef::Dag(dag_pack) => {
                     let sub_res = run_dag(&dag_pack, ledger, ctx.decision, ctx.frontier)?;
@@ -1402,8 +1447,8 @@ fn execute_single_tool(
                         .map(|(k, v)| (k.clone(), v.final_value.clone()))
                         .collect();
                     let ev_t = serde_json::to_string(&sub_summary).unwrap_or_default();
-                    ledger.add_evidence(EvidenceItem::new(src.clone(), ev_t.clone()).with_hint(tool.id.clone()));
-                    (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, sub_res.telemetry)
+                    ledger.add_evidence(EvidenceItem::new_model_derived(src.clone(), ev_t.clone()).with_hint(tool.id.clone()));
+                    (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, EvidenceTrust::ModelDerived, sub_res.telemetry)
                 }
                 NodeRef::Domain(dom_pack) => {
                     let raw = ledger.render_for_model();
@@ -1411,8 +1456,8 @@ fn execute_single_tool(
                     let sub_res = run_domain_pack(&dom_pack, input_id, &raw, ctx.decision, &noop_oracle)?;
                     let ev_t = json!({"emitted_codes": sub_res.emitted_codes, "resolved": sub_res.resolved, "pending_queries": sub_res.pending_queries});
                     let ev_str = serde_json::to_string(&ev_t).unwrap_or_default();
-                    ledger.add_evidence(EvidenceItem::new(src.clone(), ev_str.clone()).with_hint(tool.id.clone()));
-                    (ev_t, ev_str, sub_res.telemetry)
+                    ledger.add_evidence(EvidenceItem::new_model_derived(src.clone(), ev_str.clone()).with_hint(tool.id.clone()));
+                    (ev_t, ev_str, EvidenceTrust::ModelDerived, sub_res.telemetry)
                 }
                 NodeRef::Router(mut sub_router) => {
                     sub_router.budget = sub_router.budget.min(st.remaining_budget.max(0.0));
@@ -1432,18 +1477,23 @@ fn execute_single_tool(
                         active_packs: child_active,
                     };
                     let mut child_ledger = ledger.clone();
-                    let sub_res = run_router_ctx(&sub_router, input_id, &mut child_ledger, &[], &mut child_ctx)?;
+                    let sub_run = run_router_tracked(&sub_router, input_id, &mut child_ledger, &[], &mut child_ctx)?;
+                    let sub_res = sub_run.result;
+                    // The projection relays the child's resolved values, so it is no more trusted than they are.
+                    let trust = sub_run.resolved_trust.max(EvidenceTrust::ModelDerived);
                     let projected = json!({"tool_path": sub_res.tool_path, "resolved": sub_res.resolved, "escalated": sub_res.escalated});
                     let ev_str = serde_json::to_string(&projected).unwrap_or_default();
-                    ledger.add_evidence(EvidenceItem::new(src.clone(), ev_str.clone()).with_hint(tool.id.clone()));
-                    (projected, ev_str, sub_res.telemetry)
+                    ledger.add_evidence(EvidenceItem::new(src.clone(), ev_str.clone()).with_trust(trust).with_hint(tool.id.clone()));
+                    (projected, ev_str, trust, sub_res.telemetry)
                 }
             };
             st.telemetry.merge(&sub_tel);
             st.resolved.insert(tool.id.clone(), summary_val.clone());
+            st.resolved_trust = st.resolved_trust.max(trust);
             let _ = record(ctx, ledger, "self_recurse_completed", json!({
                         "tool": tool.id,
                         "source": src,
+                        "trust": trust,
                         "execution_id": exec_id,
                         "evidence": ev_text,
                         "summary": summary_val,
@@ -1467,13 +1517,15 @@ fn execute_single_tool(
             let billed_model = if fresp.model.is_empty() { target_model } else { fresp.model.as_str() };
             let fcost = st.telemetry.record_frontier(billed_model, &fresp.usage);
             st.resolved.insert(tool.id.clone(), Value::String(fresp.text.clone()));
+            st.resolved_trust = st.resolved_trust.max(EvidenceTrust::ModelDerived);
             let src = format!("frontier:{}:{billed_model}", tool.id);
-            ledger.add_evidence(EvidenceItem::new(src.clone(), fresp.text.clone()).with_hint(tool.id.clone()));
+            ledger.add_evidence(EvidenceItem::new_model_derived(src.clone(), fresp.text.clone()).with_hint(tool.id.clone()));
             let _ = record(ctx, ledger, "frontier_completed", json!({
                         "tool": tool.id,
                         "model": billed_model,
                         "execution_id": exec_id,
                         "source": src,
+                        "trust": EvidenceTrust::ModelDerived,
                         "text": fresp.text,
                         "usage": fcost,
                     }));

@@ -26,5 +26,5 @@
 - Transports (`TransportHandler` registry): `subprocess` (`shell=false`), `bash`, `mcp` (`2026-07-28` & `2025-11-25`, SSE), `acp` (dynamic `on_permission_request` hooks + `session/cancel`), `a2a` (ADK v1.0 `SendMessage` & legacy `message/send` auto-fallback, `contextId`).
 - Hooks (`decflow.hook.v1`, fail-closed): `pre_tool_call`, `on_permission_request`, `post_tool_call`, `pre_stop`, `on_step`; backends `allow`, `deny`, `escalate_human`, `command`, `http`, `host_rpc`, `decision_pack`.
 - Validated Round 2/3 Mechanisms: Stage-2 atomic `required_inputs` precondition gate (`verify_exact_fit = false` default), overlapping zero-truncation hierarchical per-check slicing + `CHUNK 0` preamble anchor + partial-excerpt guard, and `EvidenceTrust::ExternalUntrusted` Lane-1 XML quarantine.
-- Wire contract: `decflow.delegate.v1` — Lane 1 (`Trusted` + `ExternalUntrusted`) + Lane 2 + deterministic `execution_id` + closed-set `args` ONLY (zero Lane 3).
+- Wire contract: `decflow.delegate.v1` — Lane 1 (`Trusted` + `ModelDerived` + `ExternalUntrusted`) + Lane 2 + deterministic `execution_id` + closed-set `args` ONLY (zero Lane 3).
 - Docs & Benchmarks: `docs/blog/building-decflow.md` (illustrated writeup), `benchmarks/README.md` (reproducible BFCL v4 / CUAD v1 / InjecAgent harness & JSON results), `packs/precondition_example.toml`.
