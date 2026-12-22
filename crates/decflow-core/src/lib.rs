@@ -16,7 +16,10 @@ pub mod spec;
 pub mod telemetry;
 
 pub use cascade::{run_cascade, CascadeResult, CheckOutcome};
-pub use chunker::{chunk_evidence_items, select_neighbor_window, split_chunks};
+pub use chunker::{
+    chunk_evidence_items, chunk_evidence_items_overlap, group_chunks_balanced,
+    select_neighbor_window, split_chunks, split_chunks_with_overlap,
+};
 pub use config::{
     build_pack_from_registries, resolve_config, validate_no_plaintext_secrets, A2aPeerRef,
     AcpHarnessRef, AgentsRegistryFile, ConfigOverrides, ConfigSource, DecflowSettings,
@@ -35,7 +38,8 @@ pub use hooks::{
     StaticHookHandler, HOOK_PROTOCOL,
 };
 pub use ledger::{
-    DelegateEnvelope, EvidenceItem, ProvenanceLedger, DELEGATE_PROTOCOL, UNABLE_TO_DETERMINE,
+    DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, DELEGATE_PROTOCOL,
+    UNABLE_TO_DETERMINE,
 };
 pub use math::{
     binary_normalized_entropy, normalized_entropy, permute_criteria, resolve_bipolar, top_margin,
@@ -53,7 +57,8 @@ pub use router::{
 };
 pub use session::{MemorySessionStore, SessionEvent, SessionRecorder, SessionStore};
 pub use spec::{
-    parse_pack, AxisSpec, CascadeConfig, CascadePack, CheckSpec, DomainPackSpec, ExpansionRule,
-    GatePolicy, RouterPack, SlotSpec, ToolKind, ToolSpec, ToolTransport,
+    parse_pack, required_inputs_from_json_schema, AxisSpec, CascadeConfig, CascadePack, CheckSpec,
+    DomainPackSpec, ExpansionRule, GatePolicy, RequiredInputSpec, RouterPack, SlotSpec, ToolKind,
+    ToolSpec, ToolTransport,
 };
 pub use telemetry::{model_pricing, ApiUsage, CallCost, Telemetry};

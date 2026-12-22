@@ -273,6 +273,9 @@ mod tests {
             llm_provider: None,
             a2a_mode: None,
             a2a_context_id: None,
+            required_inputs: vec![],
+            verify_exact_fit: false,
+            precondition_threshold: None,
         };
         let mut t2 = t1.clone();
         t2.id = "t2".into();

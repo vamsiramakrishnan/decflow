@@ -108,6 +108,31 @@ pub struct CascadeConfig {
     pub bypass_above_chars: Option<usize>,
     #[serde(default)]
     pub frontier_preamble: Option<String>,
+    /// Lower bound of the uncertain probability band for `CheckSpec::Noul` escalation.
+    #[serde(default = "default_noul_esc_low")]
+    pub noul_esc_low: f64,
+    /// Upper bound of the uncertain probability band for `CheckSpec::Noul` escalation.
+    #[serde(default = "default_noul_esc_high")]
+    pub noul_esc_high: f64,
+    /// Score slices independently per flagged check so common checks cannot starve rare checks.
+    #[serde(default = "default_true")]
+    pub slice_per_check: bool,
+    /// Top chunks/sections guaranteed per flagged check when `slice_per_check = true`.
+    #[serde(default = "default_slice_per_check_k")]
+    pub slice_per_check_k: usize,
+    /// Target fine-chunk size for long-document slicing.
+    #[serde(default = "default_slice_chunk_chars")]
+    pub slice_chunk_chars: usize,
+    /// Character overlap between adjacent chunks to preserve cross-boundary clauses/carve-outs.
+    #[serde(default = "default_slice_overlap_chars")]
+    pub slice_overlap_chars: usize,
+    /// Max section/chunk questions issued per decision request during coarse-to-fine slicing.
+    #[serde(default = "default_slice_max_q")]
+    pub slice_max_questions_per_call: usize,
+    /// Prepend chunk 0 (document preamble/header) when slicing drops chunks, reducing
+    /// out-of-context false positives on isolated boilerplate or defined-term references.
+    #[serde(default = "default_true")]
+    pub slice_preamble_anchor: bool,
 }
 
 impl Default for CascadeConfig {
@@ -129,6 +154,14 @@ impl Default for CascadeConfig {
             doc_ev_threshold: None,
             bypass_above_chars: None,
             frontier_preamble: None,
+            noul_esc_low: default_noul_esc_low(),
+            noul_esc_high: default_noul_esc_high(),
+            slice_per_check: true,
+            slice_per_check_k: default_slice_per_check_k(),
+            slice_chunk_chars: default_slice_chunk_chars(),
+            slice_overlap_chars: default_slice_overlap_chars(),
+            slice_max_questions_per_call: default_slice_max_q(),
+            slice_preamble_anchor: true,
         }
     }
 }
@@ -191,6 +224,55 @@ pub enum ToolTransport {
     Acp,
     /// Agent2Agent v1.0 HTTP JSON-RPC 2.0 (`message/send`, optional `/.well-known/agent-card.json`).
     A2a,
+}
+
+/// Closed-set precondition / required-input declaration verified in Stage 2 of `ToolRouter`
+/// (separates intent matching from grounded argument availability so the harness never
+/// fabricates missing arguments or over-dispatches on underspecified requests).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequiredInputSpec {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_instructions: Option<String>,
+}
+
+/// Pure helper extracting `RequiredInputSpec` entries from a standard JSON Schema object
+/// (`{ "required": [...], "properties": { name: { "description": ... } } }`).
+pub fn required_inputs_from_json_schema(schema: &serde_json::Value) -> Vec<RequiredInputSpec> {
+    let Some(req) = schema.get("required").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let props = schema.get("properties").and_then(|v| v.as_object());
+    let mut out = Vec::new();
+    for item in req {
+        let Some(name) = item.as_str() else {
+            continue;
+        };
+        let prop = props.and_then(|p| p.get(name));
+        let desc = prop
+            .and_then(|p| p.get("description"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let ty = prop
+            .and_then(|p| p.get("type"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let description = match (ty.is_empty(), desc.is_empty()) {
+            (false, false) => format!("({ty}) {desc}"),
+            (false, true) => format!("({ty})"),
+            (true, false) => desc,
+            (true, true) => String::new(),
+        };
+        out.push(RequiredInputSpec {
+            name: name.to_string(),
+            description,
+            check_instructions: None,
+        });
+    }
+    out
 }
 
 /// Declarative `ToolSpec` — unified contract across local tools, bash, MCP, ACP, A2A,
@@ -271,6 +353,16 @@ pub struct ToolSpec {
     /// Optional A2A `contextId` mapped by ADK to a multi-turn session ID.
     #[serde(default)]
     pub a2a_context_id: Option<String>,
+    /// Stage-2 precondition inputs verified to be grounded in Lane 1/Lane 2 before dispatch.
+    #[serde(default)]
+    pub required_inputs: Vec<RequiredInputSpec>,
+    /// Optional holistic single-call cardinality & domain-fit check in Stage 2 (default `false`;
+    /// prefer atomic `required_inputs` checks, which avoided false abstentions on BFCL v4 Live).
+    #[serde(default)]
+    pub verify_exact_fit: bool,
+    /// Optional per-tool override for Stage-2 precondition threshold (0..1).
+    #[serde(default)]
+    pub precondition_threshold: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -310,6 +402,12 @@ pub struct RouterPack {
     /// Maximum tools executed concurrently in one speculative read-only wave.
     #[serde(default = "default_max_wave_size")]
     pub max_wave_size: usize,
+    /// Default threshold for Stage-2 required-input / exact-fit verification.
+    #[serde(default = "default_half")]
+    pub precondition_threshold: f64,
+    /// Behavior when Stage-2 preconditions fail: `"escalate_human"` (default) or `"block"`.
+    #[serde(default = "default_precond_action")]
+    pub precondition_on_missing: String,
     /// Dynamically definable lifecycle hooks (`pre_tool_call`, `on_permission_request`,
     /// `post_tool_call`, `pre_stop`, `on_step`).
     #[serde(default)]
@@ -449,3 +547,34 @@ fn default_thinking_level() -> Option<String> { Some("low".into()) }
 fn default_max_agg() -> String { "max".into() }
 fn default_wave_min_prob() -> f64 { 0.20 }
 fn default_max_wave_size() -> usize { 4 }
+fn default_noul_esc_low() -> f64 { 0.25 }
+fn default_noul_esc_high() -> f64 { 0.75 }
+fn default_slice_per_check_k() -> usize { 3 }
+fn default_slice_chunk_chars() -> usize { 1400 }
+fn default_slice_overlap_chars() -> usize { 150 }
+fn default_slice_max_q() -> usize { 40 }
+fn default_precond_action() -> String { "escalate_human".into() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn extracts_required_inputs_from_json_schema() {
+        let schema = json!({
+            "type": "object",
+            "required": ["origin", "date"],
+            "properties": {
+                "origin": { "type": "string", "description": "Departure city" },
+                "date": { "type": "string", "description": "YYYY-MM-DD" },
+                "class": { "type": "string", "description": "Optional cabin" }
+            }
+        });
+        let reqs = required_inputs_from_json_schema(&schema);
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[0].name, "origin");
+        assert!(reqs[0].description.contains("Departure city"));
+        assert_eq!(reqs[1].name, "date");
+    }
+}

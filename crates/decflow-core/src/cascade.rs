@@ -1,4 +1,6 @@
-use crate::chunker::{chunk_evidence_items, select_neighbor_window};
+use crate::chunker::{
+    chunk_evidence_items_overlap, group_chunks_balanced, select_neighbor_window,
+};
 use crate::ledger::{EvidenceItem, ProvenanceLedger};
 use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, top_margin};
 use crate::provider::{
@@ -152,7 +154,7 @@ pub fn run_cascade(
                     let mut sc = BTreeMap::new();
                     sc.insert("p".into(), round4(p));
                     let val = if p >= *threshold { "yes" } else { "no" };
-                    let esc = (p - 0.5).abs() < 0.25;
+                    let esc = p >= cfg.noul_esc_low && p <= cfg.noul_esc_high;
                     if esc {
                         flagged.push(key.clone());
                     }
@@ -320,17 +322,17 @@ pub fn run_cascade(
     let mut sent_chars = 0usize;
 
     if !flagged.is_empty() {
-        let context_text = if bypassed {
+        let (context_text, was_sliced) = if bypassed {
             let full = ledger.render_for_model();
             raw_chars = full.chars().count();
             sent_chars = raw_chars;
-            full
+            (full, false)
         } else {
-            let (sliced, rc, sc) =
+            let (sliced, rc, sc, ws) =
                 slice_evidence(ledger, &flagged, &check_map, cfg, decision_provider, &mut telemetry)?;
             raw_chars = rc;
             sent_chars = sc;
-            sliced
+            (sliced, ws)
         };
 
         let mut hyp_lines = Vec::with_capacity(flagged.len());
@@ -347,9 +349,16 @@ pub fn run_cascade(
              to its exact allowed label."
                 .to_string()
         });
+        let slice_guard = if was_sliced {
+            "IMPORTANT: The excerpts below are selected from a longer document (plus preamble when anchored). \
+             Do NOT infer a positive label from isolated references, boilerplate, or defined terms alone; \
+             only affirm a check when the excerpt unambiguously establishes it.\n\n"
+        } else {
+            ""
+        };
         let allowed_desc = build_allowed_labels_block(&flagged, &check_map);
         let prompt = format!(
-            "{preamble}\n\n{allowed_desc}\nEXCERPTS:\n{context_text}\n\nCHECKS:\n{{\n{}\n}}\n\nOutput ONLY valid JSON.",
+            "{preamble}\n\n{slice_guard}{allowed_desc}\nEXCERPTS:\n{context_text}\n\nCHECKS:\n{{\n{}\n}}\n\nOutput ONLY valid JSON.",
             hyp_lines.join("\n")
         );
 
@@ -421,71 +430,250 @@ fn slice_evidence(
     cfg: &crate::spec::CascadeConfig,
     decision_provider: &dyn DecisionProvider,
     telemetry: &mut Telemetry,
-) -> Result<(String, usize, usize), ProviderError> {
+) -> Result<(String, usize, usize, bool), ProviderError> {
+    use std::collections::BTreeSet;
+
     let lane2 = ledger.render_lane2();
-    let chunks = chunk_evidence_items(ledger.evidence(), 1000);
+    let chunks = chunk_evidence_items_overlap(
+        ledger.evidence(),
+        cfg.slice_chunk_chars.max(256),
+        cfg.slice_overlap_chars,
+    );
     let raw_ev_chars = ledger.total_evidence_chars();
     let full = ledger.render_for_model();
 
     if !cfg.slice_chunks || raw_ev_chars <= cfg.slice_min_chars || chunks.len() <= 3 {
         let len = full.chars().count();
-        return Ok((full, len, len));
+        return Ok((full, len, len, false));
     }
 
-    let query_desc: String = flagged
+    let max_q = cfg.slice_max_questions_per_call.max(8);
+    let per_check = cfg.slice_per_check && flagged.len() > 1;
+    let hints: Vec<(String, String)> = flagged
         .iter()
         .map(|k| {
             let hint = check_map
                 .get(k.as_str())
                 .map(|c| c.slice_hint())
                 .unwrap_or_else(|| k.clone());
-            format!("- {k}: {hint}")
+            (k.clone(), hint)
         })
-        .collect::<Vec<_>>()
-        .join("\n");
+        .collect();
 
-    let numbered = chunks
+    // Stage A: Use fine chunks directly when within budget, else group into balanced
+    // FULL-TEXT sections (zero character truncation!).
+    let groups: Vec<(Vec<usize>, String)> = if chunks.len() <= max_q {
+        chunks
+            .iter()
+            .enumerate()
+            .map(|(i, (src, ch))| (vec![i], format!("[CHUNK {i} | source={src}]\n{ch}")))
+            .collect()
+    } else {
+        group_chunks_balanced(&chunks, max_q)
+    };
+    let coarse_input = groups
         .iter()
         .enumerate()
-        .map(|(i, (src, ch))| format!("[CHUNK {i} | source={src}]\n{ch}"))
+        .map(|(gi, (_, txt))| format!("[SEC {gi}]\n{txt}"))
         .collect::<Vec<_>>()
         .join("\n\n");
 
-    let mut questions = BTreeMap::new();
-    for i in 0..chunks.len() {
-        questions.insert(
-            format!("c{i}"),
-            DecisionQuestion::Noul {
-                instructions: format!(
-                    "Is [CHUNK {i}] relevant evidence (including exceptions, carve-outs, definitions, \
-                     negations, or cross-references) for resolving ANY of these uncertain checks?\n{query_desc}"
-                ),
-            },
-        );
+    let keep_groups: BTreeSet<usize> = if per_check {
+        let k_quota = cfg.slice_per_check_k.max(1);
+        let checks_per_batch = (64 / groups.len().max(1)).max(1);
+        let mut selected = BTreeSet::new();
+        for batch in hints.chunks(checks_per_batch) {
+            let mut questions = BTreeMap::new();
+            for (bi, (ckey, chint)) in batch.iter().enumerate() {
+                for gi in 0..groups.len() {
+                    questions.insert(
+                        format!("k{bi}_g{gi}"),
+                        DecisionQuestion::Noul {
+                            instructions: format!(
+                                "Does [SEC {gi}] contain evidence (including exceptions, carve-outs, \
+                                 definitions, negations, or cross-references) relevant to check `{ckey}`: {chint}?"
+                            ),
+                        },
+                    );
+                }
+            }
+            let res = decision_provider.decide(&DecisionRequest {
+                model: cfg.decision_model.clone(),
+                input: coarse_input.clone(),
+                questions,
+            })?;
+            telemetry.record_decision(&cfg.decision_model, &res.usage);
+
+            for (bi, _) in batch.iter().enumerate() {
+                let mut scored: Vec<(f64, usize)> = (0..groups.len())
+                    .map(|gi| {
+                        let p = res
+                            .answers
+                            .get(&format!("k{bi}_g{gi}"))
+                            .map(|a| a.as_noul())
+                            .unwrap_or(0.0);
+                        (p, gi)
+                    })
+                    .collect();
+                scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+                let mut took = 0usize;
+                for (p, gi) in &scored {
+                    if *p >= cfg.slice_threshold && took < k_quota {
+                        selected.insert(*gi);
+                        took += 1;
+                    }
+                }
+                if took == 0 {
+                    if let Some(&(_, best_gi)) = scored.first() {
+                        selected.insert(best_gi);
+                    }
+                }
+            }
+        }
+        // Expand each selected group by ±neighbor_window (for fine direct mode, preserves carve-outs).
+        let mut expanded = BTreeSet::new();
+        let w = if chunks.len() <= max_q {
+            cfg.slice_neighbor_window
+        } else {
+            0
+        };
+        for gi in selected {
+            let lo = gi.saturating_sub(w);
+            let hi = (gi + w + 1).min(groups.len());
+            for idx in lo..hi {
+                expanded.insert(idx);
+            }
+        }
+        expanded
+    } else {
+        let query_desc: String = hints
+            .iter()
+            .map(|(k, h)| format!("- {k}: {h}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut questions = BTreeMap::new();
+        for gi in 0..groups.len() {
+            questions.insert(
+                format!("c{gi}"),
+                DecisionQuestion::Noul {
+                    instructions: format!(
+                        "Is [SEC {gi}] relevant evidence (including exceptions, carve-outs, definitions, \
+                         negations, or cross-references) for resolving ANY of these uncertain checks?\n{query_desc}"
+                    ),
+                },
+            );
+        }
+        let res = decision_provider.decide(&DecisionRequest {
+            model: cfg.decision_model.clone(),
+            input: coarse_input,
+            questions,
+        })?;
+        telemetry.record_decision(&cfg.decision_model, &res.usage);
+
+        let scored: Vec<(f64, usize)> = (0..groups.len())
+            .map(|gi| (res.answers.get(&format!("c{gi}")).map(|a| a.as_noul()).unwrap_or(0.0), gi))
+            .collect();
+        select_neighbor_window(
+            &scored,
+            groups.len(),
+            cfg.slice_threshold,
+            cfg.max_slice_chunks,
+            cfg.slice_neighbor_window,
+        )
+        .into_iter()
+        .collect()
+    };
+
+    let mut keep_chunks: BTreeSet<usize> = BTreeSet::new();
+    for gi in &keep_groups {
+        for &ci in &groups[*gi].0 {
+            keep_chunks.insert(ci);
+        }
     }
 
-    let res = decision_provider.decide(&DecisionRequest {
-        model: cfg.decision_model.clone(),
-        input: numbered,
-        questions,
-    })?;
-    telemetry.record_decision(&cfg.decision_model, &res.usage);
+    // Stage B (coarse-to-fine refinement): when Stage A grouped >1 chunk per section and kept
+    // >12k chars, refine down to individual overlapping chunks inside the selected sections!
+    let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
+    if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
+        let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
+        if fine_list.len() <= max_q {
+            let fine_input = fine_list
+                .iter()
+                .map(|&ci| format!("[CHUNK {ci} | source={}]\n{}", chunks[ci].0, chunks[ci].1))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let mut refined = BTreeSet::new();
+            let checks_per_batch = (64 / fine_list.len().max(1)).max(1);
+            for batch in hints.chunks(checks_per_batch) {
+                let mut questions = BTreeMap::new();
+                for (bi, (ckey, chint)) in batch.iter().enumerate() {
+                    for &ci in &fine_list {
+                        questions.insert(
+                            format!("f{bi}_c{ci}"),
+                            DecisionQuestion::Noul {
+                                instructions: format!(
+                                    "Is [CHUNK {ci}] directly relevant evidence (or carve-out/definition) \
+                                     for check `{ckey}`: {chint}?"
+                                ),
+                            },
+                        );
+                    }
+                }
+                let res = decision_provider.decide(&DecisionRequest {
+                    model: cfg.decision_model.clone(),
+                    input: fine_input.clone(),
+                    questions,
+                })?;
+                telemetry.record_decision(&cfg.decision_model, &res.usage);
 
-    let scored: Vec<(f64, usize)> = (0..chunks.len())
-        .map(|i| (res.answers.get(&format!("c{i}")).map(|a| a.as_noul()).unwrap_or(0.0), i))
-        .collect();
-    let keep = select_neighbor_window(
-        &scored,
-        chunks.len(),
-        cfg.slice_threshold,
-        cfg.max_slice_chunks,
-        cfg.slice_neighbor_window,
-    );
+                let k_quota = cfg.slice_per_check_k.max(1);
+                for (bi, _) in batch.iter().enumerate() {
+                    let mut scored: Vec<(f64, usize)> = fine_list
+                        .iter()
+                        .map(|&ci| {
+                            let p = res
+                                .answers
+                                .get(&format!("f{bi}_c{ci}"))
+                                .map(|a| a.as_noul())
+                                .unwrap_or(0.0);
+                            (p, ci)
+                        })
+                        .collect();
+                    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+                    let mut hits = Vec::new();
+                    for (p, ci) in &scored {
+                        if *p >= cfg.slice_threshold && hits.len() < k_quota {
+                            hits.push(*ci);
+                        }
+                    }
+                    if hits.is_empty() {
+                        if let Some(&(_, best_ci)) = scored.first() {
+                            hits.push(best_ci);
+                        }
+                    }
+                    for s in hits {
+                        let lo = s.saturating_sub(cfg.slice_neighbor_window);
+                        let hi = (s + cfg.slice_neighbor_window + 1).min(chunks.len());
+                        for idx in lo..hi {
+                            refined.insert(idx);
+                        }
+                    }
+                }
+            }
+            if !refined.is_empty() {
+                keep_chunks = refined;
+            }
+        }
+    }
 
-    let mut parts: Vec<String> = keep
-        .into_iter()
-        .map(|i| format!("[CHUNK {i} | source={}]\n{}", chunks[i].0, chunks[i].1))
-        .collect();
+    let was_sliced = keep_chunks.len() < chunks.len();
+    let mut parts: Vec<String> = Vec::with_capacity(keep_chunks.len() + 2);
+    if was_sliced && cfg.slice_preamble_anchor && !keep_chunks.contains(&0) && !chunks.is_empty() {
+        parts.push(format!("[DOC PREAMBLE / CHUNK 0 | source={}]\n{}", chunks[0].0, chunks[0].1));
+    }
+    for i in keep_chunks {
+        parts.push(format!("[CHUNK {i} | source={}]\n{}", chunks[i].0, chunks[i].1));
+    }
     let lane2_extra = if lane2.is_empty() { 0 } else { lane2.chars().count() + 2 };
     if !lane2.is_empty() {
         parts.push(lane2);
@@ -493,7 +681,7 @@ fn slice_evidence(
     let sliced = parts.join("\n\n");
     let raw_total = raw_ev_chars + lane2_extra;
     let sent_total = sliced.chars().count();
-    Ok((sliced, raw_total, sent_total))
+    Ok((sliced, raw_total, sent_total, was_sliced))
 }
 
 fn build_allowed_labels_block(flagged: &[String], check_map: &BTreeMap<&str, &CheckSpec>) -> String {
@@ -620,5 +808,85 @@ mod tests {
         assert_eq!(res.outcomes["survival"].final_value, "entailment");
         assert!(res.chars_saved_pct > 50.0);
         assert_eq!(res.telemetry.frontier_calls, 1);
+    }
+
+    #[test]
+    fn per_check_slicing_preserves_rare_check_and_anchors_preamble() {
+        struct RareCheckDec;
+        impl DecisionProvider for RareCheckDec {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                let mut answers = BTreeMap::new();
+                for k in req.questions.keys() {
+                    if k == "common" || k == "rare" {
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: 0.50, confidence: 0.50 });
+                    } else if k.starts_with("k0_g") {
+                        // Common check scores high on early sections 1..=6
+                        let idx: usize = k[4..].parse().unwrap_or(0);
+                        let p = if (1..=6).contains(&idx) { 0.90 } else { 0.05 };
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: p, confidence: 0.90 });
+                    } else if k.starts_with("k1_g") {
+                        // Rare check scores 0.60 ONLY on section 20
+                        let idx: usize = k[4..].parse().unwrap_or(0);
+                        let p = if idx == 20 { 0.60 } else { 0.02 };
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: p, confidence: 0.90 });
+                    } else {
+                        answers.insert(k.clone(), DecisionAnswer::Noul { noul: 0.10, confidence: 0.90 });
+                    }
+                }
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        struct CaptureFront { seen: RefCell<String> }
+        impl FrontierProvider for CaptureFront {
+            fn generate(&self, req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
+                *self.seen.borrow_mut() = req.input.clone();
+                Ok(FrontierResponse {
+                    text: r#"{"common":"yes","rare":"yes"}"#.into(),
+                    usage: ApiUsage::default(),
+                    model: "gemini-4-helium".into(),
+                })
+            }
+        }
+
+        let mut ledger = ProvenanceLedger::new();
+        let long_doc = (0..25)
+            .map(|i| {
+                if i == 0 {
+                    format!("PREAMBLE_ANCHOR_XYZ master services agreement {}", "header ".repeat(110))
+                } else if i == 20 {
+                    format!("RARE_NEEDLE_SEC_20 special carve-out {}", "terms ".repeat(110))
+                } else {
+                    format!("Section {i} boilerplate {}", "clause ".repeat(110))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        ledger.add_evidence(EvidenceItem::new("msa", long_doc));
+
+        let pack = CascadePack {
+            name: "rare_test".into(),
+            description: String::new(),
+            config: CascadeConfig {
+                slice_min_chars: 8000,
+                slice_per_check: true,
+                slice_per_check_k: 1,
+                slice_chunk_chars: 850,
+                slice_overlap_chars: 0,
+                slice_neighbor_window: 0,
+                slice_preamble_anchor: true,
+                ..Default::default()
+            },
+            checks: vec![
+                CheckSpec::Noul { key: "common".into(), instructions: "common?".into(), threshold: 0.5 },
+                CheckSpec::Noul { key: "rare".into(), instructions: "rare?".into(), threshold: 0.5 },
+            ],
+        };
+        let front = CaptureFront { seen: RefCell::new(String::new()) };
+        let res = run_cascade(&pack, &mut ledger, &RareCheckDec, &front).unwrap();
+        let seen = front.seen.borrow();
+        assert!(seen.contains("PREAMBLE_ANCHOR_XYZ"), "chunk 0 preamble must be anchored!");
+        assert!(seen.contains("RARE_NEEDLE_SEC_20"), "rare check section must not be starved!");
+        assert!(seen.contains("selected from a longer document"), "partial-excerpt framing guard must be present!");
+        assert_eq!(res.outcomes["rare"].final_value, "yes");
     }
 }

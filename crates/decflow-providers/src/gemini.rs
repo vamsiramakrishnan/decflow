@@ -81,12 +81,49 @@ fn parse_usage(v: &Value) -> ApiUsage {
     }
 }
 
+fn is_valid_question_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Deterministically map arbitrary question keys (spaces, dots, >64 chars) into
+/// `/v1beta/decisions`-safe `[A-Za-z0-9_-]{1,64}` IDs with an 8-hex SHA-256 collision guard.
+pub fn sanitize_question_id(orig: &str) -> String {
+    if is_valid_question_id(orig) {
+        return orig.to_string();
+    }
+    let slug: String = orig
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(54)
+        .collect();
+    let trimmed = slug.trim_matches('_');
+    let prefix = if trimmed.is_empty() { "q" } else { trimmed };
+    let digest = decflow_core::sha256_hex(orig.as_bytes());
+    format!("{prefix}_{}", &digest[..8])
+}
+
 impl DecisionProvider for GeminiProvider {
     fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+        let mut wire_questions = BTreeMap::new();
+        let mut wire_to_orig = BTreeMap::new();
+        for (orig_k, q) in &req.questions {
+            let wire_k = sanitize_question_id(orig_k);
+            wire_to_orig.insert(wire_k.clone(), orig_k.clone());
+            wire_questions.insert(wire_k, q);
+        }
         let body = json!({
             "model": req.model,
             "input": req.input,
-            "questions": req.questions,
+            "questions": wire_questions,
         });
         let raw = self.post_json("/v1beta/decisions", &body)?;
         let usage = parse_usage(&raw);
@@ -100,7 +137,8 @@ impl DecisionProvider for GeminiProvider {
             let parsed: DecisionAnswer = serde_json::from_value(v.clone()).map_err(|e| {
                 ProviderError::Protocol(format!("failed parsing answer '{k}': {e}"))
             })?;
-            answers.insert(k.clone(), parsed);
+            let orig_k = wire_to_orig.get(k).cloned().unwrap_or_else(|| k.clone());
+            answers.insert(orig_k, parsed);
         }
         Ok(DecisionResponse { answers, usage })
     }
@@ -153,5 +191,24 @@ impl FrontierProvider for GeminiProvider {
         };
 
         Ok(FrontierResponse { text, usage, model })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_question_ids_within_limit_and_avoids_collisions() {
+        assert_eq!(sanitize_question_id("valid_key-123"), "valid_key-123");
+        let a = sanitize_question_id("Cap On Liability");
+        let b = sanitize_question_id("Cap.On.Liability");
+        assert_ne!(a, b);
+        for s in [&a, &b] {
+            assert!(is_valid_question_id(s));
+        }
+        let long = "a".repeat(120) + " end";
+        let ls = sanitize_question_id(&long);
+        assert!(is_valid_question_id(&ls));
     }
 }

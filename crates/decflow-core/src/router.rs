@@ -852,6 +852,29 @@ pub fn run_router_ctx(
         }
 
         let tool = selected[0];
+        if !tool.required_inputs.is_empty() || tool.verify_exact_fit {
+            let missing = verify_tool_preconditions(pack, tool, ledger, &mut telemetry, ctx)?;
+            if !missing.is_empty() {
+                let ev = json!({
+                    "node": "ToolRouterPrecondition",
+                    "step": step,
+                    "tool": tool.id,
+                    "missing": missing,
+                    "policy": pack.precondition_on_missing,
+                });
+                ledger.log(ev.clone());
+                if let Some(rec) = ctx.recorder.as_deref_mut() {
+                    let _ = rec.emit("precondition_missing", ev);
+                }
+                if pack.precondition_on_missing == "block" {
+                    blocked_tools.insert(tool.id.clone());
+                    continue;
+                } else {
+                    escalated.push(format!("{}:missing_preconditions({})", tool.id, missing.join(",")));
+                    break;
+                }
+            }
+        }
         let args = extract_slots(tool, &res.answers);
         let canon_args = serde_json::to_string(&args).unwrap_or_default();
         let exec_id = compute_execution_id(&ctx.session_id, step, &tool.id, &canon_args);
@@ -905,6 +928,77 @@ fn extract_slots(tool: &ToolSpec, answers: &BTreeMap<String, DecisionAnswer>) ->
         args.insert(sname.clone(), val);
     }
     args
+}
+
+/// Stage-2 precondition verification gate: checks every declared required input and
+/// optional exact-fit/cardinality predicate against LANE 1/LANE 2 in ONE batched call
+/// so intent-matching priors never fabricate missing arguments.
+fn verify_tool_preconditions(
+    pack: &RouterPack,
+    tool: &ToolSpec,
+    ledger: &ProvenanceLedger,
+    telemetry: &mut Telemetry,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<Vec<String>, ProviderError> {
+    let th = tool.precondition_threshold.unwrap_or(pack.precondition_threshold);
+    let mut questions = BTreeMap::new();
+    for req in &tool.required_inputs {
+        let inst = req.check_instructions.clone().unwrap_or_else(|| {
+            format!(
+                "For tool `{}` ({}), is the REQUIRED parameter `{}` ({}) EXPLICITLY supplied \
+                 with concrete value(s) in LANE 1 or LANE 2 — without guessing, inventing, or assuming defaults?",
+                tool.id, tool.description, req.name, req.description
+            )
+        });
+        questions.insert(format!("req__{}", req.name), DecisionQuestion::Noul { instructions: inst });
+    }
+    if tool.verify_exact_fit {
+        questions.insert(
+            "exact_fit".to_string(),
+            DecisionQuestion::Noul {
+                instructions: format!(
+                    "Does a SINGLE call to `{}` ({}) strictly satisfy the user's request domain, \
+                     action, and cardinality (for example, NOT requesting multiple entities when \
+                     this tool accepts only one, and NOT missing an unsupported filter)?",
+                    tool.id, tool.description
+                ),
+            },
+        );
+    }
+    if questions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let input = format!(
+        "{}\n\nCANDIDATE_TOOL: {}\nROUTER_GOAL: {}",
+        ledger.render_for_model(),
+        tool.id,
+        pack.goal
+    );
+    let res = ctx.decision.decide(&DecisionRequest {
+        model: pack.decision_model.clone(),
+        input,
+        questions,
+    })?;
+    telemetry.record_decision(&pack.decision_model, &res.usage);
+
+    let mut missing = Vec::new();
+    for req in &tool.required_inputs {
+        let p = res
+            .answers
+            .get(&format!("req__{}", req.name))
+            .map(|a| a.as_noul())
+            .unwrap_or(0.0);
+        if p < th {
+            missing.push(req.name.clone());
+        }
+    }
+    if tool.verify_exact_fit {
+        let p_fit = res.answers.get("exact_fit").map(|a| a.as_noul()).unwrap_or(0.0);
+        if p_fit < th {
+            missing.push("exact_fit".to_string());
+        }
+    }
+    Ok(missing)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -978,7 +1072,7 @@ fn finalize_tool_output(
         resolved.insert(k.clone(), v.clone());
     }
     if let Some(text) = &evidence_opt {
-        ledger.add_evidence(EvidenceItem::new(src.clone(), text.clone()).with_hint(tool.id.clone()));
+        ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text.clone()).with_hint(tool.id.clone()));
     }
     if let Some(rec) = ctx.recorder.as_deref_mut() {
         let _ = rec.emit(
@@ -1265,6 +1359,9 @@ mod tests {
             llm_provider: None,
             a2a_mode: None,
             a2a_context_id: None,
+            required_inputs: vec![],
+            verify_exact_fit: false,
+            precondition_threshold: None,
         }
     }
 
@@ -1353,6 +1450,8 @@ mod tests {
             parallel_wave: false,
             wave_min_prob: 0.2,
             max_wave_size: 4,
+            precondition_threshold: 0.5,
+            precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
             tools: vec![calc, mk_tool("nuke_db", true, 0.1)],
         };
@@ -1460,6 +1559,8 @@ mod tests {
             parallel_wave: true,
             wave_min_prob: 0.25,
             max_wave_size: 3,
+            precondition_threshold: 0.5,
+            precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
             tools: vec![mk_tool("a", false, 1.0), mk_tool("b", false, 1.0)],
         };
@@ -1472,5 +1573,68 @@ mod tests {
         let res = run_router(&pack, "doc-w", &mut ledger, &WaveDec, &UnusedFront, &exec, &|_| Err(ProviderError::Tool("x".into(), "x".into())), None).unwrap();
         assert_eq!(res.tool_path, vec!["a".to_string(), "b".to_string()]);
         assert_eq!(res.steps[0].wave_tools, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn precondition_gate_blocks_dispatch_when_required_input_missing() {
+        struct PrecondDec;
+        impl DecisionProvider for PrecondDec {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                let mut answers = BTreeMap::new();
+                if req.questions.contains_key("__next_tool__") {
+                    answers.insert("__goal_done__".into(), DecisionAnswer::Noul { noul: 0.05, confidence: 0.95 });
+                    answers.insert(
+                        "__next_tool__".into(),
+                        DecisionAnswer::Choice {
+                            choice: "book_train".into(),
+                            confidence: 0.96,
+                            probabilities: BTreeMap::from([("book_train".into(), 0.96), ("stop".into(), 0.04)]),
+                        },
+                    );
+                } else {
+                    answers.insert("req__origin".into(), DecisionAnswer::Noul { noul: 0.92, confidence: 0.92 });
+                    answers.insert("req__date".into(), DecisionAnswer::Noul { noul: 0.08, confidence: 0.92 });
+                    answers.insert("exact_fit".into(), DecisionAnswer::Noul { noul: 0.90, confidence: 0.90 });
+                }
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        let mut t = mk_tool("book_train", false, 1.0);
+        t.required_inputs = vec![
+            crate::spec::RequiredInputSpec { name: "origin".into(), description: "departure city".into(), check_instructions: None },
+            crate::spec::RequiredInputSpec { name: "date".into(), description: "travel date".into(), check_instructions: None },
+        ];
+        t.verify_exact_fit = true;
+        let pack = RouterPack {
+            name: "precond".into(),
+            goal: "find me a train from Boston".into(),
+            decision_model: "gemini-decision-2".into(),
+            frontier_model: "gemini-4-helium".into(),
+            frontier_provider: None,
+            frontier_url: None,
+            frontier_auth_env: None,
+            max_steps: 3,
+            budget: 5.0,
+            allow_mutating: false,
+            th_stop: 0.85,
+            max_recurse_depth: 3,
+            parallel_wave: false,
+            wave_min_prob: 0.2,
+            max_wave_size: 4,
+            precondition_threshold: 0.5,
+            precondition_on_missing: "escalate_human".into(),
+            hooks: vec![],
+            tools: vec![t],
+        };
+        let mut ledger = ProvenanceLedger::new();
+        ledger.add_evidence(EvidenceItem::new("user", "find me a train from Boston"));
+        let exec = AssertNoLeakExec {
+            ran: RefCell::new(vec![]),
+            last_exec_id: RefCell::new(None),
+            last_env_arg: RefCell::new(None),
+        };
+        let res = run_router(&pack, "req-1", &mut ledger, &PrecondDec, &UnusedFront, &exec, &|_| Err(ProviderError::Tool("x".into(), "x".into())), None).unwrap();
+        assert!(exec.ran.borrow().is_empty(), "tool must NOT execute when required input `date` is missing!");
+        assert!(res.escalated.iter().any(|e| e.contains("book_train:missing_preconditions(date)")));
     }
 }

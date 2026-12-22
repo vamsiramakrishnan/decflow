@@ -381,6 +381,9 @@ pub fn build_pack_from_registries(
                 llm_provider: None,
                 a2a_mode: None,
                 a2a_context_id: None,
+                required_inputs: vec![],
+                verify_exact_fit: false,
+                precondition_threshold: None,
             });
         }
     }
@@ -419,6 +422,9 @@ pub fn build_pack_from_registries(
             llm_provider: None,
             a2a_mode: Some(peer.mode.clone()),
             a2a_context_id: peer.context_id.clone(),
+            required_inputs: vec![],
+            verify_exact_fit: false,
+            precondition_threshold: None,
         });
     }
 
@@ -456,6 +462,9 @@ pub fn build_pack_from_registries(
             llm_provider: None,
             a2a_mode: None,
             a2a_context_id: None,
+            required_inputs: vec![],
+            verify_exact_fit: false,
+            precondition_threshold: None,
         });
     }
 
@@ -492,6 +501,9 @@ pub fn build_pack_from_registries(
         llm_provider: Some(resolved.frontier_provider.value.clone()),
         a2a_mode: None,
         a2a_context_id: None,
+        required_inputs: vec![],
+        verify_exact_fit: false,
+        precondition_threshold: None,
     });
 
     RouterPack {
@@ -510,6 +522,8 @@ pub fn build_pack_from_registries(
         parallel_wave: false,
         wave_min_prob: 0.2,
         max_wave_size: 4,
+        precondition_threshold: 0.5,
+        precondition_on_missing: "escalate_human".into(),
         hooks: vec![],
         tools,
     }

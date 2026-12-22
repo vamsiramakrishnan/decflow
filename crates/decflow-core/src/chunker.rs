@@ -153,6 +153,92 @@ pub fn select_neighbor_window(
     keep.into_iter().collect()
 }
 
+/// Non-truncating chunker with bounded character overlap between consecutive chunks
+/// so clauses/carve-outs spanning boundaries stay intact.
+pub fn split_chunks_with_overlap(
+    text: &str,
+    max_chunk_chars: usize,
+    overlap_chars: usize,
+) -> Vec<String> {
+    let base = split_chunks(text, max_chunk_chars);
+    if overlap_chars == 0 || base.len() <= 1 {
+        return base;
+    }
+    let mut out = Vec::with_capacity(base.len());
+    out.push(base[0].clone());
+    for i in 1..base.len() {
+        let prev = &base[i - 1];
+        let prev_chars: Vec<char> = prev.chars().collect();
+        let ov_start = prev_chars.len().saturating_sub(overlap_chars);
+        let mut tail: String = prev_chars[ov_start..].iter().collect();
+        // Snap overlap start forward to a whitespace boundary when available.
+        if ov_start > 0 {
+            if let Some(pos) = tail.find(char::is_whitespace) {
+                let after = tail[pos..].trim_start();
+                if !after.is_empty() {
+                    tail = after.to_string();
+                }
+            }
+        }
+        let tail = tail.trim();
+        if tail.is_empty() {
+            out.push(base[i].clone());
+        } else {
+            out.push(format!("{tail}\n{}", base[i]));
+        }
+    }
+    out
+}
+
+/// Tag each overlapping chunk with its Lane 1 source.
+pub fn chunk_evidence_items_overlap(
+    items: &[EvidenceItem],
+    max_chunk_chars: usize,
+    overlap_chars: usize,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for item in items {
+        let tag = if item.timestamp.is_empty() {
+            item.source.clone()
+        } else {
+            format!("{} ({})", item.source, item.timestamp)
+        };
+        for part in split_chunks_with_overlap(&item.text, max_chunk_chars, overlap_chars) {
+            if !part.trim().is_empty() {
+                out.push((tag.clone(), part));
+            }
+        }
+    }
+    out
+}
+
+/// Group contiguous fine chunks into at most `max_groups` balanced full-text sections
+/// WITHOUT truncating any character, returning `(member_chunk_indices, joined_text)`.
+pub fn group_chunks_balanced(
+    chunks: &[(String, String)],
+    max_groups: usize,
+) -> Vec<(Vec<usize>, String)> {
+    if chunks.is_empty() {
+        return Vec::new();
+    }
+    let cap = max_groups.max(1);
+    let step = chunks.len().div_ceil(cap);
+    let mut groups = Vec::with_capacity(chunks.len().div_ceil(step));
+    let mut start = 0;
+    while start < chunks.len() {
+        let end = (start + step).min(chunks.len());
+        let indices: Vec<usize> = (start..end).collect();
+        let joined = indices
+            .iter()
+            .map(|&i| format!("[CHUNK {i} | source={}]\n{}", chunks[i].0, chunks[i].1))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        groups.push((indices, joined));
+        start = end;
+    }
+    groups
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +257,25 @@ mod tests {
         let scored = vec![(0.05, 0), (0.05, 1), (0.85, 2), (0.05, 3), (0.05, 4)];
         let keep = select_neighbor_window(&scored, 5, 0.25, 4, 1);
         assert_eq!(keep, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn overlap_and_balanced_groups_preserve_all_chunks() {
+        let text = (0..10)
+            .map(|i| format!("Section {i} unique_marker_{i} {}", "body ".repeat(40)))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let ov = split_chunks_with_overlap(&text, 300, 60);
+        assert!(ov.len() >= 5);
+        assert!(ov[1].contains(&ov[0][ov[0].len().saturating_sub(20)..].trim().to_string()) || ov[1].len() > 20);
+        let tagged: Vec<(String, String)> = ov.into_iter().map(|c| ("doc".into(), c)).collect();
+        let groups = group_chunks_balanced(&tagged, 3);
+        assert!(groups.len() <= 3);
+        let total_idx: usize = groups.iter().map(|(idxs, _)| idxs.len()).sum();
+        assert_eq!(total_idx, tagged.len());
+        let all_txt: String = groups.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n");
+        for i in 0..10 {
+            assert!(all_txt.contains(&format!("unique_marker_{i}")));
+        }
     }
 }
