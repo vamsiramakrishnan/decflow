@@ -12,6 +12,14 @@ slice_min_chars = 16000
 slice_threshold = 0.20
 max_slice_chunks = 6
 slice_neighbor_window = 1
+slice_per_check = true
+slice_per_check_k = 3
+slice_chunk_chars = 1400
+slice_overlap_chars = 150
+slice_max_questions_per_call = 40
+slice_preamble_anchor = true
+noul_esc_low = 0.10
+noul_esc_high = 0.90
 frontier_preamble = "You are a legal contract analyst. Using ONLY the provided NDA excerpts, classify each listed hypothesis strictly as \"entailment\", \"contradiction\", or \"not_mentioned\". Pay close attention to carve-outs, exceptions, survival clauses, and direct prohibitions."
 
 [[checks]]

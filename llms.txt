@@ -1,6 +1,6 @@
 # decflow — Machine-Readable Index
 
-> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `7.58 MiB`, `~3.3–3.8 ms` cold start, WASM-ready core.
+> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `7.73 MiB`, `~3.3–3.9 ms` cold start, WASM-ready core.
 
 - Shell-First Interactive & Config Commands:
   - `decflow` (on TTY) or `decflow chat [--pack <toml>] [--hooks <policy.toml>]` — inline `crossterm` REPL with Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`, `/file`, `/attest`, `/trace`, `/quit`)
@@ -22,7 +22,9 @@
   - `decflow a2a card <url> [--auth-env <VAR>]` (`agent-card.json` + `agent.json` fallback)
   - `decflow serve [--hooks <policy.toml>]` (bidirectional `decflow/hook` host RPC callbacks)
   - `decflow sessions list --json | show <id>`
-- LLM Providers (`MultiFrontierProvider`): `gemini` (`/v1beta/interactions`), `openai` (`/v1/chat/completions` — OpenAI, OpenRouter, vLLM, Ollama), `anthropic` (`/v1/messages`), plus custom `register_backend`.
+- LLM Providers (`MultiFrontierProvider`): `gemini` (`/v1beta/interactions`; `/v1beta/decisions` w/ `[A-Za-z0-9_-]{1,64}` SHA-256 key sanitizer), `openai` (`/v1/chat/completions` — OpenAI, OpenRouter, vLLM, Ollama), `anthropic` (`/v1/messages`), plus custom `register_backend`.
 - Transports (`TransportHandler` registry): `subprocess` (`shell=false`), `bash`, `mcp` (`2026-07-28` & `2025-11-25`, SSE), `acp` (dynamic `on_permission_request` hooks + `session/cancel`), `a2a` (ADK v1.0 `SendMessage` & legacy `message/send` auto-fallback, `contextId`).
 - Hooks (`decflow.hook.v1`, fail-closed): `pre_tool_call`, `on_permission_request`, `post_tool_call`, `pre_stop`, `on_step`; backends `allow`, `deny`, `escalate_human`, `command`, `http`, `host_rpc`, `decision_pack`.
-- Wire contract: `decflow.delegate.v1` — Lane 1 + Lane 2 + deterministic `execution_id` + closed-set `args` ONLY (zero Lane 3).
+- Validated Round 2/3 Mechanisms: Stage-2 atomic `required_inputs` precondition gate (`verify_exact_fit = false` default), overlapping zero-truncation hierarchical per-check slicing + `CHUNK 0` preamble anchor + partial-excerpt guard, and `EvidenceTrust::ExternalUntrusted` Lane-1 XML quarantine.
+- Wire contract: `decflow.delegate.v1` — Lane 1 (`Trusted` + `ExternalUntrusted`) + Lane 2 + deterministic `execution_id` + closed-set `args` ONLY (zero Lane 3).
+- Docs & Benchmarks: `docs/blog/building-decflow.md` (illustrated writeup), `benchmarks/README.md` (reproducible BFCL v4 / CUAD v1 / InjecAgent harness & JSON results), `packs/precondition_example.toml`.

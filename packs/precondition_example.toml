@@ -1,0 +1,34 @@
+name = "bfcl_precondition_example"
+description = "Demonstrates decflow's Round 2 Stage-2 atomic `required_inputs` precondition gate (prevents fabricating missing tool parameters; keep `verify_exact_fit = false`)."
+goal = "Find available train options for the user's request."
+decision_model = "gemini-decision-2"
+frontier_model = "gemini-4-helium"
+max_steps = 3
+budget = 10.0
+allow_mutating = false
+th_stop = 0.85
+precondition_threshold = 0.50
+precondition_on_missing = "escalate_human"
+
+[[tools]]
+id = "Trains_1_FindTrains"
+description = "Search available train options between two cities on a specific date."
+kind = "tool"
+transport = "subprocess"
+cost = 1.0
+idempotent = true
+mutating = false
+verify_exact_fit = false
+cmd = ["/bin/echo", "Replace with real MCP/HTTP/CLI train lookup"]
+
+[[tools.required_inputs]]
+name = "origin"
+description = "(string) Departure city"
+
+[[tools.required_inputs]]
+name = "destination"
+description = "(string) Arrival city"
+
+[[tools.required_inputs]]
+name = "date_of_journey"
+description = "(string) Travel date in YYYY-MM-DD format"

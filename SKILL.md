@@ -5,7 +5,7 @@ description: Run the native Rust decflow decision-model harness (`ask`, `chat`, 
 
 # `decflow` Native Decision Harness Skill
 
-Single native Rust binary (`decflow`, `7.58 MiB`, `~3.3–3.8 ms` cold start, Apache-2.0, WASM-ready `decflow-core`).
+Single native Rust binary (`decflow`, `7.73 MiB`, `~3.3–3.9 ms` cold start, Apache-2.0, WASM-ready `decflow-core`).
 
 ```bash
 decflow                                       # launches shell-first interactive REPL on a TTY
@@ -25,8 +25,11 @@ decflow a2a card http://127.0.0.1:8001
 decflow serve --hooks packs/hooks_example.toml
 ```
 
-## Guardrails
+## Guardrails & Verified Defaults
 - `DelegateEnvelope` (`decflow.delegate.v1`) never contains Lane 3 (`scratchpad`, scores, probabilities, or traces) across `subprocess`, `bash`, `mcp`, `acp`, `a2a`, or hooks (`decflow.hook.v1`).
+- Tool outputs are stamped `EvidenceTrust::ExternalUntrusted` and rendered inside `<untrusted_external_data>` blocks in Lane 1.
+- Stage-2 `required_inputs` precondition checks (atomic per-parameter `Noul`s, `verify_exact_fit = false` default) prevent over-dispatch and argument fabrication when inputs are missing.
+- Long-doc cascades (`>16k` chars) use overlapping chunks, zero-truncation balanced sections, per-check quota selection, `CHUNK 0` preamble anchoring, and a partial-excerpt confirmation-bias guard; `gemini.rs` sanitizes question IDs to `[A-Za-z0-9_-]{1,64}`.
 - Permissions are dynamically definable via fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`, `post_tool_call`, `pre_stop`, `on_step`).
 - `.decflow.toml` cannot override `model`/`provider` and cannot enable `allow_mutating` or repo hooks until `decflow config trust`.
 - Plaintext secrets are rejected by `ConfigStore`; store only env var names in `auth_env`.
