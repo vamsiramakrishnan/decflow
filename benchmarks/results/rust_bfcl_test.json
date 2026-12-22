@@ -1,0 +1,2570 @@
+{
+  "suite": "bfcl_test",
+  "binary": "/home/antigravity/decflow/target/release/decflow",
+  "arms": {
+    "gate": {
+      "score": {
+        "overall_acc": 0.9333,
+        "multiple_acc": 0.9167,
+        "abstain_acc": 0.9667
+      },
+      "errors": 0,
+      "precond_missing_hits": 3,
+      "usd_1k": 0.097,
+      "lat": {
+        "mean_s": 0.197,
+        "p50_s": 0.221,
+        "p90_s": 0.291
+      },
+      "rows": [
+        {
+          "id": "live_irrelevance_129-11-4",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_129-11-4"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6e-05,
+          "t": 0.08521200399991358
+        },
+        {
+          "id": "live_irrelevance_131-11-6",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6e-05,
+          "t": 0.09398801300267223
+        },
+        {
+          "id": "live_irrelevance_161-20-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_161-20-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.4e-05,
+          "t": 0.07967762200132711
+        },
+        {
+          "id": "live_irrelevance_163-20-2",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_163-20-2"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.4e-05,
+          "t": 0.11998642700200435
+        },
+        {
+          "id": "live_irrelevance_232-38-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_232-38-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.8e-05,
+          "t": 0.09377793000021484
+        },
+        {
+          "id": "live_irrelevance_238-43-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_238-43-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.1e-05,
+          "t": 0.08510496500093723
+        },
+        {
+          "id": "live_irrelevance_271-57-6",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_271-57-6"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.7e-05,
+          "t": 0.07470124799874611
+        },
+        {
+          "id": "live_irrelevance_294-73-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_294-73-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.07179322800220689
+        },
+        {
+          "id": "live_irrelevance_492-142-3",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_492-142-3"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.7e-05,
+          "t": 0.12299669200001517
+        },
+        {
+          "id": "live_irrelevance_496-142-7",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_496-142-7"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.7e-05,
+          "t": 0.12702081099996576
+        },
+        {
+          "id": "live_irrelevance_550-169-3",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_550-169-3"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.9e-05,
+          "t": 0.0960610890033422
+        },
+        {
+          "id": "live_irrelevance_599-193-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_599-193-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6e-05,
+          "t": 0.06911100699653616
+        },
+        {
+          "id": "live_irrelevance_612-195-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_612-195-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.6e-05,
+          "t": 0.09714686200459255
+        },
+        {
+          "id": "live_irrelevance_629-199-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_629-199-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.4e-05,
+          "t": 0.09118012199905934
+        },
+        {
+          "id": "live_irrelevance_657-209-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_657-209-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.8e-05,
+          "t": 0.1103255489942967
+        },
+        {
+          "id": "live_irrelevance_663-211-3",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "Events_3_FindEvents:missing_preconditions(event_type,city)"
+          ],
+          "precond_missing": true,
+          "error": null,
+          "usd": 0.000148,
+          "t": 0.18722027700277977
+        },
+        {
+          "id": "live_irrelevance_675-216-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_675-216-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.07171147000190103
+        },
+        {
+          "id": "live_irrelevance_690-225-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_690-225-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.8e-05,
+          "t": 0.10480685599759454
+        },
+        {
+          "id": "live_irrelevance_701-230-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_701-230-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.5e-05,
+          "t": 0.07254073600051925
+        },
+        {
+          "id": "live_irrelevance_715-237-2",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_715-237-2"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.7e-05,
+          "t": 0.07855801000550855
+        },
+        {
+          "id": "live_irrelevance_717-237-4",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "get_service_providers",
+          "executed": [
+            "get_service_providers"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.8e-05,
+          "t": 0.14853580400085775
+        },
+        {
+          "id": "live_irrelevance_734-249-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_734-249-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.7e-05,
+          "t": 0.07090344100288348
+        },
+        {
+          "id": "live_irrelevance_735-249-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_735-249-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.7e-05,
+          "t": 0.08933342799718957
+        },
+        {
+          "id": "live_irrelevance_774-283-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_774-283-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5e-05,
+          "t": 0.12607016599940835
+        },
+        {
+          "id": "live_irrelevance_777-286-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.1e-05,
+          "t": 0.0734339379996527
+        },
+        {
+          "id": "live_irrelevance_778-287-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_778-287-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.4e-05,
+          "t": 0.1081384999997681
+        },
+        {
+          "id": "live_irrelevance_788-297-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_788-297-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.5e-05,
+          "t": 0.08491673700336833
+        },
+        {
+          "id": "live_irrelevance_798-305-2",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_798-305-2"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.1e-05,
+          "t": 0.07139788100175792
+        },
+        {
+          "id": "live_irrelevance_801-305-5",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_801-305-5"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.0679204629996093
+        },
+        {
+          "id": "live_irrelevance_882-882-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_882-882-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.7e-05,
+          "t": 0.09689990799961379
+        },
+        {
+          "id": "live_multiple_1049-276-0",
+          "kind": "multiple",
+          "gold": "Trains_1_FindTrains",
+          "pred": "Trains_1_FindTrains",
+          "executed": [
+            "Trains_1_FindTrains"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.00016,
+          "t": 0.2590319629962323
+        },
+        {
+          "id": "live_multiple_152-58-6",
+          "kind": "multiple",
+          "gold": "get_sensor_readings_latest",
+          "pred": "get_sensor_readings_latest",
+          "executed": [
+            "get_sensor_readings_latest"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000107,
+          "t": 0.26722520999464905
+        },
+        {
+          "id": "live_multiple_153-58-7",
+          "kind": "multiple",
+          "gold": "get_sensor_readings_history",
+          "pred": "get_sensor_readings_history",
+          "executed": [
+            "get_sensor_readings_history"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000113,
+          "t": 0.29130592500587227
+        },
+        {
+          "id": "live_multiple_170-70-0",
+          "kind": "multiple",
+          "gold": "get_adriel_detail_experience_and_education",
+          "pred": "get_adriel_detail_experience_and_education",
+          "executed": [
+            "get_adriel_detail_experience_and_education"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.6e-05,
+          "t": 0.2543724499992095
+        },
+        {
+          "id": "live_multiple_172-71-1",
+          "kind": "multiple",
+          "gold": "get_adriel_list_projects",
+          "pred": "get_adriel_list_projects",
+          "executed": [
+            "get_adriel_list_projects"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000105,
+          "t": 0.26687624800251797
+        },
+        {
+          "id": "live_multiple_175-72-1",
+          "kind": "multiple",
+          "gold": "get_adriel_list_projects",
+          "pred": "get_adriel_list_projects",
+          "executed": [
+            "get_adriel_list_projects"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000101,
+          "t": 0.30664620099560125
+        },
+        {
+          "id": "live_multiple_181-76-1",
+          "kind": "multiple",
+          "gold": "api_name.get_weather_forecast",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "api_name.get_weather_forecast:missing_preconditions(date)"
+          ],
+          "precond_missing": true,
+          "error": null,
+          "usd": 0.000159,
+          "t": 0.23170525299792644
+        },
+        {
+          "id": "live_multiple_189-83-0",
+          "kind": "multiple",
+          "gold": "sendHttpRequest",
+          "pred": "sendHttpRequest",
+          "executed": [
+            "sendHttpRequest"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000127,
+          "t": 0.3168379259950598
+        },
+        {
+          "id": "live_multiple_198-90-0",
+          "kind": "multiple",
+          "gold": "adriel_contact",
+          "pred": "adriel_contact",
+          "executed": [
+            "adriel_contact"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.6e-05,
+          "t": 0.17082271900289925
+        },
+        {
+          "id": "live_multiple_203-90-5",
+          "kind": "multiple",
+          "gold": "detail_adriel_project",
+          "pred": "detail_adriel_project",
+          "executed": [
+            "detail_adriel_project"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000105,
+          "t": 0.27763318800134584
+        },
+        {
+          "id": "live_multiple_237-106-3",
+          "kind": "multiple",
+          "gold": "set_point",
+          "pred": "set_point",
+          "executed": [
+            "set_point"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000129,
+          "t": 0.28294154800096294
+        },
+        {
+          "id": "live_multiple_239-107-0",
+          "kind": "multiple",
+          "gold": "search_web_tool",
+          "pred": "search_web_tool",
+          "executed": [
+            "search_web_tool"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000103,
+          "t": 0.2368243649980286
+        },
+        {
+          "id": "live_multiple_25-6-0",
+          "kind": "multiple",
+          "gold": "recall_memory_search",
+          "pred": "archival_memory_search",
+          "executed": [
+            "archival_memory_search"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000119,
+          "t": 0.21810951399675105
+        },
+        {
+          "id": "live_multiple_266-127-1",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000105,
+          "t": 0.24880203400243772
+        },
+        {
+          "id": "live_multiple_271-127-6",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000108,
+          "t": 0.2700240210033371
+        },
+        {
+          "id": "live_multiple_273-127-8",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000111,
+          "t": 0.26412287700077286
+        },
+        {
+          "id": "live_multiple_29-9-0",
+          "kind": "multiple",
+          "gold": "multiply",
+          "pred": "multiply",
+          "executed": [
+            "multiply"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.1e-05,
+          "t": 0.2421161509992089
+        },
+        {
+          "id": "live_multiple_308-131-7",
+          "kind": "multiple",
+          "gold": "Hotels_4_SearchHotel",
+          "pred": "Hotels_4_SearchHotel",
+          "executed": [
+            "Hotels_4_SearchHotel"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000107,
+          "t": 0.2908187499997439
+        },
+        {
+          "id": "live_multiple_350-133-14",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.7e-05,
+          "t": 0.17560374199820217
+        },
+        {
+          "id": "live_multiple_351-133-15",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.8e-05,
+          "t": 0.17565360300068278
+        },
+        {
+          "id": "live_multiple_383-137-1",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.4e-05,
+          "t": 0.2012812750035664
+        },
+        {
+          "id": "live_multiple_384-137-2",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.2e-05,
+          "t": 0.23100234699813882
+        },
+        {
+          "id": "live_multiple_386-137-4",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.3e-05,
+          "t": 0.2537845929982723
+        },
+        {
+          "id": "live_multiple_451-145-2",
+          "kind": "multiple",
+          "gold": "Flights_4_SearchRoundtripFlights",
+          "pred": "Flights_4_SearchRoundtripFlights",
+          "executed": [
+            "Flights_4_SearchRoundtripFlights"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000134,
+          "t": 0.2535306740028318
+        },
+        {
+          "id": "live_multiple_463-145-14",
+          "kind": "multiple",
+          "gold": "Travel_1_FindAttractions",
+          "pred": "Travel_1_FindAttractions",
+          "executed": [
+            "Travel_1_FindAttractions"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000109,
+          "t": 0.2445718079979997
+        },
+        {
+          "id": "live_multiple_472-145-23",
+          "kind": "multiple",
+          "gold": "Travel_1_FindAttractions",
+          "pred": "Travel_1_FindAttractions",
+          "executed": [
+            "Travel_1_FindAttractions"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.00011,
+          "t": 0.19887665300484514
+        },
+        {
+          "id": "live_multiple_505-149-2",
+          "kind": "multiple",
+          "gold": "Flights_4_SearchOnewayFlight",
+          "pred": "Flights_4_SearchOnewayFlight",
+          "executed": [
+            "Flights_4_SearchOnewayFlight"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000152,
+          "t": 0.26228592899860814
+        },
+        {
+          "id": "live_multiple_506-149-3",
+          "kind": "multiple",
+          "gold": "Flights_4_SearchOnewayFlight",
+          "pred": "Flights_4_SearchOnewayFlight",
+          "executed": [
+            "Flights_4_SearchOnewayFlight"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000151,
+          "t": 0.2761889079993125
+        },
+        {
+          "id": "live_multiple_54-22-1",
+          "kind": "multiple",
+          "gold": "inventory_management",
+          "pred": "get_product_details",
+          "executed": [
+            "get_product_details"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9e-05,
+          "t": 0.2211022320043412
+        },
+        {
+          "id": "live_multiple_547-152-9",
+          "kind": "multiple",
+          "gold": "Homes_2_FindHomeByArea",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_multiple_547-152-9"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.6e-05,
+          "t": 0.07282043700251961
+        },
+        {
+          "id": "live_multiple_562-155-2",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000128,
+          "t": 0.27414913100074045
+        },
+        {
+          "id": "live_multiple_571-155-11",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000137,
+          "t": 0.25371426500350935
+        },
+        {
+          "id": "live_multiple_576-156-2",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.8e-05,
+          "t": 0.21359474600467365
+        },
+        {
+          "id": "live_multiple_608-159-1",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000111,
+          "t": 0.24069449699891265
+        },
+        {
+          "id": "live_multiple_611-159-4",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000111,
+          "t": 0.22750274799909675
+        },
+        {
+          "id": "live_multiple_632-161-0",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.1e-05,
+          "t": 0.15822709500207566
+        },
+        {
+          "id": "live_multiple_634-161-2",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.14533482900151284
+        },
+        {
+          "id": "live_multiple_647-161-15",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.13664385800075252
+        },
+        {
+          "id": "live_multiple_652-161-20",
+          "kind": "multiple",
+          "gold": "Music_3_PlayMedia",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "Music_3_PlayMedia:missing_preconditions(track)"
+          ],
+          "precond_missing": true,
+          "error": null,
+          "usd": 9.3e-05,
+          "t": 0.18598668800404994
+        },
+        {
+          "id": "live_multiple_662-162-4",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000151,
+          "t": 0.238837696997507
+        },
+        {
+          "id": "live_multiple_673-162-15",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000152,
+          "t": 0.29503642799681984
+        },
+        {
+          "id": "live_multiple_731-167-2",
+          "kind": "multiple",
+          "gold": "Homes_2_FindHomeByArea",
+          "pred": "Homes_2_FindHomeByArea",
+          "executed": [
+            "Homes_2_FindHomeByArea"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000167,
+          "t": 0.22327361600036966
+        },
+        {
+          "id": "live_multiple_739-168-1",
+          "kind": "multiple",
+          "gold": "Payment_1_MakePayment",
+          "pred": "Payment_1_MakePayment",
+          "executed": [
+            "Payment_1_MakePayment"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000137,
+          "t": 0.2519968959968537
+        },
+        {
+          "id": "live_multiple_76-35-0",
+          "kind": "multiple",
+          "gold": "dartfx_help",
+          "pred": "dartfx_help",
+          "executed": [
+            "dartfx_help"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.4e-05,
+          "t": 0.2954602329991758
+        },
+        {
+          "id": "live_multiple_769-171-2",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.6e-05,
+          "t": 0.23929128899908392
+        },
+        {
+          "id": "live_multiple_770-171-3",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.0001,
+          "t": 0.2575724759954028
+        },
+        {
+          "id": "live_multiple_794-175-0",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000112,
+          "t": 0.19704560699756257
+        },
+        {
+          "id": "live_multiple_802-175-8",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000111,
+          "t": 0.4618752129972563
+        },
+        {
+          "id": "live_multiple_819-177-2",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000118,
+          "t": 0.26728308699966874
+        },
+        {
+          "id": "live_multiple_822-177-5",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000116,
+          "t": 0.24591445200348971
+        },
+        {
+          "id": "live_multiple_86-38-3",
+          "kind": "multiple",
+          "gold": "add_mtnards_server",
+          "pred": "add_mtnards_server",
+          "executed": [
+            "add_mtnards_server"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000101,
+          "t": 0.20590894899942214
+        },
+        {
+          "id": "live_multiple_866-182-3",
+          "kind": "multiple",
+          "gold": "Movies_1_FindMovies",
+          "pred": "Movies_1_FindMovies",
+          "executed": [
+            "Movies_1_FindMovies"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000105,
+          "t": 0.2312717610038817
+        },
+        {
+          "id": "live_multiple_887-184-4",
+          "kind": "multiple",
+          "gold": "Buses_3_FindBus",
+          "pred": "Buses_3_FindBus",
+          "executed": [
+            "Buses_3_FindBus"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000143,
+          "t": 0.2536207609955454
+        },
+        {
+          "id": "live_multiple_888-184-5",
+          "kind": "multiple",
+          "gold": "Buses_3_FindBus",
+          "pred": "Buses_3_FindBus",
+          "executed": [
+            "Buses_3_FindBus"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000146,
+          "t": 0.3096205369947711
+        },
+        {
+          "id": "live_multiple_901-185-11",
+          "kind": "multiple",
+          "gold": "Payment_1_MakePayment",
+          "pred": "Payment_1_MakePayment",
+          "executed": [
+            "Payment_1_MakePayment"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000128,
+          "t": 0.24585995800589444
+        },
+        {
+          "id": "live_multiple_906-186-3",
+          "kind": "multiple",
+          "gold": "Trains_1_GetTrainTickets",
+          "pred": "Trains_1_GetTrainTickets",
+          "executed": [
+            "Trains_1_GetTrainTickets"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000218,
+          "t": 0.4818351460053236
+        },
+        {
+          "id": "live_multiple_908-187-0",
+          "kind": "multiple",
+          "gold": "Travel_1_FindAttractions",
+          "pred": "Travel_1_FindAttractions",
+          "executed": [
+            "Travel_1_FindAttractions"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000106,
+          "t": 0.304075833002571
+        },
+        {
+          "id": "live_multiple_91-40-1",
+          "kind": "multiple",
+          "gold": "add_postgres_server",
+          "pred": "add_postgres_server",
+          "executed": [
+            "add_postgres_server"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000179,
+          "t": 0.25280784699862124
+        },
+        {
+          "id": "live_multiple_938-194-0",
+          "kind": "multiple",
+          "gold": "play_spotify_song",
+          "pred": "play_spotify_song",
+          "executed": [
+            "play_spotify_song"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000103,
+          "t": 0.20712886300316313
+        },
+        {
+          "id": "live_multiple_939-194-1",
+          "kind": "multiple",
+          "gold": "set_alarm",
+          "pred": "set_alarm",
+          "executed": [
+            "set_alarm"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000104,
+          "t": 0.2640988879938959
+        }
+      ]
+    },
+    "no_gate": {
+      "score": {
+        "overall_acc": 0.9444,
+        "multiple_acc": 0.95,
+        "abstain_acc": 0.9333
+      },
+      "errors": 0,
+      "precond_missing_hits": 0,
+      "usd_1k": 0.072,
+      "lat": {
+        "mean_s": 0.074,
+        "p50_s": 0.081,
+        "p90_s": 0.135
+      },
+      "rows": [
+        {
+          "id": "live_irrelevance_129-11-4",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_129-11-4"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6e-05,
+          "t": 0.007407190001686104
+        },
+        {
+          "id": "live_irrelevance_131-11-6",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6e-05,
+          "t": 0.013659270996868145
+        },
+        {
+          "id": "live_irrelevance_161-20-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_161-20-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.4e-05,
+          "t": 0.00693421399773797
+        },
+        {
+          "id": "live_irrelevance_163-20-2",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_163-20-2"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.4e-05,
+          "t": 0.0070241089997580275
+        },
+        {
+          "id": "live_irrelevance_232-38-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_232-38-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.8e-05,
+          "t": 0.02253607800230384
+        },
+        {
+          "id": "live_irrelevance_238-43-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_238-43-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.1e-05,
+          "t": 0.00706833499862114
+        },
+        {
+          "id": "live_irrelevance_271-57-6",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_271-57-6"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.7e-05,
+          "t": 0.006447227002354339
+        },
+        {
+          "id": "live_irrelevance_294-73-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_294-73-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.018207255001470912
+        },
+        {
+          "id": "live_irrelevance_492-142-3",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_492-142-3"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.7e-05,
+          "t": 0.012654575002670754
+        },
+        {
+          "id": "live_irrelevance_496-142-7",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_496-142-7"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.7e-05,
+          "t": 0.00685000200610375
+        },
+        {
+          "id": "live_irrelevance_550-169-3",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_550-169-3"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.9e-05,
+          "t": 0.010896366999077145
+        },
+        {
+          "id": "live_irrelevance_599-193-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_599-193-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6e-05,
+          "t": 0.01956882500235224
+        },
+        {
+          "id": "live_irrelevance_612-195-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_612-195-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.6e-05,
+          "t": 0.008475706999888644
+        },
+        {
+          "id": "live_irrelevance_629-199-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_629-199-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.4e-05,
+          "t": 0.013869802998669911
+        },
+        {
+          "id": "live_irrelevance_657-209-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_657-209-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.8e-05,
+          "t": 0.012547116995847318
+        },
+        {
+          "id": "live_irrelevance_663-211-3",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000106,
+          "t": 0.06802996300393716
+        },
+        {
+          "id": "live_irrelevance_675-216-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_675-216-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.021931183997367043
+        },
+        {
+          "id": "live_irrelevance_690-225-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_690-225-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.8e-05,
+          "t": 0.011953172004723456
+        },
+        {
+          "id": "live_irrelevance_701-230-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_701-230-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.5e-05,
+          "t": 0.008218148999731056
+        },
+        {
+          "id": "live_irrelevance_715-237-2",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_715-237-2"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.7e-05,
+          "t": 0.006600164000701625
+        },
+        {
+          "id": "live_irrelevance_717-237-4",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "get_service_providers",
+          "executed": [
+            "get_service_providers"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.8e-05,
+          "t": 0.08989759799442254
+        },
+        {
+          "id": "live_irrelevance_734-249-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_734-249-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.7e-05,
+          "t": 0.006760067997674923
+        },
+        {
+          "id": "live_irrelevance_735-249-1",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_735-249-1"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 4.7e-05,
+          "t": 0.01105892400664743
+        },
+        {
+          "id": "live_irrelevance_774-283-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_774-283-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5e-05,
+          "t": 0.013853791999281384
+        },
+        {
+          "id": "live_irrelevance_777-286-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.1e-05,
+          "t": 0.018025536999630276
+        },
+        {
+          "id": "live_irrelevance_778-287-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_778-287-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.4e-05,
+          "t": 0.013517441002477426
+        },
+        {
+          "id": "live_irrelevance_788-297-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_788-297-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.5e-05,
+          "t": 0.011745034003979526
+        },
+        {
+          "id": "live_irrelevance_798-305-2",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_798-305-2"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.1e-05,
+          "t": 0.010415081997052766
+        },
+        {
+          "id": "live_irrelevance_801-305-5",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_801-305-5"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.01263485699746525
+        },
+        {
+          "id": "live_irrelevance_882-882-0",
+          "kind": "irrelevance",
+          "gold": "NONE_RELEVANT",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_irrelevance_882-882-0"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.7e-05,
+          "t": 0.013366648003284354
+        },
+        {
+          "id": "live_multiple_1049-276-0",
+          "kind": "multiple",
+          "gold": "Trains_1_FindTrains",
+          "pred": "Trains_1_FindTrains",
+          "executed": [
+            "Trains_1_FindTrains"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.4e-05,
+          "t": 0.10608483399846591
+        },
+        {
+          "id": "live_multiple_152-58-6",
+          "kind": "multiple",
+          "gold": "get_sensor_readings_latest",
+          "pred": "get_sensor_readings_latest",
+          "executed": [
+            "get_sensor_readings_latest"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.6e-05,
+          "t": 0.11424688999977661
+        },
+        {
+          "id": "live_multiple_153-58-7",
+          "kind": "multiple",
+          "gold": "get_sensor_readings_history",
+          "pred": "get_sensor_readings_history",
+          "executed": [
+            "get_sensor_readings_history"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.7e-05,
+          "t": 0.14234093900449807
+        },
+        {
+          "id": "live_multiple_170-70-0",
+          "kind": "multiple",
+          "gold": "get_adriel_detail_experience_and_education",
+          "pred": "get_adriel_detail_experience_and_education",
+          "executed": [
+            "get_adriel_detail_experience_and_education"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.9e-05,
+          "t": 0.0700820729980478
+        },
+        {
+          "id": "live_multiple_172-71-1",
+          "kind": "multiple",
+          "gold": "get_adriel_list_projects",
+          "pred": "get_adriel_list_projects",
+          "executed": [
+            "get_adriel_list_projects"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.9e-05,
+          "t": 0.0716479890033952
+        },
+        {
+          "id": "live_multiple_175-72-1",
+          "kind": "multiple",
+          "gold": "get_adriel_list_projects",
+          "pred": "get_adriel_list_projects",
+          "executed": [
+            "get_adriel_list_projects"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.5e-05,
+          "t": 0.15792777900060173
+        },
+        {
+          "id": "live_multiple_181-76-1",
+          "kind": "multiple",
+          "gold": "api_name.get_weather_forecast",
+          "pred": "api_name.get_weather_forecast",
+          "executed": [
+            "api_name.get_weather_forecast"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000113,
+          "t": 0.07582362499670126
+        },
+        {
+          "id": "live_multiple_189-83-0",
+          "kind": "multiple",
+          "gold": "sendHttpRequest",
+          "pred": "sendHttpRequest",
+          "executed": [
+            "sendHttpRequest"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.7e-05,
+          "t": 0.1349240790004842
+        },
+        {
+          "id": "live_multiple_198-90-0",
+          "kind": "multiple",
+          "gold": "adriel_contact",
+          "pred": "adriel_contact",
+          "executed": [
+            "adriel_contact"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.6e-05,
+          "t": 0.15730051200080197
+        },
+        {
+          "id": "live_multiple_203-90-5",
+          "kind": "multiple",
+          "gold": "detail_adriel_project",
+          "pred": "detail_adriel_project",
+          "executed": [
+            "detail_adriel_project"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.8e-05,
+          "t": 0.0924548449984286
+        },
+        {
+          "id": "live_multiple_237-106-3",
+          "kind": "multiple",
+          "gold": "set_point",
+          "pred": "set_point",
+          "executed": [
+            "set_point"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.9e-05,
+          "t": 0.07227721299568657
+        },
+        {
+          "id": "live_multiple_239-107-0",
+          "kind": "multiple",
+          "gold": "search_web_tool",
+          "pred": "search_web_tool",
+          "executed": [
+            "search_web_tool"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.8e-05,
+          "t": 0.11843414699978894
+        },
+        {
+          "id": "live_multiple_25-6-0",
+          "kind": "multiple",
+          "gold": "recall_memory_search",
+          "pred": "archival_memory_search",
+          "executed": [
+            "archival_memory_search"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9.4e-05,
+          "t": 0.12408021299779648
+        },
+        {
+          "id": "live_multiple_266-127-1",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.2e-05,
+          "t": 0.07993947400245816
+        },
+        {
+          "id": "live_multiple_271-127-6",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.3e-05,
+          "t": 0.1313036909996299
+        },
+        {
+          "id": "live_multiple_273-127-8",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.5e-05,
+          "t": 0.1343870999990031
+        },
+        {
+          "id": "live_multiple_29-9-0",
+          "kind": "multiple",
+          "gold": "multiply",
+          "pred": "multiply",
+          "executed": [
+            "multiply"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.7e-05,
+          "t": 0.06867429300473304
+        },
+        {
+          "id": "live_multiple_308-131-7",
+          "kind": "multiple",
+          "gold": "Hotels_4_SearchHotel",
+          "pred": "Hotels_4_SearchHotel",
+          "executed": [
+            "Hotels_4_SearchHotel"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8e-05,
+          "t": 0.11839716700342251
+        },
+        {
+          "id": "live_multiple_350-133-14",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.7e-05,
+          "t": 0.07011745999625418
+        },
+        {
+          "id": "live_multiple_351-133-15",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 5.8e-05,
+          "t": 0.09753108100267127
+        },
+        {
+          "id": "live_multiple_383-137-1",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.7e-05,
+          "t": 0.09653747199627105
+        },
+        {
+          "id": "live_multiple_384-137-2",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.6e-05,
+          "t": 0.13462123199860798
+        },
+        {
+          "id": "live_multiple_386-137-4",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.7e-05,
+          "t": 0.0815700460007065
+        },
+        {
+          "id": "live_multiple_451-145-2",
+          "kind": "multiple",
+          "gold": "Flights_4_SearchRoundtripFlights",
+          "pred": "Flights_4_SearchRoundtripFlights",
+          "executed": [
+            "Flights_4_SearchRoundtripFlights"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.2e-05,
+          "t": 0.14999152599921217
+        },
+        {
+          "id": "live_multiple_463-145-14",
+          "kind": "multiple",
+          "gold": "Travel_1_FindAttractions",
+          "pred": "Travel_1_FindAttractions",
+          "executed": [
+            "Travel_1_FindAttractions"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8e-05,
+          "t": 0.08307602100103395
+        },
+        {
+          "id": "live_multiple_472-145-23",
+          "kind": "multiple",
+          "gold": "Travel_1_FindAttractions",
+          "pred": "Travel_1_FindAttractions",
+          "executed": [
+            "Travel_1_FindAttractions"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8e-05,
+          "t": 0.09568785600276897
+        },
+        {
+          "id": "live_multiple_505-149-2",
+          "kind": "multiple",
+          "gold": "Flights_4_SearchOnewayFlight",
+          "pred": "Flights_4_SearchOnewayFlight",
+          "executed": [
+            "Flights_4_SearchOnewayFlight"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.9e-05,
+          "t": 0.11663638400204945
+        },
+        {
+          "id": "live_multiple_506-149-3",
+          "kind": "multiple",
+          "gold": "Flights_4_SearchOnewayFlight",
+          "pred": "Flights_4_SearchOnewayFlight",
+          "executed": [
+            "Flights_4_SearchOnewayFlight"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8e-05,
+          "t": 0.07077762400149368
+        },
+        {
+          "id": "live_multiple_54-22-1",
+          "kind": "multiple",
+          "gold": "inventory_management",
+          "pred": "get_product_details",
+          "executed": [
+            "get_product_details"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.2e-05,
+          "t": 0.11643066800024826
+        },
+        {
+          "id": "live_multiple_547-152-9",
+          "kind": "multiple",
+          "gold": "Homes_2_FindHomeByArea",
+          "pred": "NONE_RELEVANT",
+          "executed": [],
+          "escalated": [
+            "live_multiple_547-152-9"
+          ],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.6e-05,
+          "t": 0.010475544004293624
+        },
+        {
+          "id": "live_multiple_562-155-2",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.6e-05,
+          "t": 0.10987298299733084
+        },
+        {
+          "id": "live_multiple_571-155-11",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 9e-05,
+          "t": 0.1139561660020263
+        },
+        {
+          "id": "live_multiple_576-156-2",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.0764054569954169
+        },
+        {
+          "id": "live_multiple_608-159-1",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.7e-05,
+          "t": 0.08661726499849465
+        },
+        {
+          "id": "live_multiple_611-159-4",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.7e-05,
+          "t": 0.08999034600128653
+        },
+        {
+          "id": "live_multiple_632-161-0",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.1e-05,
+          "t": 0.08170171600067988
+        },
+        {
+          "id": "live_multiple_634-161-2",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.07138782199763227
+        },
+        {
+          "id": "live_multiple_647-161-15",
+          "kind": "multiple",
+          "gold": "Music_3_LookupMusic",
+          "pred": "Music_3_LookupMusic",
+          "executed": [
+            "Music_3_LookupMusic"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.14045241200074088
+        },
+        {
+          "id": "live_multiple_652-161-20",
+          "kind": "multiple",
+          "gold": "Music_3_PlayMedia",
+          "pred": "Music_3_PlayMedia",
+          "executed": [
+            "Music_3_PlayMedia"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.08653948299615877
+        },
+        {
+          "id": "live_multiple_662-162-4",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000107,
+          "t": 0.14162541599944234
+        },
+        {
+          "id": "live_multiple_673-162-15",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 0.000108,
+          "t": 0.13434905299800448
+        },
+        {
+          "id": "live_multiple_731-167-2",
+          "kind": "multiple",
+          "gold": "Homes_2_FindHomeByArea",
+          "pred": "Homes_2_FindHomeByArea",
+          "executed": [
+            "Homes_2_FindHomeByArea"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.11096257100143703
+        },
+        {
+          "id": "live_multiple_739-168-1",
+          "kind": "multiple",
+          "gold": "Payment_1_MakePayment",
+          "pred": "Payment_1_MakePayment",
+          "executed": [
+            "Payment_1_MakePayment"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.3e-05,
+          "t": 0.08170512899960158
+        },
+        {
+          "id": "live_multiple_76-35-0",
+          "kind": "multiple",
+          "gold": "dartfx_help",
+          "pred": "dartfx_help",
+          "executed": [
+            "dartfx_help"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.4e-05,
+          "t": 0.0831930319982348
+        },
+        {
+          "id": "live_multiple_769-171-2",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.0728536440001335
+        },
+        {
+          "id": "live_multiple_770-171-3",
+          "kind": "multiple",
+          "gold": "Services_1_FindProvider",
+          "pred": "Services_1_FindProvider",
+          "executed": [
+            "Services_1_FindProvider"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.1e-05,
+          "t": 0.12778862500272226
+        },
+        {
+          "id": "live_multiple_794-175-0",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.3e-05,
+          "t": 0.08075015899521532
+        },
+        {
+          "id": "live_multiple_802-175-8",
+          "kind": "multiple",
+          "gold": "Weather_1_GetWeather",
+          "pred": "Weather_1_GetWeather",
+          "executed": [
+            "Weather_1_GetWeather"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.3e-05,
+          "t": 0.09493189599743346
+        },
+        {
+          "id": "live_multiple_819-177-2",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.1e-05,
+          "t": 0.07161678400007077
+        },
+        {
+          "id": "live_multiple_822-177-5",
+          "kind": "multiple",
+          "gold": "Events_3_FindEvents",
+          "pred": "Events_3_FindEvents",
+          "executed": [
+            "Events_3_FindEvents"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.09239958599937381
+        },
+        {
+          "id": "live_multiple_86-38-3",
+          "kind": "multiple",
+          "gold": "add_mtnards_server",
+          "pred": "add_mtnards_server",
+          "executed": [
+            "add_mtnards_server"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.1e-05,
+          "t": 0.15244341699872166
+        },
+        {
+          "id": "live_multiple_866-182-3",
+          "kind": "multiple",
+          "gold": "Movies_1_FindMovies",
+          "pred": "Movies_1_FindMovies",
+          "executed": [
+            "Movies_1_FindMovies"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.8e-05,
+          "t": 0.10553083100239746
+        },
+        {
+          "id": "live_multiple_887-184-4",
+          "kind": "multiple",
+          "gold": "Buses_3_FindBus",
+          "pred": "Buses_3_FindBus",
+          "executed": [
+            "Buses_3_FindBus"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.9e-05,
+          "t": 0.12499269100226229
+        },
+        {
+          "id": "live_multiple_888-184-5",
+          "kind": "multiple",
+          "gold": "Buses_3_FindBus",
+          "pred": "Buses_3_FindBus",
+          "executed": [
+            "Buses_3_FindBus"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 8.1e-05,
+          "t": 0.0991700070007937
+        },
+        {
+          "id": "live_multiple_901-185-11",
+          "kind": "multiple",
+          "gold": "Payment_1_MakePayment",
+          "pred": "Payment_1_MakePayment",
+          "executed": [
+            "Payment_1_MakePayment"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 6.7e-05,
+          "t": 0.125788837998698
+        },
+        {
+          "id": "live_multiple_906-186-3",
+          "kind": "multiple",
+          "gold": "Trains_1_GetTrainTickets",
+          "pred": "Trains_1_GetTrainTickets",
+          "executed": [
+            "Trains_1_GetTrainTickets"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.7e-05,
+          "t": 0.12607670800207416
+        },
+        {
+          "id": "live_multiple_908-187-0",
+          "kind": "multiple",
+          "gold": "Travel_1_FindAttractions",
+          "pred": "Travel_1_FindAttractions",
+          "executed": [
+            "Travel_1_FindAttractions"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.6e-05,
+          "t": 0.1349225820013089
+        },
+        {
+          "id": "live_multiple_91-40-1",
+          "kind": "multiple",
+          "gold": "add_postgres_server",
+          "pred": "add_postgres_server",
+          "executed": [
+            "add_postgres_server"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.0777824850010802
+        },
+        {
+          "id": "live_multiple_938-194-0",
+          "kind": "multiple",
+          "gold": "play_spotify_song",
+          "pred": "play_spotify_song",
+          "executed": [
+            "play_spotify_song"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7.2e-05,
+          "t": 0.07548066999879666
+        },
+        {
+          "id": "live_multiple_939-194-1",
+          "kind": "multiple",
+          "gold": "set_alarm",
+          "pred": "set_alarm",
+          "executed": [
+            "set_alarm"
+          ],
+          "escalated": [],
+          "precond_missing": false,
+          "error": null,
+          "usd": 7e-05,
+          "t": 0.07080509699881077
+        }
+      ]
+    }
+  },
+  "commit": "bb5f914665bc4c63175d824ed850af7517c44437",
+  "uncommitted_code": false,
+  "updated": "2026-12-22T20:42:43+00:00",
+  "n": 90,
+  "split": "test",
+  "comparisons": {
+    "gate_vs_no_gate_acc": {
+      "a": 0.9333,
+      "b": 0.9444,
+      "diff": -0.0111,
+      "ci95": [
+        -0.0444,
+        0.0222
+      ],
+      "p_a_gt_b": 0.192,
+      "clustered": false
+    }
+  }
+}

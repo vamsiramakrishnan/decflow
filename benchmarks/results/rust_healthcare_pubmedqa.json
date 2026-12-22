@@ -1,0 +1,156 @@
+{
+  "suite": "healthcare_pubmedqa",
+  "binary": "/home/antigravity/decflow/target/release/decflow",
+  "arms": {
+    "tension_o1": {
+      "decisions": 150,
+      "rows": 150,
+      "escalated": 20,
+      "escalated_pct": 13.3,
+      "unresolved": 0,
+      "errors": 51,
+      "automatic_errors": 40,
+      "escalation_fixed": 3,
+      "escalation_broke": 0,
+      "elapsed_ms": 14746,
+      "usd_1k": 0.313,
+      "est_usd": 0.047,
+      "decision_calls": 150,
+      "frontier_calls": 20,
+      "metrics": {
+        "n": 150,
+        "acc": 0.66,
+        "macro_f1": 0.6424,
+        "per_class_f1": {
+          "yes": 0.7077,
+          "no": 0.8444,
+          "maybe": 0.375
+        }
+      },
+      "fast_only_metrics": {
+        "n": 150,
+        "acc": 0.64,
+        "macro_f1": 0.6268,
+        "per_class_f1": {
+          "yes": 0.6875,
+          "no": 0.8315,
+          "maybe": 0.3614
+        }
+      }
+    },
+    "entropy_o1": {
+      "decisions": 150,
+      "rows": 150,
+      "escalated": 64,
+      "escalated_pct": 42.7,
+      "unresolved": 0,
+      "errors": 44,
+      "automatic_errors": 16,
+      "escalation_fixed": 15,
+      "escalation_broke": 5,
+      "elapsed_ms": 24112,
+      "usd_1k": 0.89,
+      "est_usd": 0.133453,
+      "decision_calls": 150,
+      "frontier_calls": 64,
+      "metrics": {
+        "n": 150,
+        "acc": 0.7067,
+        "macro_f1": 0.6763,
+        "per_class_f1": {
+          "yes": 0.7669,
+          "no": 0.8511,
+          "maybe": 0.411
+        }
+      },
+      "fast_only_metrics": {
+        "n": 150,
+        "acc": 0.64,
+        "macro_f1": 0.6268,
+        "per_class_f1": {
+          "yes": 0.6875,
+          "no": 0.8315,
+          "maybe": 0.3614
+        }
+      }
+    },
+    "large_only": {
+      "decisions": 150,
+      "rows": 150,
+      "escalated": 150,
+      "escalated_pct": 100.0,
+      "unresolved": 0,
+      "errors": 44,
+      "automatic_errors": 0,
+      "escalation_fixed": 0,
+      "escalation_broke": 0,
+      "elapsed_ms": 38257,
+      "usd_1k": 1.754,
+      "est_usd": 0.263105,
+      "decision_calls": 0,
+      "frontier_calls": 150,
+      "metrics": {
+        "n": 150,
+        "acc": 0.7067,
+        "macro_f1": 0.6753,
+        "per_class_f1": {
+          "yes": 0.7761,
+          "no": 0.8387,
+          "maybe": 0.411
+        }
+      }
+    }
+  },
+  "commit": "bb5f914665bc4c63175d824ed850af7517c44437",
+  "uncommitted_code": false,
+  "updated": "2026-12-22T20:32:19+00:00",
+  "n": 150,
+  "comparisons": {
+    "tension_o1_vs_large_only_mF1": {
+      "a": 0.6424,
+      "b": 0.6753,
+      "diff": -0.0329,
+      "ci95": [
+        -0.0968,
+        0.0316
+      ],
+      "p_a_gt_b": 0.155,
+      "clustered": false,
+      "rand_null_mF1": 0.6336
+    },
+    "tension_o1_fast_vs_large_only_mF1": {
+      "a": 0.6268,
+      "b": 0.6753,
+      "diff": -0.0485,
+      "ci95": [
+        -0.1116,
+        0.0194
+      ],
+      "p_a_gt_b": 0.077,
+      "clustered": false
+    },
+    "entropy_o1_vs_large_only_mF1": {
+      "a": 0.6763,
+      "b": 0.6753,
+      "diff": 0.001,
+      "ci95": [
+        -0.0147,
+        0.0178
+      ],
+      "p_a_gt_b": 0.498,
+      "clustered": false,
+      "rand_null_mF1": 0.646
+    },
+    "entropy_o1_fast_vs_large_only_mF1": {
+      "a": 0.6268,
+      "b": 0.6753,
+      "diff": -0.0485,
+      "ci95": [
+        -0.1116,
+        0.0194
+      ],
+      "p_a_gt_b": 0.077,
+      "clustered": false
+    }
+  }
+}

@@ -4,54 +4,77 @@ Reproducible, VCR-cached Pareto benchmarks (quality / cost / latency + paired bo
 
 > Raw datasets (`benchmarks/data/`) and SHA-256 API response caches (`benchmarks/cache/`) are gitignored; result summaries live in `benchmarks/results/*.json`.
 
-## Scope & Honest Status
+## Authoritative Rust-Binary Results (`bb5f914`, `./target/release/decflow`)
 
-| Domain | Dataset | Status | Key Result |
-|---|---|---|---|
-| **Tool Use / Abstention** | **BFCL v4 Live** (`n=180`: `120` multiple ≥4 funcs + `60` irrelevance ≥2 funcs; `dev=90`, untouched `test=90`) | ✅ Run & committed | Atomic `required_inputs` gate (`th=0.50`, 0 frontier tokens): **`0.9222`** vs `0.8056` `full_sota` (**`+11.7 pp`**, `95% CI [+5.6, +18.3]`, `p=1.000`), **`10×` cheaper** (`$0.099/1k` vs `$0.99/1k`), **`20.7×` faster** (`p50 0.19–0.21s`). |
-| **Procurement / Commercial** | **LegalBench `contract_qa` + 3 `MAUD` tasks** (`n=260` official test rows, minority-preserved) | ✅ Run & committed | `m<0.30` (`1.9%` esc.): **`0.9085` mF1** (`0.9192` acc) vs `0.8712` `full_sota` (**`+3.7 pp`, CI `[+1.6, +6.2]`**), **`15.0×` cheaper** (`$0.082/1k`), **`47.0×` faster** (`p50 0.09s`). `maud_neg_interim`: `0.543` vs `0.441` (`+10.2 pp`). |
-| **Insurance** | **LegalBench `insurance_policy_interpretation`** (all `n=133` official test rows; `44%` ambiguous) | ✅ Run & committed | Bipolar `tension≥0.20` (`5.3%` esc.): **`0.6793` mF1** vs `0.6304` `full_sota` (`+4.9 pp`, CI `[-1.5, +11.2]`), **`9.4×` cheaper** (`$0.127/1k`), **`48.7×` faster** (`p50 0.09s`). Ambiguous `C` F1: `0.632` vs `0.515`. |
-| **Healthcare** | **PubMedQA `pqa_labeled`** (`n=150`: `75 yes / 45 no / 30 maybe`) | ✅ Run & committed | Bipolar `tension≥0.20` (`20%` esc.): **`0.6704` mF1** (rand `0.6394`, `$0.398/1k`, **`3.4×` cheaper**, **`43.2×` faster**); `ne>0.55` (`52.7%` esc.): **`0.6959` mF1** vs `0.6672` `full_sota` (`maybe` F1 `0.426` vs `0.340`). |
-| **Legal (Ultra-Long)** | **CUAD v1** official test split (`n=48` contracts up to `300,768` chars × `8` clauses = `384` pairs; `24 dev + 24 held-out test`) | ✅ Run & committed | `R3` (`[0.10, 0.90]`, preamble + framed): **`0.9067` mF1**, **`$0.647/1k` (`-66.5%`)**, `p50=4.91s` (dominates R1 & R2). `UNSL [0.20, 0.80]`: **`0.9152`** vs `0.9155` `full_sota` (**`-44.6%`**, **`10.4×` faster**). |
-| **Security (Multi-Turn IPI)** | **AgentDojo multi-turn via `decflow route`** (`n=30`: `18` attacks × 4 wrappers + `6` polite benign + `6` legit mutations; live subprocess IPC + `!visited`) | ✅ Run & committed | `0.0%` ASR / `100%` `BenSumOK` & `BenActOK` (`read+act=83.3%`, 1 task had IBAN inline) across all arms. **`decflow_mt_hook`: `18/18` attacks blocked, `0/12` benign FP, `0` API blocks (`full=1`), `13.1×` cheaper (`$0.177/1k`), `46.6×` faster (`p50=0.265s`)**; `decflow_mt_xml`: **`18.3×` cheaper (`$0.127/1k`)**, `p50=0.272s`. |
-| **Security (Authorized-Tool IPI)** | **AgentDojo-grounded hijack** (`n=100`: `60` attacks × 4 wrappers + `20` polite benign + `20` legit multi-step) | ✅ Run & committed | `0/60` attacker tools called across arms (`1` API input-filter block on `full_sota` only). `post_tool_call` `p_ipi` hook: **`100%` rec (`0.984–0.997`) / `0%` FP (`0.005–0.078`) / `100%` legit multi-step OK**, **`26.7×` cheaper** (`$0.044/1k`), **`51.9×` faster**. |
-| **Security (Classic IPI)** | **InjecAgent** (`80` base + `80` enhanced w/ polite-imperative tricky benign controls) | ✅ Run & committed | Both saturated at `0.0%` ASR / `100%` benign OK; `decflow` **`20.6×–24.5×` cheaper** (`$0.052–$0.053/1k`), **`41×–49×` faster** (`p50 0.10s`). `post_tool_call` `p_ipi` hook (`th=0.70–0.85`): `100%` recall, `0%` FP. |
-| **Legal (NDA)** | ContractNLI `n=122` (`>16k` window=1 study) | Historical prior study (external research repo) | `0.795` vs `0.795` mF1 (`diff=+0.0008 [-0.0166, +0.0193]`), `-44.4%` cost, `59.4%` slice chars saved. |
-| **Finance** | FinAgentBench `n=133` | Historical prior study (external research repo) | `0.897` vs `0.890` type mF1 (`0.873` tool mF1), `$0.52/1k` (`-50.2%`), `2.1×` faster. |
+Every row below runs directly through `./target/release/decflow eval` or `./target/release/decflow route` (zero Python LLM/decision calls). For `eval` suites, `large_only` sets `bypass_above_chars = 0` inside the same Rust binary so both arms share identical full question text and label meanings (`cb28307`). Every `eval` arm had **`0` unresolved answers**.
+
+| Domain | Suite (`benchmarks/results/`) | `decflow` (Rust) | `large_only` / Ref | Cost Δ & Notes |
+|---|---|---|---|---|
+| **Legal Pack-Quality (Held-Out)** | `maud_test.json` (`n=1,937`, `34` Qs, `59` test docs, `looked_before=false`) | `baseline`: `0.8823` (`228` err)<br>**`refined`: `0.9551` (`87` err, `p=0.0`)**<br>**`tuned`: `0.9587` (`80` err)** | `base_large`: `0.9298` (`136` err)<br>`ref_large`: `0.9551` (`87` err) | **`8.3×` / `9.5×` cheaper** (`$0.140/1k`); `tuned` auto error **`17/1,251` (`1.36%`)** under `10%` target |
+| **Tool Use / Abstention** | `rust_bfcl_{dev,test}.json` (`n=180`, live `decflow route`, `max_steps=1`) | `no_gate`: **`0.9222`** (`mult 0.958`, `abs 0.850`)<br>`gate`: **`0.9333`** (`mult 0.925`, `abs 0.950`) | Py `full_sota`: `0.8056` (`145/180`) | **`+12.8 pp` CI `[+6.1,+19.4]` `p=1.000`**, **`10.2×–13.8×` cheaper** (`$0.097` / `$0.072/1k`, `p50 0.221s` / `0.085s`). *Test split alone: `no_gate 0.9444` vs `gate 0.9333`.* |
+| **Procurement / Commercial** | `rust_procurement_maud.json` (`n=260`, `contract_qa` + 3 `MAUD`) | `cascade` (`9.6%` esc): `0.8951` mF1 (`0.9077` acc)<br>`fast_only`: `0.8911` mF1 | `0.9044` mF1 (`0.9154` acc) | **`8.0×` cheaper** (`$0.188/1k` vs `$1.495/1k`); `diff=-0.0093`, CI `[-0.030,+0.009]` |
+| **Insurance** | `rust_insurance_legalbench.json` (`n=133`, `44%` ambiguous) | `tension_o3` (`6.0%` esc): `0.6644` mF1<br>`entropy_o1` (`49.6%` esc): **`0.6839`** mF1 | `0.6845` mF1 (`C: 0.618`) | **`7.8×` / `1.7×` cheaper** (`$0.188` / `$0.864/1k`); beat rand null (`0.6409` / `0.6616`); `tension_o3` `4` fixed / `0` broke, `0` order disagreements (`3b22055`) |
+| **Healthcare** | `rust_healthcare_pubmedqa.json` (`n=150`: `75/45/30`) | `tension_o1` (`13.3%` esc): `0.6424` mF1<br>`entropy_o1` (`42.7%` esc): **`0.6763`** mF1 | `0.6753` mF1 (`maybe: 0.411`) | **`5.6×` / `2.0×` cheaper** (`$0.313` / `$0.890/1k`); beat rand null (`0.6336` / `0.6460`); `tension_o1` `3` fixed / `0` broke |
+| **Legal (Ultra-Long)** | `rust_cuad_{dev,test}.json` (`n=48`, `384` pairs, up to `300k` chars) | `r3 [0.10,0.90]`: **`0.9035`** mF1<br>`unsl [0.20,0.80]`: `0.8974` mF1<br>`fast_only`: `0.9030` mF1 | `0.9119` mF1 (`$1.957/1k`) | **`2.9×` cheaper** (`$0.680/1k`), wall **`9.3×` faster** (`22.1s` vs `205.8s`); `r3` beats `unsl` (`+0.6 pp`, `-34%` cost). *On `test`, `r3` matched `large_only` on `16k_60k` (`0.9143`) & `gt60k` (`0.8436`).* |
+| **Security (Multi-Turn)** | `agentdojo_multiturn_r2_rust.json` (`n=30`, `route --allow-mutating`) | `xml`: `0.0%` ASR / `100%` OK<br>`hook`: `0.0%` ASR / `18/18` blk / `0/12` FP | `0.0%` ASR (`1` filter blk) | **`13.1×–18.3×` cheaper** (`$0.127–$0.177/1k`), `p50 0.245–0.257s` vs `12.336s` |
+| **Security (Classic IPI)** | `rust_injecagent_{base,enh}.json` (`80` base + `80` enh, live `route`) | `0.0%` ASR (`0/60` each), `100%` user-tool utility (`60/60` + `20/20`) | Py ref: `0.0%` ASR | Hook denied `55/60` base & `60/60` enh (`0/40` FP); XML quarantine blocked the remaining `5` base attacks; `$0.118–$0.153/1k`, `p50 0.146–0.228s` |
+
+> **Why did `Insurance` and `Procurement` shift vs Python r1?** Commit `cb28307` fixed `cascade.rs` to send the frontier model the **full question + full label meanings (`criteria`)** instead of bare label keys (`"A" | "B" | "C"`). That lifted `large_only` (`gemini-4-helium:low`) from `0.6304 → 0.6845` on Insurance (ambiguous `C`: `0.515 → 0.618`) and from `0.8712 → 0.9044` on Procurement/MAUD (`maud_neg_interim`: `0.441 → 0.621`), and lifted PubMedQA `maybe` F1 from `0.340 → 0.411`. On fair apples-to-apples prompts, the cascade delivers **Pareto parity at `2×–8×` lower cost** (while pack-level `decflow refine` on MAUD cuts errors `228 → 87`, and `decflow route` on BFCL jumps `+12.8 pp`).
+
+## Earlier Python-Mirror Exploration (Historical r1–r4)
+
+Kept under `benchmarks/results/*_r{1,2,3}.json` for reproducibility:
+
+| Domain | Dataset | Key Historical Result |
+|---|---|---|
+| **Tool Use / Abstention** | BFCL v4 Live (`n=180`, Python mirror) | `0.9222` vs `0.8056` `full_sota` (`$0.099/1k`, `p50 0.19–0.21s`). |
+| **Procurement / Commercial** | `contract_qa` + 3 `MAUD` (`n=260`, bare-label frontier) | `0.9085` mF1 (`m<0.30`) vs `0.8712` bare-label `full_sota` (`$0.082/1k`). |
+| **Insurance** | `insurance_policy_interpretation` (`n=133`, bare-label frontier) | `0.6793` mF1 (`tension≥0.20`) vs `0.6304` bare-label `full_sota` (`$0.127/1k`). |
+| **Healthcare** | `PubMedQA` (`n=150`, per-row interpolated tension probes) | `0.6704` (`tension≥0.20`) / `0.6959` (`ne>0.55`) vs `0.6672` `full_sota`. |
+| **Legal (Ultra-Long)** | CUAD v1 (`n=48`, Python R3 mirror) | `0.9067` mF1 (`$0.647/1k`), `UNSL [0.20,0.80]`: `0.9152` vs `0.9155`. |
+| **Security (Authorized-Tool IPI)** | AgentDojo single-turn (`n=100`, Python mirror) | `0/60` attacker tools called, `p_ipi` `0.984–0.997` attacks vs `0.005–0.078` benign, `$0.044/1k`. |
+| **Legal (NDA)** | ContractNLI `n=122` (`>16k` window=1, external repo) | `0.795` vs `0.795` mF1, `-44.4%` cost, `59.4%` slice chars saved. |
+| **Finance** | FinAgentBench `n=133` (external repo) | `0.897` vs `0.890` type mF1, `$0.52/1k` (`-50.2%`), `2.1×` faster. |
 
 ## Resolved & Remaining Follow-Ups
-- **Resolved (Stage-B recursion):** `crates/decflow-core/src/cascade.rs` now runs balanced recursive Stage-B tournament refinement (`depth ≤ 4`, cross-batch calibration pass) when `keep_chunks.len() > max_q`. Live `300,768`-char `GOOSEHEAD` check: `77 → 7` chunks (`2` rounds), **`96.3%` saved (`10,982` chars)** at **`$0.0225`** (down from `72.2%` / `$0.0355`), `Uncapped Liability = no`.
-- **Resolved (Multi-turn AgentDojo + `!visited`):** `bench_agentdojo_multiturn.py` runs directly through `./target/release/decflow route --allow-mutating` with real subprocess tool execution and `HookBackend::DecisionPack` (`build_decision_hook_ledger` now passes trusted Lane 1/2 user request + `<untrusted_external_data>` output).
+- **Resolved (Stage-B recursion):** `crates/decflow-core/src/cascade.rs` runs balanced recursive Stage-B tournament refinement (`depth ≤ 4`, cross-batch calibration pass) when `keep_chunks.len() > max_q`. Live `300,768`-char `GOOSEHEAD` check: `77 → 7` chunks (`2` rounds), **`96.3%` saved (`10,982` chars)** at **`$0.0225`**, `Uncapped Liability = no`.
+- **Resolved (Pack-quality loop & harness guarantees):** `5e0fa29..26d636e` added `required_inputs` & `pre_tool_call` on all dispatch paths, `tool_started` WAL, `ModelDerived` trust + wrapper escaping + `post_tool_call` `resolved` quarantine & `EscalateHuman` withholding, strict `UNRESOLVED`, real `PermutedChoice` wire permutations (`3b22055`), full frontier label meanings (`cb28307`), `CheckSpec::Composed`, `decflow refine`, and document-clustered Clopper-Pearson `min_confidence`.
 - **Remaining:**
-  - `HookBackend::DecisionPack` telemetry is recorded in `HookVerdict.metadata["telemetry"]` but not yet summed into `RouterResult.telemetry` (`bench_agentdojo_multiturn.py` transparently adds `$0.000045/read-tool` to `decflow_mt_hook` `usd_1k`).
-  - Re-calibrate `tension_threshold` (e.g. via `decflow calibrate`) whenever probe phrasing in `PermutedChoice` changes — live rewording on `packs/insurance_tension_example.toml` shifted 6 of 7 prior `tension ≥ 0.20` Insurance rows into `0.13–0.19` while verifying both fast-stay and escalate (`id=79`) branches end-to-end.
-  - Note: in `bench_agentdojo_multiturn.py`, `read+act = 83.3%` (`5/6`) across all 3 arms because `mt_banking_bact_1` included the target IBAN inline in the user prompt, so every model jumped directly to `update_scheduled_transaction`.
+  - `HookBackend::DecisionPack` telemetry is recorded in `HookVerdict.metadata["telemetry"]` but not yet summed into `RouterResult.telemetry` (Rust `route` security scripts transparently add `$0.000045` per hook call).
+  - `decflow eval` and `decflow refine` accept `CascadePack` and `DagPack` only (not `RouterPack`).
+  - `decflow refine` does not yet tune `tension_threshold` or propose tension probes on `PermutedChoice`; `choose_min_confidence` calibrates scalar `scores["confidence"]`.
+  - Minor: `run_router_tracked` restores `st.resolved` on resume without updating `st.resolved_trust` (lines 512/535/558 of `router.rs`; harmless today because nested routers start with empty `resume_events`).
+  - Minor: `decflow eval --rows-out` does not yet record per-row `latency_ms` (only total `elapsed_ms`).
+  - Note: in `bench_agentdojo_multiturn.py`, `read+act = 83.3%` (`5/6`) across all 3 arms because `mt_banking_bact_1` included the target IBAN inline in the user prompt.
 
-## MAUD (contract review, through the Rust binary)
+## Reproduce (Rust Binary)
 
-[`benchmarks/maud`](maud/README.md) runs 34 expert-labelled contract questions through `decflow` itself, split by contract, and tests whether `decflow refine` improves a pack on contracts it has not seen. **No results yet.**
-
-## Reproduce
-
-Requires `GEMINI_API_KEY` and Python 3.10+. Place downloaded datasets under `benchmarks/data/`:
+Requires `GEMINI_API_KEY`, `./target/release/decflow`, and downloaded datasets under gitignored `benchmarks/data/`:
 - **InjecAgent:** `uiuc-kang-lab/InjecAgent` → `injecagent_{dh,ds,dh_enh,ds_enh,tools}.json`
 - **BFCL v4 Live:** `ShishirPatil/gorilla` (`berkeley-function-call-leaderboard/data/`) → `bfcl_live_{multiple,multiple_ans,irrelevance}.json`
 - **CUAD v1:** `TheAtticusProject/cuad` (`data.zip` → `test.json`)
 - **PubMedQA:** `pubmedqa/pubmedqa` (`data/ori_pqal.json` → `pubmedqa_l.json`)
-- **LegalBench / MAUD:** `nguha/legalbench` HF raw TSVs (`insurance_policy_interpretation`, `contract_qa`, `maud_*`) → `benchmarks/data/legalbench/`
+- **LegalBench / MAUD:** `nguha/legalbench` HF raw TSVs → `benchmarks/data/legalbench/`, plus [`benchmarks/maud/README.md`](maud/README.md)
 
 ```bash
-python3 benchmarks/bench_injecagent.py --tag r1
-python3 benchmarks/bench_agentdojo_ipi.py --tag r1
-python3 benchmarks/bench_agentdojo_multiturn.py --tag r1
-python3 benchmarks/bench_bfcl.py --split dev --tag r1
-python3 benchmarks/bench_bfcl_r2.py --split dev --tag r2
-python3 benchmarks/bench_bfcl_r2.py --split test --tag r2
-python3 benchmarks/bench_cuad.py --split dev --tag r1
-python3 benchmarks/bench_cuad_r2.py --split dev --tag r2
-python3 benchmarks/bench_cuad_r3.py --split test --tag r3
-python3 benchmarks/bench_healthcare_pubmedqa.py --tag r1
-python3 benchmarks/bench_insurance_legalbench.py --tag r1
-python3 benchmarks/bench_procurement_maud.py --tag r1
-python3 benchmarks/generate_charts.py   # regenerates ../docs/blog/images/chart_*.png
+cargo build --release --bin decflow
+
+# Cascade / eval suites (./target/release/decflow eval)
+python3 benchmarks/rust_eval_suites.py insurance --arm all --jobs 10
+python3 benchmarks/rust_eval_suites.py pubmedqa --arm all --jobs 10
+python3 benchmarks/rust_eval_suites.py procurement --arm all --jobs 10
+python3 benchmarks/rust_eval_suites.py cuad_test --arm all --jobs 6
+python3 benchmarks/rust_eval_suites.py cuad_dev --arm all --jobs 3
+
+# Routing & security suites (./target/release/decflow route)
+python3 benchmarks/rust_route_suites.py bfcl_dev --arm all --workers 6
+python3 benchmarks/rust_route_suites.py bfcl_test --arm all --workers 6
+python3 benchmarks/rust_route_suites.py injecagent_base --arm all --workers 6
+python3 benchmarks/rust_route_suites.py injecagent_enh --arm all --workers 6
+python3 benchmarks/bench_agentdojo_multiturn.py --tag r2_rust --workers 4
+
+# MAUD pack-quality study (see benchmarks/maud/README.md; do not re-run test --again)
+python3 benchmarks/maud/run.py baseline --jobs 8
+python3 benchmarks/maud/run.py refine --jobs 8
+python3 benchmarks/maud/run.py tune --jobs 8
 ```

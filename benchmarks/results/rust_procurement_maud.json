@@ -1,0 +1,330 @@
+{
+  "suite": "procurement_maud",
+  "binary": "/home/antigravity/decflow/target/release/decflow",
+  "arms": {
+    "cascade": {
+      "decisions": 260,
+      "rows": 260,
+      "escalated": 25,
+      "escalated_pct": 9.6,
+      "unresolved": 0,
+      "errors": 24,
+      "automatic_errors": 19,
+      "escalation_fixed": 3,
+      "escalation_broke": 2,
+      "elapsed_ms": 14229,
+      "usd_1k": 0.188,
+      "est_usd": 0.048998,
+      "decision_calls": 260,
+      "frontier_calls": 25,
+      "metrics": {
+        "n": 260,
+        "tp": 163,
+        "fp": 18,
+        "fn": 6,
+        "tn": 73,
+        "acc": 0.9077,
+        "prec": 0.9006,
+        "rec": 0.9645,
+        "pos_f1": 0.9314,
+        "macro_f1": 0.8951
+      },
+      "fast_only_metrics": {
+        "n": 260,
+        "tp": 162,
+        "fp": 18,
+        "fn": 7,
+        "tn": 73,
+        "acc": 0.9038,
+        "prec": 0.9,
+        "rec": 0.9586,
+        "pos_f1": 0.9284,
+        "macro_f1": 0.8911
+      },
+      "per_task": {
+        "contract_qa": {
+          "n": 80,
+          "esc": 2,
+          "metrics": {
+            "n": 80,
+            "tp": 34,
+            "fp": 0,
+            "fn": 5,
+            "tn": 41,
+            "acc": 0.9375,
+            "prec": 1.0,
+            "rec": 0.8718,
+            "pos_f1": 0.9315,
+            "macro_f1": 0.937
+          },
+          "fast_only": {
+            "n": 80,
+            "tp": 35,
+            "fp": 0,
+            "fn": 4,
+            "tn": 41,
+            "acc": 0.95,
+            "prec": 1.0,
+            "rec": 0.8974,
+            "pos_f1": 0.9459,
+            "macro_f1": 0.9497
+          }
+        },
+        "maud_ordinary_course": {
+          "n": 60,
+          "esc": 2,
+          "metrics": {
+            "n": 60,
+            "tp": 42,
+            "fp": 1,
+            "fn": 0,
+            "tn": 17,
+            "acc": 0.9833,
+            "prec": 0.9767,
+            "rec": 1.0,
+            "pos_f1": 0.9882,
+            "macro_f1": 0.9798
+          },
+          "fast_only": {
+            "n": 60,
+            "tp": 42,
+            "fp": 0,
+            "fn": 0,
+            "tn": 18,
+            "acc": 1.0,
+            "prec": 1.0,
+            "rec": 1.0,
+            "pos_f1": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "maud_neg_interim": {
+          "n": 60,
+          "esc": 20,
+          "metrics": {
+            "n": 60,
+            "tp": 40,
+            "fp": 17,
+            "fn": 0,
+            "tn": 3,
+            "acc": 0.7167,
+            "prec": 0.7018,
+            "rec": 1.0,
+            "pos_f1": 0.8247,
+            "macro_f1": 0.5428
+          },
+          "fast_only": {
+            "n": 60,
+            "tp": 38,
+            "fp": 18,
+            "fn": 2,
+            "tn": 2,
+            "acc": 0.6667,
+            "prec": 0.6786,
+            "rec": 0.95,
+            "pos_f1": 0.7917,
+            "macro_f1": 0.4792
+          }
+        },
+        "maud_change_in_law": {
+          "n": 60,
+          "esc": 1,
+          "metrics": {
+            "n": 60,
+            "tp": 47,
+            "fp": 0,
+            "fn": 1,
+            "tn": 12,
+            "acc": 0.9833,
+            "prec": 1.0,
+            "rec": 0.9792,
+            "pos_f1": 0.9895,
+            "macro_f1": 0.9747
+          },
+          "fast_only": {
+            "n": 60,
+            "tp": 47,
+            "fp": 0,
+            "fn": 1,
+            "tn": 12,
+            "acc": 0.9833,
+            "prec": 1.0,
+            "rec": 0.9792,
+            "pos_f1": 0.9895,
+            "macro_f1": 0.9747
+          }
+        }
+      }
+    },
+    "large_only": {
+      "decisions": 260,
+      "rows": 260,
+      "escalated": 260,
+      "escalated_pct": 100.0,
+      "unresolved": 0,
+      "errors": 22,
+      "automatic_errors": 0,
+      "escalation_fixed": 0,
+      "escalation_broke": 0,
+      "elapsed_ms": 96709,
+      "usd_1k": 1.495,
+      "est_usd": 0.388616,
+      "decision_calls": 0,
+      "frontier_calls": 260,
+      "metrics": {
+        "n": 260,
+        "tp": 163,
+        "fp": 16,
+        "fn": 6,
+        "tn": 75,
+        "acc": 0.9154,
+        "prec": 0.9106,
+        "rec": 0.9645,
+        "pos_f1": 0.9368,
+        "macro_f1": 0.9044
+      },
+      "per_task": {
+        "contract_qa": {
+          "n": 80,
+          "esc": 80,
+          "metrics": {
+            "n": 80,
+            "tp": 34,
+            "fp": 0,
+            "fn": 5,
+            "tn": 41,
+            "acc": 0.9375,
+            "prec": 1.0,
+            "rec": 0.8718,
+            "pos_f1": 0.9315,
+            "macro_f1": 0.937
+          },
+          "fast_only": {
+            "n": 80,
+            "tp": 0,
+            "fp": 0,
+            "fn": 39,
+            "tn": 41,
+            "acc": 0.5125,
+            "prec": 0.0,
+            "rec": 0.0,
+            "pos_f1": 0.0,
+            "macro_f1": 0.3388
+          }
+        },
+        "maud_ordinary_course": {
+          "n": 60,
+          "esc": 60,
+          "metrics": {
+            "n": 60,
+            "tp": 42,
+            "fp": 1,
+            "fn": 0,
+            "tn": 17,
+            "acc": 0.9833,
+            "prec": 0.9767,
+            "rec": 1.0,
+            "pos_f1": 0.9882,
+            "macro_f1": 0.9798
+          },
+          "fast_only": {
+            "n": 60,
+            "tp": 0,
+            "fp": 0,
+            "fn": 42,
+            "tn": 18,
+            "acc": 0.3,
+            "prec": 0.0,
+            "rec": 0.0,
+            "pos_f1": 0.0,
+            "macro_f1": 0.2308
+          }
+        },
+        "maud_neg_interim": {
+          "n": 60,
+          "esc": 60,
+          "metrics": {
+            "n": 60,
+            "tp": 40,
+            "fp": 15,
+            "fn": 0,
+            "tn": 5,
+            "acc": 0.75,
+            "prec": 0.7273,
+            "rec": 1.0,
+            "pos_f1": 0.8421,
+            "macro_f1": 0.6211
+          },
+          "fast_only": {
+            "n": 60,
+            "tp": 0,
+            "fp": 0,
+            "fn": 40,
+            "tn": 20,
+            "acc": 0.3333,
+            "prec": 0.0,
+            "rec": 0.0,
+            "pos_f1": 0.0,
+            "macro_f1": 0.25
+          }
+        },
+        "maud_change_in_law": {
+          "n": 60,
+          "esc": 60,
+          "metrics": {
+            "n": 60,
+            "tp": 47,
+            "fp": 0,
+            "fn": 1,
+            "tn": 12,
+            "acc": 0.9833,
+            "prec": 1.0,
+            "rec": 0.9792,
+            "pos_f1": 0.9895,
+            "macro_f1": 0.9747
+          },
+          "fast_only": {
+            "n": 60,
+            "tp": 0,
+            "fp": 0,
+            "fn": 48,
+            "tn": 12,
+            "acc": 0.2,
+            "prec": 0.0,
+            "rec": 0.0,
+            "pos_f1": 0.0,
+            "macro_f1": 0.1667
+          }
+        }
+      }
+    }
+  },
+  "commit": "bb5f914665bc4c63175d824ed850af7517c44437",
+  "uncommitted_code": false,
+  "updated": "2026-12-22T20:34:22+00:00",
+  "n": 260,
+  "comparisons": {
+    "cascade_vs_large_only_mF1": {
+      "a": 0.8951,
+      "b": 0.9044,
+      "diff": -0.0093,
+      "ci95": [
+        -0.0295,
+        0.009
+      ],
+      "p_a_gt_b": 0.092,
+      "clustered": false
+    },
+    "fast_only_vs_large_only_mF1": {
+      "a": 0.8911,
+      "b": 0.9044,
+      "diff": -0.0133,
+      "ci95": [
+        -0.0402,
+        0.014
+      ],
+      "p_a_gt_b": 0.145,
+      "clustered": false
+    }
+  }
+}

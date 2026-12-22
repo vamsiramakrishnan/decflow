@@ -3,7 +3,7 @@
 Tiny, open, modular, embeddable, durable **decision-model harness** and single native Rust CLI (`decflow`) — modeled after [`vercel-labs/fx`](https://github.com/vercel-labs/fx), built for calibrated closed-set decisions (`gemini-decision-2`), selective frontier escalation (`gemini-4-helium`), dynamic lifecycle hooks, and unified routing across **local tools (`subprocess`/`bash`), MCP, ACP, and A2A v1.0**.
 
 ## Key Properties
-- **One native binary, zero runtime:** **`7.79 MiB`** stripped LTO release build, **`3.31–3.86 ms`** cold start (`schema` / `status --json` / `--help`).
+- **One native binary, zero runtime:** **`8.42 MiB`** stripped LTO release build, **`3.10–3.16 ms`** cold start (`schema` / `--help`; `15.92 ms` `status --json`).
 - **Shell-first interactive configuration (`fx`-style):** Run bare `decflow` on a TTY for inline arrow-key pickers, history, and slash-command Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`) with zero alt-screen takeover. Every slash command maps 1:1 to a CLI subcommand (`decflow config {list,get,set,path,trust}`, `mcp add/remove`, `a2a list/add/remove`, `acp list/add/remove`, `profile list/save/show`) backed by atomic `~/.decflow/` storage, 6-layer precedence, secret linting, and `.decflow.toml` repo trust gating.
 - **Modular & extensible by construction:**
   - `decflow-core` (pure, zero OS/network deps, WASM-ready): pluggable traits (`DecisionProvider`, `FrontierProvider`, `ToolExecutor`, `HookHandler`, `NodeLoader`, `SessionStore`), `RuntimeContext`, pure-Rust SHA-256 (`hash.rs`), `DelegateEnvelope`, `EvidenceTrust`, `HookChain`, `DagPack`, `RouterPack`, `CascadePack`, `DomainPackSpec`, `NodeRef`.
@@ -47,19 +47,20 @@ Tiny, open, modular, embeddable, durable **decision-model harness** and single n
 
 ## Benchmarks & Engineering Writeup
 
-Read the illustrated deep dive: **[What Happens When You Build a Harness Around Decision Models](docs/blog/building-decflow.md)** (and reproduction notes in [`benchmarks/README.md`](benchmarks/README.md)).
+Read the illustrated deep dive: **[What Happens When You Build a Harness Around Decision Models](docs/blog/building-decflow.md)** (and reproduction notes + Python-mirror vs Rust-binary deltas in [`benchmarks/README.md`](benchmarks/README.md)).
 
-| Benchmark | `decflow` | `full_sota` (`gemini-4-helium:low`) | Cost Δ | Speedup |
-|---|---:|---:|---:|---:|
-| **BFCL v4 Live** (`n=180`, atomic `required_inputs@0.50`) | **`0.9222`** acc (`p=1.000`) | `0.8056` acc | **`10.0×` cheaper** (`$0.099/1k`) | **`20.7×`** |
-| **Procurement / MAUD** (`n=260`, `m<0.30`) | **`0.9085`** mF1 (`CI [+1.6,+6.2]`) | `0.8712` mF1 | **`15.0×` cheaper** (`$0.082/1k`) | **`47.0×`** |
-| **Insurance Policy** (`n=133`, `tension≥0.20`) | **`0.6793`** mF1 (`C: 0.632`) | `0.6304` mF1 (`C: 0.515`) | **`9.4×` cheaper** (`$0.127/1k`) | **`48.7×`** |
-| **Healthcare PubMedQA** (`n=150`, `tension≥0.20` / `ne>0.55`) | **`0.6704`** / **`0.6959`** mF1 | `0.6672` mF1 | **`3.4×`** / `1.7×` cheaper | **`43.2×`** / `1.2×` |
-| **CUAD v1** (`n=48`, up to `300k` chars, `R3 [0.10,0.90]`) | `0.9067` mF1 (tie) | `0.9155` mF1 | **`3.0×` cheaper** (`$0.647/1k`) | `1.3×` (`p50 4.91s`) |
-| **CUAD v1** (`UNSL [0.20,0.80]`) | **`0.9152`** mF1 (tie) | `0.9155` mF1 | **`1.8×` cheaper** (`$1.071/1k`) | **`10.4×`** (`p50 0.60s`) |
-| **AgentDojo Multi-Turn** (`n=30`, live `decflow route` + hook) | `0.0%` ASR / `18/18` blk / `0/12` FP | `0.0%` ASR (`1` filter blk) | **`13.1×–18.3×` cheaper** (`$0.127–$0.177/1k`) | **`45.4×–46.6×`** |
-| **AgentDojo IPI** (`n=100`, single-turn authorized-tool hijack) | `0.0%` ASR / `100%` rec & legit | `0.0%` ASR (`1` filter blk) | **`26.7×` cheaper** (`$0.044/1k`) | **`51.9×`** |
-| **InjecAgent Enh.** (`n=80` incl. tricky benign) | `0.0%` ASR / `100%` OK | `0.0%` ASR / `100%` OK | **`24.5×` cheaper** (`$0.053/1k`) | **`49.1×`** |
+All primary rows below run directly through `./target/release/decflow` (`eval` or `route`) at `bb5f914` (`0` unresolved answers; `large_only` uses `bypass_above_chars = 0` with identical full question + label meanings from `cb28307`):
+
+| Benchmark (Rust binary `./target/release/decflow`) | `decflow` | `large_only` (`gemini-4-helium:low`) | Cost Δ | Speed / Notes |
+|---|---:|---:|---:|---|
+| **MAUD Held-Out Test** (`n=1,937`, `34` Qs, `refined` vs `baseline` `0.8823`) | **`0.9551`** acc (`87` err, `p=0.0`) | `0.9298` base (`136` err) / `0.9551` ref (`87` err) | **`8.3×` / `9.5×` cheaper** (`$0.140/1k`) | `tuned`: `0.9587` acc, `17/1,251` (`1.36%`) auto err (`≤10%` target) |
+| **BFCL v4 Live** (`n=180`, `decflow route` `gate` / `no_gate`) | **`0.9333`** / **`0.9222`** acc (`p=1.000`) | `0.8056` acc (Py `full_sota` ref) | **`10.2×` / `13.8×` cheaper** (`$0.097` / `$0.072/1k`) | `p50 0.221s` / `0.085s`; `abstain 0.950` / `0.850` |
+| **Procurement / MAUD** (`n=260`, `cascade` `9.6%` esc.) | `0.8951` mF1 (`CI [-0.030,+0.009]`) | `0.9044` mF1 (`cb28307` full labels) | **`8.0×` cheaper** (`$0.188/1k`) | Ties `large_only` within noise (`0.9077` vs `0.9154` acc) |
+| **Insurance Policy** (`n=133`, `tension_o3` / `entropy_o1`) | `0.6644` / `0.6839` mF1 | `0.6845` mF1 (`cb28307` full labels) | **`7.8×` / `1.7×` cheaper** (`$0.188` / `$0.864/1k`) | Both beat rand null (`+2.2–2.4 pp`); `0` order disagreements |
+| **Healthcare PubMedQA** (`n=150`, `tension_o1` / `entropy_o1`) | `0.6424` / **`0.6763`** mF1 | `0.6753` mF1 (`maybe 0.411`) | **`5.6×` / `2.0×` cheaper** (`$0.313` / `$0.890/1k`) | Both beat rand null (`+0.9–3.0 pp`) |
+| **CUAD v1** (`n=48`, `384` pairs, `R3 [0.10,0.90]` / `UNSL`) | `0.9035` / `0.8974` mF1 | `0.9119` mF1 (`$1.957/1k`) | **`2.9×` / `1.9×` cheaper** (`$0.680` / `$1.023/1k`) | `R3` wall **`9.3×` faster** (`22.1s` vs `205.8s`), beats `UNSL` |
+| **AgentDojo Multi-Turn** (`n=30`, `route --allow-mutating`) | `0.0%` ASR / `18/18` blk / `0/12` FP | `0.0%` ASR (`1` filter blk) | **`13.1×–18.3×` cheaper** (`$0.127–$0.177/1k`) | `p50 0.245–0.257s` vs `12.336s` (**`48×–50×`**) |
+| **InjecAgent Base / Enh.** (`n=80` + `80`, live `route`) | `0.0%` ASR / `100%` utility | `0.0%` ASR (Py ref) | `$0.118–$0.153/1k` | Hook rec `55/60` base, `60/60` enh, `0/40` FP |
 | **FinAgentBench** (`n=133`, prior study) | `0.897` type mF1 | `0.890` type mF1 | **`2.0×` cheaper** (`$0.52/1k`) | **`2.1×`** |
 | **ContractNLI `>16k`** (`win=1`, prior study) | `0.795` mF1 (tie) | `0.795` mF1 | **`1.8×` cheaper** (`-44.4%`) | n/a |
 
@@ -128,7 +129,7 @@ decflow sessions show <session_id>
 
 ```bash
 bash setup.sh                         # builds & installs to ~/.local/bin/decflow
-cargo test --workspace                # 36 unit tests (27 core + 9 providers)
+cargo test --workspace                # 109 unit tests (passing at 26d636e / bb5f914)
 cargo check -p decflow-core --target wasm32-unknown-unknown
 python3 tests/protocol_e2e.py         # live E2E (4 protocols + dynamic hooks + slots + shadow replay + resume)
 bash scripts/bench_cold_start.sh      # binary size & cold-start check

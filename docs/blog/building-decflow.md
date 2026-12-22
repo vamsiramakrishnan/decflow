@@ -1,6 +1,6 @@
 # What Happens When You Build a Harness Around Decision Models?
 
-**Building [`decflow`](https://github.com/vamsiramakrishnan/decflow) — a 7.79 MiB native Rust decision harness — and benchmarking it across Healthcare, Insurance, Procurement, Legal, Finance, Tool Routing, and Security.**
+**Building [`decflow`](https://github.com/vamsiramakrishnan/decflow) — an 8.42 MiB native Rust decision harness — and benchmarking it across Healthcare, Insurance, Procurement, Legal, Finance, Tool Routing, and Security.**
 
 ![decflow routing prism illustration](./images/hero_decflow.jpg)
 
@@ -9,6 +9,10 @@ Most agent frameworks assume the LLM owns the loop: give a frontier generative m
 We asked a different question: **what happens if a calibrated closed-set decision model (`gemini-decision-2`, zero output tokens) owns the control flow, and generative frontier LLMs (`gemini-4-helium:low`, Claude, GPT, or local Ollama) become selective leaves?**
 
 Three rounds of public benchmarks later — across **8 distinct workloads** and two rounds of structural re-architecture in Rust, not prompt hacks — the numbers surprised us. **The decision harness beat `gemini-4-helium:low` outright on Tool Routing (`+11.7 pp`, `p=1.000`), Procurement/MAUD (`+3.7 pp`, CI `[+1.6, +6.2]`), Insurance (`+4.9 pp` point est.), Healthcare `PubMedQA` (`+2.9 pp` at `ne>0.55`), and Finance — at `1.7×` to `26.7×` lower cost and up to `52×` lower latency.**
+
+> **Update — Authoritative Rust-binary reruns (`bb5f914`, `8.42 MiB`, `109` tests):** After shipping full question + label meanings to the frontier (`cb28307`), real `PermutedChoice` wire permutations (`3b22055`), `CheckSpec::Composed`, `decflow refine`, and document-clustered `min_confidence` thresholds, we reran the suites directly through `./target/release/decflow` (`eval` and `route`; see [`benchmarks/README.md`](../../benchmarks/README.md)). Two honest updates stand out:
+> 1. **Fairer frontier prompts narrow the cascade lead to Pareto parity (`2×–8×` cheaper):** Sending full label descriptions lifted `large_only` (`bypass_above_chars = 0`) from `0.6304 → 0.6845` on Insurance (ambiguous `C`: `0.515 → 0.618`) and `0.8712 → 0.9044` on Procurement/MAUD. The Rust cascade still beat matched random escalation on Insurance & PubMedQA and matched `large_only` within noise on Procurement (`0.8951` vs `0.9044`, `8.0×` cheaper), Insurance (`entropy_o1` `0.6839` vs `0.6845`; `tension_o3` `0.6644`, `7.8×` cheaper), PubMedQA (`entropy_o1` `0.6763` vs `0.6753`, `2.0×` cheaper), and CUAD v1 `n=48` (`R3` `0.9035` vs `0.9119`, `2.9×` cheaper, `9.3×` faster wall-clock).
+> 2. **Structural routing and pack refinement widened the real advantage:** Live `decflow route` jumped **BFCL v4 Live (`n=180`)** to **`0.9333` (`gate`) / `0.9222` (`no_gate`)** vs `0.8056` Python `full_sota` (**`+12.8 pp`**, `p=1.000`, **`10.2×–13.8×` cheaper**); held-out **MAUD (`n=1,937`, `59` unseen contracts)** jumped from **`0.8823 → 0.9551`** via `decflow refine` (`228 → 87` errors, `p=0.0`, **`9.5×` cheaper** than `refined_large_only`, `tuned` auto error **`1.36%`**); **AgentDojo Multi-Turn (`n=30`)** reproduced `0.0%` ASR, `18/18` hook blocks, `0/12` FP (`13.1×–18.3×` cheaper); and **InjecAgent (`80+80`)** hit `0.0%` ASR, `100%` user-tool utility, `55/60` base + `60/60` enh hook denials, and `0/40` FP.
 
 ---
 
