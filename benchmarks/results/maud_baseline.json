@@ -1,0 +1,164 @@
+{
+  "stage": "baseline",
+  "commit": "26d636e777dffe42239f8dc01a2ff33a639df1d6",
+  "uncommitted_code": false,
+  "finished": "2026-12-22T12:05:33+00:00",
+  "arms": {
+    "baseline": {
+      "decisions": 3069,
+      "errors": 373,
+      "automatic": 2915,
+      "automatic_errors": 353,
+      "escalated": 154,
+      "escalated_errors": 20,
+      "escalation_fixed": 32,
+      "escalation_broke": 5,
+      "unresolved": 0,
+      "accuracy": 0.8785,
+      "usd_per_1k_decisions": 0.122,
+      "large_model_calls": 148
+    },
+    "baseline (fast answers only)": {
+      "decisions": 3069,
+      "errors": 400,
+      "accuracy": 0.8697
+    }
+  },
+  "questions_by_errors": [
+    {
+      "check": "mae_relational_language_scope",
+      "errors": 73,
+      "decisions": 93
+    },
+    {
+      "check": "fundamental_reps_standard",
+      "errors": 58,
+      "decisions": 93
+    },
+    {
+      "check": "no_shop_board_standard",
+      "errors": 36,
+      "decisions": 93
+    },
+    {
+      "check": "knowledge_definition",
+      "errors": 35,
+      "decisions": 93
+    },
+    {
+      "check": "consistent_with_past_practice",
+      "errors": 27,
+      "decisions": 93
+    },
+    {
+      "check": "pandemic_government_measures",
+      "errors": 16,
+      "decisions": 93
+    },
+    {
+      "check": "no_shop_breach_liability",
+      "errors": 15,
+      "decisions": 84
+    },
+    {
+      "check": "ordinary_course_efforts_standard",
+      "errors": 14,
+      "decisions": 93
+    },
+    {
+      "check": "mae_forward_looking_standard",
+      "errors": 12,
+      "decisions": 93
+    },
+    {
+      "check": "consent_scope",
+      "errors": 11,
+      "decisions": 93
+    },
+    {
+      "check": "cor_standard_superior_offer",
+      "errors": 10,
+      "decisions": 93
+    },
+    {
+      "check": "superior_offer_stock_deals",
+      "errors": 9,
+      "decisions": 89
+    },
+    {
+      "check": "economy_disproportionate",
+      "errors": 8,
+      "decisions": 93
+    },
+    {
+      "check": "intervening_event_knowledge",
+      "errors": 8,
+      "decisions": 80
+    },
+    {
+      "check": "superior_offer_asset_deals",
+      "errors": 8,
+      "decisions": 88
+    },
+    {
+      "check": "pandemic_disproportionate",
+      "errors": 6,
+      "decisions": 93
+    },
+    {
+      "check": "cor_standard_intervening_event",
+      "errors": 4,
+      "decisions": 86
+    },
+    {
+      "check": "financial_view_only",
+      "errors": 4,
+      "decisions": 70
+    },
+    {
+      "check": "intervening_event_timing",
+      "errors": 4,
+      "decisions": 80
+    },
+    {
+      "check": "capitalization_reps_standard",
+      "errors": 3,
+      "decisions": 93
+    },
+    {
+      "check": "cor_on_fiduciary_determination_only",
+      "errors": 3,
+      "decisions": 93
+    },
+    {
+      "check": "ability_to_consummate_carveouts",
+      "errors": 2,
+      "decisions": 93
+    },
+    {
+      "check": "ftr_initial_matching_period",
+      "errors": 2,
+      "decisions": 79
+    },
+    {
+      "check": "general_reps_timing",
+      "errors": 2,
+      "decisions": 93
+    },
+    {
+      "check": "accounting_change_disproportionate",
+      "errors": 1,
+      "decisions": 93
+    },
+    {
+      "check": "consent_ordinary_course",
+      "errors": 1,
+      "decisions": 93
+    },
+    {
+      "check": "tail_period_length",
+      "errors": 1,
+      "decisions": 93
+    }
+  ]
+}

@@ -1,0 +1,274 @@
+{
+  "stage": "test",
+  "commit": "26d636e777dffe42239f8dc01a2ff33a639df1d6",
+  "uncommitted_code": false,
+  "finished": "2026-12-22T12:55:02+00:00",
+  "arms": {
+    "baseline": {
+      "decisions": 1937,
+      "errors": 228,
+      "automatic": 1856,
+      "automatic_errors": 219,
+      "escalated": 81,
+      "escalated_errors": 9,
+      "escalation_fixed": 20,
+      "escalation_broke": 4,
+      "unresolved": 0,
+      "accuracy": 0.8823,
+      "usd_per_1k_decisions": 0.116,
+      "large_model_calls": 79
+    },
+    "baseline (fast answers only)": {
+      "decisions": 1937,
+      "errors": 244,
+      "accuracy": 0.874
+    },
+    "refined": {
+      "decisions": 1937,
+      "errors": 87,
+      "automatic": 1862,
+      "automatic_errors": 78,
+      "escalated": 75,
+      "escalated_errors": 9,
+      "escalation_fixed": 18,
+      "escalation_broke": 3,
+      "unresolved": 0,
+      "accuracy": 0.9551,
+      "usd_per_1k_decisions": 0.14,
+      "large_model_calls": 74
+    },
+    "tuned": {
+      "decisions": 1937,
+      "errors": 80,
+      "automatic": 1251,
+      "automatic_errors": 17,
+      "escalated": 686,
+      "escalated_errors": 63,
+      "escalation_fixed": 31,
+      "escalation_broke": 9,
+      "unresolved": 0,
+      "accuracy": 0.9587,
+      "usd_per_1k_decisions": 0.591,
+      "large_model_calls": 344
+    },
+    "baseline_large_only": {
+      "decisions": 1937,
+      "errors": 136,
+      "automatic": 0,
+      "automatic_errors": 0,
+      "escalated": 1937,
+      "escalated_errors": 136,
+      "escalation_fixed": 0,
+      "escalation_broke": 0,
+      "unresolved": 0,
+      "accuracy": 0.9298,
+      "usd_per_1k_decisions": 1.166,
+      "large_model_calls": 846
+    },
+    "refined_large_only": {
+      "decisions": 1937,
+      "errors": 87,
+      "automatic": 0,
+      "automatic_errors": 0,
+      "escalated": 1937,
+      "escalated_errors": 87,
+      "escalation_fixed": 0,
+      "escalation_broke": 0,
+      "unresolved": 0,
+      "accuracy": 0.9551,
+      "usd_per_1k_decisions": 1.335,
+      "large_model_calls": 846
+    }
+  },
+  "changed_questions": [
+    "consent_scope",
+    "consistent_with_past_practice",
+    "fundamental_reps_standard",
+    "knowledge_definition",
+    "mae_relational_language_scope",
+    "no_shop_board_standard",
+    "ordinary_course_efforts_standard",
+    "pandemic_government_measures"
+  ],
+  "comparisons": {
+    "all questions": {
+      "from": "baseline",
+      "to": "refined",
+      "decisions": 1937,
+      "errors_before": 228,
+      "errors_after": 87,
+      "contracts_better": 53,
+      "contracts_worse": 2,
+      "p_value": 0.0
+    },
+    "changed questions": {
+      "from": "baseline",
+      "to": "refined",
+      "decisions": 467,
+      "errors_before": 157,
+      "errors_after": 17,
+      "contracts_better": 53,
+      "contracts_worse": 2,
+      "p_value": 0.0
+    },
+    "unchanged questions": {
+      "from": "baseline",
+      "to": "refined",
+      "decisions": 1470,
+      "errors_before": 71,
+      "errors_after": 70,
+      "contracts_better": 1,
+      "contracts_worse": 0,
+      "p_value": 0.5
+    },
+    "refined against the large model alone": {
+      "from": "baseline_large_only",
+      "to": "refined",
+      "decisions": 1937,
+      "errors_before": 136,
+      "errors_after": 87,
+      "contracts_better": 35,
+      "contracts_worse": 10,
+      "p_value": 0.0001
+    },
+    "same wording, large model alone": {
+      "from": "refined_large_only",
+      "to": "refined",
+      "decisions": 1937,
+      "errors_before": 87,
+      "errors_after": 87,
+      "contracts_better": 14,
+      "contracts_worse": 11,
+      "p_value": 0.345
+    }
+  },
+  "target_error": 0.1,
+  "questions_by_errors": [
+    {
+      "check": "no_shop_breach_liability",
+      "errors": 11,
+      "decisions": 54
+    },
+    {
+      "check": "economy_disproportionate",
+      "errors": 9,
+      "decisions": 59
+    },
+    {
+      "check": "mae_forward_looking_standard",
+      "errors": 8,
+      "decisions": 59
+    },
+    {
+      "check": "superior_offer_stock_deals",
+      "errors": 8,
+      "decisions": 57
+    },
+    {
+      "check": "mae_relational_language_scope",
+      "errors": 7,
+      "decisions": 59
+    },
+    {
+      "check": "superior_offer_asset_deals",
+      "errors": 7,
+      "decisions": 57
+    },
+    {
+      "check": "fundamental_reps_standard",
+      "errors": 5,
+      "decisions": 55
+    },
+    {
+      "check": "intervening_event_knowledge",
+      "errors": 5,
+      "decisions": 48
+    },
+    {
+      "check": "cor_standard_superior_offer",
+      "errors": 4,
+      "decisions": 59
+    },
+    {
+      "check": "capitalization_reps_standard",
+      "errors": 3,
+      "decisions": 59
+    },
+    {
+      "check": "cor_on_fiduciary_determination_only",
+      "errors": 2,
+      "decisions": 59
+    },
+    {
+      "check": "financial_view_only",
+      "errors": 2,
+      "decisions": 50
+    },
+    {
+      "check": "law_change_disproportionate",
+      "errors": 2,
+      "decisions": 59
+    },
+    {
+      "check": "no_shop_board_standard",
+      "errors": 2,
+      "decisions": 58
+    },
+    {
+      "check": "type_of_consideration",
+      "errors": 2,
+      "decisions": 59
+    },
+    {
+      "check": "ability_to_consummate_carveouts",
+      "errors": 1,
+      "decisions": 59
+    },
+    {
+      "check": "consistent_with_past_practice",
+      "errors": 1,
+      "decisions": 59
+    },
+    {
+      "check": "cor_additional_matching_period",
+      "errors": 1,
+      "decisions": 57
+    },
+    {
+      "check": "cor_standard_intervening_event",
+      "errors": 1,
+      "decisions": 53
+    },
+    {
+      "check": "general_reps_timing",
+      "errors": 1,
+      "decisions": 58
+    },
+    {
+      "check": "intervening_event_timing",
+      "errors": 1,
+      "decisions": 48
+    },
+    {
+      "check": "knowledge_definition",
+      "errors": 1,
+      "decisions": 59
+    },
+    {
+      "check": "no_shop_board_trigger",
+      "errors": 1,
+      "decisions": 58
+    },
+    {
+      "check": "ordinary_course_efforts_standard",
+      "errors": 1,
+      "decisions": 59
+    },
+    {
+      "check": "specific_performance",
+      "errors": 1,
+      "decisions": 57
+    }
+  ],
+  "looked_before": false
+}

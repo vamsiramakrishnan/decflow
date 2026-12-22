@@ -1,0 +1,2404 @@
+{
+  "pack": "maud_baseline",
+  "written_to": "/home/antigravity/decflow/benchmarks/data/maud/out/refined.toml",
+  "changed": [
+    "mae_relational_language_scope",
+    "fundamental_reps_standard",
+    "no_shop_board_standard",
+    "consistent_with_past_practice",
+    "knowledge_definition",
+    "ordinary_course_efforts_standard",
+    "pandemic_government_measures",
+    "consent_scope"
+  ],
+  "documents": 93,
+  "checks": [
+    {
+      "check": "mae_relational_language_scope",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 37,
+      "diagnosis": "The small model defaulted to some_mae_carveouts on every document because the question never defines relational language (causal or nexus phrasing such as 'arising out of,' 'resulting from,' 'relating to,' or 'attributable to') or distinguishes lead-in phrasing covering all carveouts from phrasing inside individual carveouts. Without that distinction, it misses lead-in relational language (all_mae_carveouts) and over-triggers on routine scope-defining phrases inside transaction litigation, counterparty identity, pandemic-response directive, or announcement/pendency carveouts (no).",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "composed",
+            "key": "mae_relational_language_scope",
+            "instructions": "Determine whether causal or relational language (such as 'arising out of,' 'arising from,' 'resulting from,' 'result from,' 'relating to,' 'related to,' 'attributable to,' or 'due to') applies to all Material Adverse Effect (MAE) carveouts, only some MAE carveouts, or none. Ignore general definition phrases like 'taken as a whole' or 'individually or in the aggregate,' and do not confuse relational language with the disproportionate adverse effect exception itself.",
+            "criteria": {
+              "all_mae_carveouts": "The single introductory lead-in sentence that introduces all listed MAE carveouts uses causal or relational language so that it applies to every carveout.",
+              "no": "Neither the introductory lead-in nor any substantive carveout uses causal or relational language (apart from narrow scope-defining phrases inside carveouts for transaction litigation, the counterparty's identity, government directives responding to a pandemic or disease outbreak, or standalone announcement/pendency wording).",
+              "some_mae_carveouts": "The introductory lead-in does not apply causal or relational language to all carveouts, but relational language applies to one or more substantive carveouts or subgroups of carveouts, or stacked multi-prong causal language is used inside an announcement/pendency carveout or disproportionate-effect proviso."
+            },
+            "facts": {
+              "lead_in_relational": "Does the single introductory lead-in sentence governing all listed MAE carveouts contain causal or relational language (such as 'arising out of,' 'resulting from,' 'relating to,' 'related to,' 'attributable to,' or 'arising from') linking excluded effects to all of the carveouts? Answer no if the lead-in only states that the listed items shall not be deemed an MAE or taken into account, or uses only the bare phrase 'the impact of.'",
+              "multi_prong_relational": "Inside an announcement/pendency carveout or inside a disproportionate adverse effect proviso, does the text use stacked multi-prong causal or relational language combining at least two phrases such as 'resulting from,' 'arising out of,' 'attributable to,' or 'related to'?",
+              "substantive_carveout_relational": "Setting aside carveouts solely about the announcement or pendency of the transaction, transaction-related stockholder litigation, the identity of the acquiring party or counterparty, or government directives issued in connection with or in response to a disease outbreak or pandemic, does at least one MAE carveout or subgroup of carveouts use causal or relational language (such as 'arising out of,' 'arising from,' 'resulting from,' 'result from,' 'relating to,' 'related to,' 'attributable to,' or 'due to') to exclude effects connected to the carved-out matter (for example, economic, market, industry, law/accounting, compliance, natural disaster/pandemic, or disclosure-schedule carveouts)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "lead_in_relational": true
+                },
+                "label": "all_mae_carveouts"
+              },
+              {
+                "when": {
+                  "lead_in_relational": false,
+                  "substantive_carveout_relational": true
+                },
+                "label": "some_mae_carveouts"
+              },
+              {
+                "when": {
+                  "lead_in_relational": false,
+                  "multi_prong_relational": true,
+                  "substantive_carveout_relational": false
+                },
+                "label": "some_mae_carveouts"
+              },
+              {
+                "when": {
+                  "lead_in_relational": false,
+                  "multi_prong_relational": false,
+                  "substantive_carveout_relational": false
+                },
+                "label": "no"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "composed",
+            "key": "mae_relational_language_scope",
+            "instructions": "Check whether the MAE definition applies causal or relational language (such as 'arising out of,' 'arising from,' 'resulting from,' 'relating to,' 'related to,' 'attributable to,' or 'due to') to all MAE carveouts, some MAE carveouts, or no MAE carveouts. Focus strictly on who is covered by the causal/nexus wording rather than which carveouts are subject to the disproportionate adverse effect exception.",
+            "criteria": {
+              "all_mae_carveouts": "Causal or relational language in the main lead-in applies to every listed MAE carveout.",
+              "no": "Causal or relational language does not apply in the main lead-in or to substantive MAE carveouts; any relational terms appear only as narrow scope-defining wording inside transaction litigation, counterparty identity, pandemic-response directive, or standalone announcement/pendency carveouts.",
+              "some_mae_carveouts": "Causal or relational language does not appear in the main lead-in for all carveouts, but it applies to at least one substantive MAE carveout or subgroup of carveouts."
+            },
+            "facts": {
+              "individual_carveout_relational": "Do any individual MAE carveouts or subgroups of carveouts use causal or relational language (such as 'arising out of,' 'arising from,' 'resulting from,' 'result from,' 'relating to,' 'related to,' 'attributable to,' or 'due to') to describe excluded effects—excluding bare scope-defining phrases limited to transaction litigation, counterparty identity, directives responding to a pandemic or disease outbreak, or standalone announcement/pendency carveouts? Answer yes if multi-prong causal language (combining two or more of those terms) appears in a disclosure-schedule carveout, an announcement/pendency carveout, or a disproportionate adverse effect proviso.",
+              "lead_in_relational": "Does the introductory lead-in covering the entire list of MAE carveouts use causal or relational language (such as 'arising out of,' 'resulting from,' 'relating to,' 'related to,' or 'attributable to') to exclude effects connected to all of the listed carveouts? Answer no if it only says the listed items will not be taken into account or refers only to 'the impact of.'"
+            },
+            "rules": [
+              {
+                "when": {
+                  "lead_in_relational": true
+                },
+                "label": "all_mae_carveouts"
+              },
+              {
+                "when": {
+                  "individual_carveout_relational": true,
+                  "lead_in_relational": false
+                },
+                "label": "some_mae_carveouts"
+              },
+              {
+                "when": {
+                  "individual_carveout_relational": false,
+                  "lead_in_relational": false
+                },
+                "label": "no"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 1,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "mae_relational_language_scope",
+            "instructions": "In the Material Adverse Effect (MAE) carveout provision, which carveouts are modified by causal or relational language—phrases such as 'arising out of,' 'arising from,' 'resulting from,' 'result from,' 'relating to,' 'related to,' 'attributable to,' or 'due to'—that broaden exclusions to cover effects connected to a carved-out item? Do not confuse this with the disproportionate adverse effect exception, which almost always lists only a subset of carveouts, and do not count bare phrases like 'the impact of,' 'taken as a whole,' or 'individually or in the aggregate.'",
+            "criteria": {
+              "all_mae_carveouts": "The single introductory lead-in sentence governing the entire list of MAE carveouts uses causal or relational language so that it applies to all carveouts.",
+              "no": "Neither the introductory lead-in nor any substantive carveout uses causal or relational language. Any occurrence of words like 'relating to,' 'arising out of,' 'resulting from,' 'as a result of,' or 'in connection with' is limited to narrow scope-defining wording inside carveouts for transaction litigation, the counterparty's identity, government directives responding to a pandemic or disease outbreak, or standalone announcement/pendency wording.",
+              "some_mae_carveouts": "The introductory lead-in does not apply causal or relational language to all carveouts, but one or more substantive carveouts or subgroups of carveouts (such as macro, regulatory, compliance, natural disaster/pandemic, or disclosure-schedule carveouts) use causal or relational language, or a carveout or disproportionate-effect proviso uses stacked multi-prong causal wording."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 36,
+        "errors_after": 4,
+        "documents": 46,
+        "documents_better": 35,
+        "documents_worse": 3,
+        "p_value": 0.0,
+        "accepted": true
+      },
+      "best": {
+        "kind": "composed",
+        "key": "mae_relational_language_scope",
+        "instructions": "Determine whether causal or relational language (such as 'arising out of,' 'arising from,' 'resulting from,' 'result from,' 'relating to,' 'related to,' 'attributable to,' or 'due to') applies to all Material Adverse Effect (MAE) carveouts, only some MAE carveouts, or none. Ignore general definition phrases like 'taken as a whole' or 'individually or in the aggregate,' and do not confuse relational language with the disproportionate adverse effect exception itself.",
+        "criteria": {
+          "all_mae_carveouts": "The single introductory lead-in sentence that introduces all listed MAE carveouts uses causal or relational language so that it applies to every carveout.",
+          "no": "Neither the introductory lead-in nor any substantive carveout uses causal or relational language (apart from narrow scope-defining phrases inside carveouts for transaction litigation, the counterparty's identity, government directives responding to a pandemic or disease outbreak, or standalone announcement/pendency wording).",
+          "some_mae_carveouts": "The introductory lead-in does not apply causal or relational language to all carveouts, but relational language applies to one or more substantive carveouts or subgroups of carveouts, or stacked multi-prong causal language is used inside an announcement/pendency carveout or disproportionate-effect proviso."
+        },
+        "facts": {
+          "lead_in_relational": "Does the single introductory lead-in sentence governing all listed MAE carveouts contain causal or relational language (such as 'arising out of,' 'resulting from,' 'relating to,' 'related to,' 'attributable to,' or 'arising from') linking excluded effects to all of the carveouts? Answer no if the lead-in only states that the listed items shall not be deemed an MAE or taken into account, or uses only the bare phrase 'the impact of.'",
+          "multi_prong_relational": "Inside an announcement/pendency carveout or inside a disproportionate adverse effect proviso, does the text use stacked multi-prong causal or relational language combining at least two phrases such as 'resulting from,' 'arising out of,' 'attributable to,' or 'related to'?",
+          "substantive_carveout_relational": "Setting aside carveouts solely about the announcement or pendency of the transaction, transaction-related stockholder litigation, the identity of the acquiring party or counterparty, or government directives issued in connection with or in response to a disease outbreak or pandemic, does at least one MAE carveout or subgroup of carveouts use causal or relational language (such as 'arising out of,' 'arising from,' 'resulting from,' 'result from,' 'relating to,' 'related to,' 'attributable to,' or 'due to') to exclude effects connected to the carved-out matter (for example, economic, market, industry, law/accounting, compliance, natural disaster/pandemic, or disclosure-schedule carveouts)?"
+        },
+        "rules": [
+          {
+            "when": {
+              "lead_in_relational": true
+            },
+            "label": "all_mae_carveouts"
+          },
+          {
+            "when": {
+              "lead_in_relational": false,
+              "substantive_carveout_relational": true
+            },
+            "label": "some_mae_carveouts"
+          },
+          {
+            "when": {
+              "lead_in_relational": false,
+              "multi_prong_relational": true,
+              "substantive_carveout_relational": false
+            },
+            "label": "some_mae_carveouts"
+          },
+          {
+            "when": {
+              "lead_in_relational": false,
+              "multi_prong_relational": false,
+              "substantive_carveout_relational": false
+            },
+            "label": "no"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "fundamental_reps_standard",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 32,
+      "diagnosis": "The model wrongly predicts other_materiality_standard whenever a bring-down clause has multiple tiers for different representation groups or includes carve-outs like de minimis or immaterial inaccuracies. Expert labels look only at the standard governing the core fundamental representations (such as organization and authority, not separate capitalization or absence-of-changes tiers): 'in all material respects' (even with a materiality scrape) is accurate_in_all_material_respects, 'true and correct' / 'in all respects' (even with de minimis or immaterial-inaccuracies exceptions) is accurate_in_all_respects, and only a hybrid standard that splits those representations based on whether they already contain materiality/MAE qualifiers (or another non-matching standard) is other_materiality_standard.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 1,
+          "check": {
+            "kind": "composed",
+            "key": "fundamental_reps_standard",
+            "instructions": "Locate the bring-down closing condition covering the core fundamental representations (such as organization/good standing, corporate authority/authorization, enforceability, and board approval). Ignore separate bring-down tiers for general representations, absence of changes/no Material Adverse Effect, or separately listed capitalization representations. Answer each yes/no question based solely on the tier governing those core fundamental representations.",
+            "criteria": {
+              "accurate_in_all_material_respects": "The core fundamental representations must be true and correct in all material respects (with or without disregarding materiality qualifiers inside those representations), and the clause does not split them into different accuracy standards based on existing materiality qualifiers.",
+              "accurate_in_all_respects": "The core fundamental representations must be true and correct, or true and correct in all respects—even if there is an exception for de minimis or immaterial inaccuracies, or phrasing such as 'in all but de minimis respects'—and the clause does not split them into different accuracy standards based on existing materiality qualifiers.",
+              "other_materiality_standard": "The core fundamental representations are governed by a hybrid/bifurcated standard (for example, applying 'in all material respects' to unqualified representations and 'in all respects' to materiality- or MAE-qualified representations), or by another standard such as Material Adverse Effect or a standalone monetary cap."
+            },
+            "facts": {
+              "has_hybrid_split": "Focusing only on the bring-down tier for the core fundamental representations (such as organization and authority, ignoring separate capitalization, absence-of-changes, and general tiers), does it apply different accuracy standards depending on whether a representation is already qualified by materiality or Material Adverse Effect (e.g., 'in all material respects' if unqualified, and 'in all respects' if qualified)?",
+              "uses_all_material_respects": "Focusing only on that same bring-down tier for the core fundamental representations (ignoring separate capitalization, absence-of-changes, and general tiers), does it state that they must be 'true and correct in all material respects' (whether phrased affirmatively as a condition or negatively as a failure condition, and whether or not materiality qualifiers are disregarded)?",
+              "uses_all_respects_or_flat": "Focusing only on that same bring-down tier for the core fundamental representations (ignoring separate capitalization, absence-of-changes, and general tiers), does it require them to be 'true and correct' or 'true and correct in all respects'—including when modified by 'except for de minimis inaccuracies', 'except for immaterial inaccuracies', or 'in all but de minimis respects'—rather than 'in all material respects'?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "has_hybrid_split": true,
+                  "uses_all_material_respects": true,
+                  "uses_all_respects_or_flat": true
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "has_hybrid_split": true,
+                  "uses_all_material_respects": true,
+                  "uses_all_respects_or_flat": false
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "has_hybrid_split": true,
+                  "uses_all_material_respects": false,
+                  "uses_all_respects_or_flat": true
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "has_hybrid_split": true,
+                  "uses_all_material_respects": false,
+                  "uses_all_respects_or_flat": false
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "has_hybrid_split": false,
+                  "uses_all_material_respects": true,
+                  "uses_all_respects_or_flat": true
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "has_hybrid_split": false,
+                  "uses_all_material_respects": false,
+                  "uses_all_respects_or_flat": false
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "has_hybrid_split": false,
+                  "uses_all_material_respects": true,
+                  "uses_all_respects_or_flat": false
+                },
+                "label": "accurate_in_all_material_respects"
+              },
+              {
+                "when": {
+                  "has_hybrid_split": false,
+                  "uses_all_material_respects": false,
+                  "uses_all_respects_or_flat": true
+                },
+                "label": "accurate_in_all_respects"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "fundamental_reps_standard",
+            "instructions": "According to the bring-down condition for closing/offer acceptance, what accuracy standard applies specifically to the core fundamental representations (such as organization/good standing, corporate authority/authorization, enforceability, and board approval)? Do NOT classify the clause as other_materiality_standard simply because the agreement has multiple bring-down tiers (for example, separate tiers for capitalization, absence of changes, and general representations). Focus only on the tier that includes the organization and authority representations (whether phrased affirmatively as 'shall be true and correct' or negatively as 'are not true and correct').",
+            "criteria": {
+              "accurate_in_all_material_respects": "The core fundamental representations must be 'true and correct in all material respects' (whether or not the clause disregards materiality or Material Adverse Effect qualifiers inside those representations).",
+              "accurate_in_all_respects": "The core fundamental representations must be 'true and correct' or 'true and correct in all respects' (NOT 'in all material respects'). Still choose this label even if there is an exception for de minimis inaccuracies, an exception for immaterial inaccuracies, phrasing like 'in all but de minimis respects', or a de minimis exception that applies only to capitalization items bundled into the same tier.",
+              "other_materiality_standard": "The core fundamental representations are subject to a hybrid/bifurcated standard (such as 'in all material respects' if unqualified by materiality/MAE and 'in all respects' if qualified by materiality/MAE), or to a different standard entirely (such as Material Adverse Effect or a standalone monetary cap)."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "composed",
+            "key": "fundamental_reps_standard",
+            "instructions": "Find the single bring-down tier that governs the core fundamental representations (such as organization/good standing and corporate authority/enforceability). Ignore separate tiers for general representations, absence of changes, or separately listed capitalization representations. Answer the two yes/no questions based only on that tier.",
+            "criteria": {
+              "accurate_in_all_material_respects": "That tier requires the core fundamental representations to be true and correct in all material respects, without a hybrid split based on existing materiality qualifiers.",
+              "accurate_in_all_respects": "That tier requires the core fundamental representations to be true and correct (or true and correct in all respects), including with de minimis or immaterial-inaccuracies exceptions, without a hybrid split based on existing materiality qualifiers.",
+              "other_materiality_standard": "That tier applies a hybrid standard that splits representations by existing materiality/MAE qualifiers, or uses another standard such as Material Adverse Effect or a monetary cap."
+            },
+            "facts": {
+              "is_hybrid_or_other_standard": "Within the bring-down tier covering the core fundamental representations (organization and authority), does it split into different standards for materiality/MAE-qualified versus unqualified representations, or use a standard like Material Adverse Effect or a monetary threshold? Answer no if it simply uses 'true and correct [in all respects]' (even with a de minimis or immaterial-inaccuracies exception) or 'true and correct in all material respects' (even if materiality qualifiers are disregarded).",
+              "states_in_all_material_respects": "Within that same bring-down tier covering the core fundamental representations, does it use the phrase 'in all material respects' (as opposed to 'true and correct' or 'true and correct in all respects', with or without a de minimis or immaterial-inaccuracies exception)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "is_hybrid_or_other_standard": true,
+                  "states_in_all_material_respects": true
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "is_hybrid_or_other_standard": true,
+                  "states_in_all_material_respects": false
+                },
+                "label": "other_materiality_standard"
+              },
+              {
+                "when": {
+                  "is_hybrid_or_other_standard": false,
+                  "states_in_all_material_respects": true
+                },
+                "label": "accurate_in_all_material_respects"
+              },
+              {
+                "when": {
+                  "is_hybrid_or_other_standard": false,
+                  "states_in_all_material_respects": false
+                },
+                "label": "accurate_in_all_respects"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 26,
+        "errors_after": 4,
+        "documents": 46,
+        "documents_better": 26,
+        "documents_worse": 4,
+        "p_value": 0.0,
+        "accepted": true
+      },
+      "best": {
+        "kind": "permuted_choice",
+        "key": "fundamental_reps_standard",
+        "instructions": "According to the bring-down condition for closing/offer acceptance, what accuracy standard applies specifically to the core fundamental representations (such as organization/good standing, corporate authority/authorization, enforceability, and board approval)? Do NOT classify the clause as other_materiality_standard simply because the agreement has multiple bring-down tiers (for example, separate tiers for capitalization, absence of changes, and general representations). Focus only on the tier that includes the organization and authority representations (whether phrased affirmatively as 'shall be true and correct' or negatively as 'are not true and correct').",
+        "criteria": {
+          "accurate_in_all_material_respects": "The core fundamental representations must be 'true and correct in all material respects' (whether or not the clause disregards materiality or Material Adverse Effect qualifiers inside those representations).",
+          "accurate_in_all_respects": "The core fundamental representations must be 'true and correct' or 'true and correct in all respects' (NOT 'in all material respects'). Still choose this label even if there is an exception for de minimis inaccuracies, an exception for immaterial inaccuracies, phrasing like 'in all but de minimis respects', or a de minimis exception that applies only to capitalization items bundled into the same tier.",
+          "other_materiality_standard": "The core fundamental representations are subject to a hybrid/bifurcated standard (such as 'in all material respects' if unqualified by materiality/MAE and 'in all respects' if qualified by materiality/MAE), or to a different standard entirely (such as Material Adverse Effect or a standalone monetary cap)."
+        },
+        "n_orders": 1,
+        "seed": 42,
+        "tension_only": false
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "no_shop_board_standard",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 18,
+      "diagnosis": "The model misclassifies no-shop exceptions that only require a Superior Proposal determination (with no fiduciary duty standard) as `other_specified_standard` instead of `none`, and treats the probability qualifier \"more likely than not\" as equivalent to \"reasonably likely/expected\" rather than `other_specified_standard`. One remaining error appears to be an excerpt truncated before the fiduciary duty clause appears.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 1,
+          "check": {
+            "kind": "composed",
+            "key": "no_shop_board_standard",
+            "instructions": "Identify the fiduciary duty standard (if any) required for the Board to take actions on a competing acquisition proposal notwithstanding the no-shop provision. Do not confuse the fiduciary duty standard with other conditions such as whether the proposal constitutes or could lead to a Superior Proposal, notice requirements, or confidentiality agreements. Match the exact wording modifying the Board's fiduciary duties or obligations.",
+            "criteria": {
+              "breach_of_fiduciary_duties": "The clause specifies that failure to take the actions would be a \"breach\" of fiduciary duties (or obligations), with no probability qualifier such as \"reasonably likely\", \"reasonably expected\", or \"more likely than not\".",
+              "inconsistent_with_fiduciary_duties": "The clause specifies that failure to take the actions would be \"inconsistent\" with fiduciary duties (or obligations), with no probability qualifier such as \"reasonably likely\", \"reasonably expected\", or \"more likely than not\".",
+              "none": "The clause states no fiduciary duty standard for taking the actions (even if it allows action upon a Superior Proposal determination, notice, or confidentiality agreement).",
+              "other_specified_standard": "The clause states a fiduciary duty standard other than the named ones, including a different probability qualifier (such as \"more likely than not\", \"likely\", \"could\", \"might\", or \"may\") or a different fiduciary phrasing.",
+              "reasonably_likely_expected_breach_of_fiduciary_duties": "The clause specifies that failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to be/constitute/result in a \"breach\" of fiduciary duties (or obligations).",
+              "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "The clause specifies that failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to be \"inconsistent\" with fiduciary duties (or obligations).",
+              "reasonably_likely_expected_violation_of_fiduciary_duties": "The clause specifies that failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to result in a \"violation\" of fiduciary duties (or obligations).",
+              "required_to_comply_with_fiduciary_duties": "The clause specifies that fiduciary duties (or obligations) \"require\" the Board to take the actions (or that taking the actions is required to comply with fiduciary duties).",
+              "violation_of_fiduciary_duties": "The clause specifies that failure to take the actions would be/result in a \"violation\" of fiduciary duties (or obligations), with no probability qualifier such as \"reasonably likely\", \"reasonably expected\", or \"more likely than not\"."
+            },
+            "facts": {
+              "has_other_fiduciary_standard": "Does the clause state a fiduciary duty standard using a different probability qualifier (such as \"more likely than not\", \"likely\", \"could\", \"might\", or \"may\") or a fiduciary term other than \"breach\", \"inconsistent\", \"violation\", or \"require\"? Ignore qualifiers that only describe whether a proposal is a Superior Proposal. Answer no if no fiduciary duty standard is stated at all.",
+              "is_breach": "Does the clause state that failure to take the actions would be (or be reasonably likely/expected to be) a \"breach\" of fiduciary duties (or obligations)?",
+              "is_inconsistent": "Does the clause state that failure to take the actions would be (or be reasonably likely/expected to be) \"inconsistent\" with fiduciary duties (or obligations, or the exercise thereof)?",
+              "is_reasonably_likely_expected": "Does the wording directly qualifying the fiduciary duty consequence use \"reasonably likely\" or \"reasonably expected\" (as opposed to unqualified \"would\" or a different phrase like \"more likely than not\")? Ignore \"reasonably likely/expected\" when it only describes a Superior Proposal.",
+              "is_violation": "Does the clause state that failure to take the actions would result in (or be reasonably likely/expected to result in) a \"violation\" of fiduciary duties (or obligations)?",
+              "required_to_comply": "Does the clause state that the Board's fiduciary duties (or obligations) \"require\" it to take the actions (or that the actions are required to comply with fiduciary duties)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "has_other_fiduciary_standard": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_violation": false,
+                  "required_to_comply": true
+                },
+                "label": "required_to_comply_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_reasonably_likely_expected": true,
+                  "is_violation": false,
+                  "required_to_comply": false
+                },
+                "label": "reasonably_likely_expected_breach_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_reasonably_likely_expected": false,
+                  "is_violation": false,
+                  "required_to_comply": false
+                },
+                "label": "breach_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_reasonably_likely_expected": true,
+                  "is_violation": false,
+                  "required_to_comply": false
+                },
+                "label": "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_reasonably_likely_expected": false,
+                  "is_violation": false,
+                  "required_to_comply": false
+                },
+                "label": "inconsistent_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_reasonably_likely_expected": true,
+                  "is_violation": true,
+                  "required_to_comply": false
+                },
+                "label": "reasonably_likely_expected_violation_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_reasonably_likely_expected": false,
+                  "is_violation": true,
+                  "required_to_comply": false
+                },
+                "label": "violation_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_violation": false,
+                  "required_to_comply": false
+                },
+                "label": "none"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": true,
+                  "is_inconsistent": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_violation": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_violation": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_violation": false,
+                  "required_to_comply": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_violation": false,
+                  "required_to_comply": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_other_fiduciary_standard": false,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_violation": true,
+                  "required_to_comply": true
+                },
+                "label": "other_specified_standard"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 1,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "no_shop_board_standard",
+            "instructions": "Which fiduciary duty standard, if any, must the Board determine is met before taking actions (such as furnishing information or holding discussions/negotiations) on a different acquisition proposal notwithstanding the no-shop provision? Ignore conditions that do not mention fiduciary duties or obligations (such as whether the proposal is or could lead to a Superior Proposal, notice, or confidentiality agreements)—if no fiduciary duty standard is stated, choose `none`. Apply the `reasonably_likely_expected_*` labels strictly when the clause uses \"reasonably likely\" or \"reasonably expected\" to qualify the fiduciary duty consequence; choose `other_specified_standard` for other probability qualifiers such as \"more likely than not\", \"likely\", \"could\", \"might\", or \"may\".",
+            "criteria": {
+              "breach_of_fiduciary_duties": "Failure to take actions would be a \"breach\" of fiduciary duties (or obligations), with no probability qualifier like \"reasonably likely\", \"reasonably expected\", or \"more likely than not\".",
+              "inconsistent_with_fiduciary_duties": "Failure to take actions would be \"inconsistent\" with fiduciary duties (or obligations), with no probability qualifier like \"reasonably likely\", \"reasonably expected\", or \"more likely than not\".",
+              "none": "No fiduciary duty standard is stated for the exception (even if the Board may act upon determining the proposal is or could lead to a Superior Proposal, or subject to confidentiality/notice requirements).",
+              "other_specified_standard": "A fiduciary duty standard is stated, but it does not match any named label—for example, it uses \"more likely than not\" or another qualifier besides \"reasonably likely\"/\"reasonably expected\" (or unqualified \"would\"), or uses a term other than \"breach\", \"inconsistent\", \"violation\", or \"require\".",
+              "reasonably_likely_expected_breach_of_fiduciary_duties": "Failure to take actions would be \"reasonably likely\" or \"reasonably expected\" to constitute/lead to a \"breach\" of fiduciary duties (or obligations). Do not use this for \"more likely than not\".",
+              "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "Failure to take actions would be \"reasonably likely\" or \"reasonably expected\" to be \"inconsistent\" with fiduciary duties (or obligations, or the exercise thereof). Do not use this for \"more likely than not\".",
+              "reasonably_likely_expected_violation_of_fiduciary_duties": "Failure to take actions would be \"reasonably likely\" or \"reasonably expected\" to result in a \"violation\" of fiduciary duties (or obligations). Do not use this for \"more likely than not\".",
+              "required_to_comply_with_fiduciary_duties": "Taking such actions is \"required\" by or necessary \"to comply\" with the Board's fiduciary duties (or obligations).",
+              "violation_of_fiduciary_duties": "Failure to take actions would result in a \"violation\" of fiduciary duties (or obligations), with no probability qualifier like \"reasonably likely\", \"reasonably expected\", or \"more likely than not\"."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 1,
+          "check": {
+            "kind": "composed",
+            "key": "no_shop_board_standard",
+            "instructions": "Determine the exact fiduciary duty standard (if any) required for the Board to take actions on a competing acquisition proposal notwithstanding the no-shop provision. Focus only on the fiduciary duty determination, not on whether the proposal constitutes or could lead to a Superior Proposal, notice rules, or confidentiality agreements.",
+            "criteria": {
+              "breach_of_fiduciary_duties": "Failure to take the actions would be a \"breach\" of fiduciary duties (or obligations), unqualified by probability phrases.",
+              "inconsistent_with_fiduciary_duties": "Failure to take the actions would be \"inconsistent\" with fiduciary duties (or obligations), unqualified by probability phrases.",
+              "none": "No fiduciary duty standard is stated in the no-shop exception (even if a Superior Proposal check or other non-fiduciary condition is present).",
+              "other_specified_standard": "A fiduciary duty standard is stated, but it uses a different qualifier (such as \"more likely than not\", \"could\", \"might\", or \"likely\") or a different fiduciary term than \"breach\", \"inconsistent\", \"violation\", or \"require\".",
+              "reasonably_likely_expected_breach_of_fiduciary_duties": "Failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to result in/constitute a \"breach\" of fiduciary duties (or obligations).",
+              "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "Failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to be \"inconsistent\" with fiduciary duties (or obligations).",
+              "reasonably_likely_expected_violation_of_fiduciary_duties": "Failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to result in a \"violation\" of fiduciary duties (or obligations).",
+              "required_to_comply_with_fiduciary_duties": "Fiduciary duties (or obligations) \"require\" the Board to take the actions (or taking them is required to comply with fiduciary duties).",
+              "violation_of_fiduciary_duties": "Failure to take the actions would result in a \"violation\" of fiduciary duties (or obligations), unqualified by probability phrases."
+            },
+            "facts": {
+              "has_fiduciary_standard": "Does the no-shop exception require a determination about the Board's fiduciary duties or obligations (not merely that the proposal is or could lead to a Superior Proposal, or that a confidentiality agreement or notice is provided)?",
+              "is_breach": "Does the clause state that failure to act would be (or be \"reasonably likely\"/\"reasonably expected\" to be) a \"breach\" of fiduciary duties, without using another probability qualifier such as \"more likely than not\", \"likely\", \"could\", or \"might\"?",
+              "is_inconsistent": "Does the clause state that failure to act would be (or be \"reasonably likely\"/\"reasonably expected\" to be) \"inconsistent\" with fiduciary duties or obligations, without using another probability qualifier such as \"more likely than not\", \"likely\", \"could\", or \"might\"?",
+              "is_required": "Does the clause state that fiduciary duties (or obligations) \"require\" the Board to take the actions?",
+              "is_violation": "Does the clause state that failure to act would result in (or be \"reasonably likely\"/\"reasonably expected\" to result in) a \"violation\" of fiduciary duties, without using another probability qualifier such as \"more likely than not\", \"likely\", \"could\", or \"might\"?",
+              "uses_reasonably_likely_expected": "Does the wording directly qualifying the fiduciary duty consequence specifically say \"reasonably likely\" or \"reasonably expected\" (not unqualified \"would\" and not \"more likely than not\")? Ignore phrasing that only describes a Superior Proposal."
+            },
+            "rules": [
+              {
+                "when": {
+                  "has_fiduciary_standard": false
+                },
+                "label": "none"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_required": true,
+                  "is_violation": false
+                },
+                "label": "required_to_comply_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_required": false,
+                  "is_violation": false,
+                  "uses_reasonably_likely_expected": true
+                },
+                "label": "reasonably_likely_expected_breach_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_required": false,
+                  "is_violation": false,
+                  "uses_reasonably_likely_expected": false
+                },
+                "label": "breach_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_required": false,
+                  "is_violation": false,
+                  "uses_reasonably_likely_expected": true
+                },
+                "label": "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_required": false,
+                  "is_violation": false,
+                  "uses_reasonably_likely_expected": false
+                },
+                "label": "inconsistent_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_required": false,
+                  "is_violation": true,
+                  "uses_reasonably_likely_expected": true
+                },
+                "label": "reasonably_likely_expected_violation_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_required": false,
+                  "is_violation": true,
+                  "uses_reasonably_likely_expected": false
+                },
+                "label": "violation_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_required": false,
+                  "is_violation": false
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": true,
+                  "is_inconsistent": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_violation": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_violation": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": true,
+                  "is_inconsistent": false,
+                  "is_required": true,
+                  "is_violation": false
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": true,
+                  "is_required": true,
+                  "is_violation": false
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "has_fiduciary_standard": true,
+                  "is_breach": false,
+                  "is_inconsistent": false,
+                  "is_required": true,
+                  "is_violation": true
+                },
+                "label": "other_specified_standard"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 18,
+        "errors_after": 2,
+        "documents": 46,
+        "documents_better": 17,
+        "documents_worse": 1,
+        "p_value": 0.0001,
+        "accepted": true
+      },
+      "best": {
+        "kind": "composed",
+        "key": "no_shop_board_standard",
+        "instructions": "Identify the fiduciary duty standard (if any) required for the Board to take actions on a competing acquisition proposal notwithstanding the no-shop provision. Do not confuse the fiduciary duty standard with other conditions such as whether the proposal constitutes or could lead to a Superior Proposal, notice requirements, or confidentiality agreements. Match the exact wording modifying the Board's fiduciary duties or obligations.",
+        "criteria": {
+          "breach_of_fiduciary_duties": "The clause specifies that failure to take the actions would be a \"breach\" of fiduciary duties (or obligations), with no probability qualifier such as \"reasonably likely\", \"reasonably expected\", or \"more likely than not\".",
+          "inconsistent_with_fiduciary_duties": "The clause specifies that failure to take the actions would be \"inconsistent\" with fiduciary duties (or obligations), with no probability qualifier such as \"reasonably likely\", \"reasonably expected\", or \"more likely than not\".",
+          "none": "The clause states no fiduciary duty standard for taking the actions (even if it allows action upon a Superior Proposal determination, notice, or confidentiality agreement).",
+          "other_specified_standard": "The clause states a fiduciary duty standard other than the named ones, including a different probability qualifier (such as \"more likely than not\", \"likely\", \"could\", \"might\", or \"may\") or a different fiduciary phrasing.",
+          "reasonably_likely_expected_breach_of_fiduciary_duties": "The clause specifies that failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to be/constitute/result in a \"breach\" of fiduciary duties (or obligations).",
+          "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "The clause specifies that failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to be \"inconsistent\" with fiduciary duties (or obligations).",
+          "reasonably_likely_expected_violation_of_fiduciary_duties": "The clause specifies that failure to take the actions would be \"reasonably likely\" or \"reasonably expected\" to result in a \"violation\" of fiduciary duties (or obligations).",
+          "required_to_comply_with_fiduciary_duties": "The clause specifies that fiduciary duties (or obligations) \"require\" the Board to take the actions (or that taking the actions is required to comply with fiduciary duties).",
+          "violation_of_fiduciary_duties": "The clause specifies that failure to take the actions would be/result in a \"violation\" of fiduciary duties (or obligations), with no probability qualifier such as \"reasonably likely\", \"reasonably expected\", or \"more likely than not\"."
+        },
+        "facts": {
+          "has_other_fiduciary_standard": "Does the clause state a fiduciary duty standard using a different probability qualifier (such as \"more likely than not\", \"likely\", \"could\", \"might\", or \"may\") or a fiduciary term other than \"breach\", \"inconsistent\", \"violation\", or \"require\"? Ignore qualifiers that only describe whether a proposal is a Superior Proposal. Answer no if no fiduciary duty standard is stated at all.",
+          "is_breach": "Does the clause state that failure to take the actions would be (or be reasonably likely/expected to be) a \"breach\" of fiduciary duties (or obligations)?",
+          "is_inconsistent": "Does the clause state that failure to take the actions would be (or be reasonably likely/expected to be) \"inconsistent\" with fiduciary duties (or obligations, or the exercise thereof)?",
+          "is_reasonably_likely_expected": "Does the wording directly qualifying the fiduciary duty consequence use \"reasonably likely\" or \"reasonably expected\" (as opposed to unqualified \"would\" or a different phrase like \"more likely than not\")? Ignore \"reasonably likely/expected\" when it only describes a Superior Proposal.",
+          "is_violation": "Does the clause state that failure to take the actions would result in (or be reasonably likely/expected to result in) a \"violation\" of fiduciary duties (or obligations)?",
+          "required_to_comply": "Does the clause state that the Board's fiduciary duties (or obligations) \"require\" it to take the actions (or that the actions are required to comply with fiduciary duties)?"
+        },
+        "rules": [
+          {
+            "when": {
+              "has_other_fiduciary_standard": true
+            },
+            "label": "other_specified_standard"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": false,
+              "is_violation": false,
+              "required_to_comply": true
+            },
+            "label": "required_to_comply_with_fiduciary_duties"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": true,
+              "is_inconsistent": false,
+              "is_reasonably_likely_expected": true,
+              "is_violation": false,
+              "required_to_comply": false
+            },
+            "label": "reasonably_likely_expected_breach_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": true,
+              "is_inconsistent": false,
+              "is_reasonably_likely_expected": false,
+              "is_violation": false,
+              "required_to_comply": false
+            },
+            "label": "breach_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": true,
+              "is_reasonably_likely_expected": true,
+              "is_violation": false,
+              "required_to_comply": false
+            },
+            "label": "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": true,
+              "is_reasonably_likely_expected": false,
+              "is_violation": false,
+              "required_to_comply": false
+            },
+            "label": "inconsistent_with_fiduciary_duties"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": false,
+              "is_reasonably_likely_expected": true,
+              "is_violation": true,
+              "required_to_comply": false
+            },
+            "label": "reasonably_likely_expected_violation_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": false,
+              "is_reasonably_likely_expected": false,
+              "is_violation": true,
+              "required_to_comply": false
+            },
+            "label": "violation_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": false,
+              "is_violation": false,
+              "required_to_comply": false
+            },
+            "label": "none"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": true,
+              "is_inconsistent": true
+            },
+            "label": "other_specified_standard"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": true,
+              "is_inconsistent": false,
+              "is_violation": true
+            },
+            "label": "other_specified_standard"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": true,
+              "is_violation": true
+            },
+            "label": "other_specified_standard"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": true,
+              "is_inconsistent": false,
+              "is_violation": false,
+              "required_to_comply": true
+            },
+            "label": "other_specified_standard"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": true,
+              "is_violation": false,
+              "required_to_comply": true
+            },
+            "label": "other_specified_standard"
+          },
+          {
+            "when": {
+              "has_other_fiduciary_standard": false,
+              "is_breach": false,
+              "is_inconsistent": false,
+              "is_violation": true,
+              "required_to_comply": true
+            },
+            "label": "other_specified_standard"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "consistent_with_past_practice",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 16,
+      "diagnosis": "The model answered no whenever the Efforts Covenant clause itself only referenced 'ordinary course' (or 'ordinary course of business') without repeating 'consistent with past practice' inline. Experts labeled yes whenever consistency with past practice(s) appeared either directly in that clause or in a separate definition of that 'ordinary course' term elsewhere in the document, including minor wording variations such as plural 'past practices', 'generally consistent with', or intervening words.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "composed",
+            "key": "consistent_with_past_practice",
+            "instructions": "Determine whether the Efforts Covenant (conduct-of-business) clause incorporates a 'consistent with past practice' standard, either directly in the clause wording or by using an 'ordinary course' term that is defined elsewhere in the document to include consistency with past practice(s).",
+            "criteria": {
+              "no": "Neither the Efforts Covenant (conduct-of-business) clause itself nor any accompanying definition of its 'ordinary course' term in the document mentions consistency with past practice(s).",
+              "yes": "Either the Efforts Covenant (conduct-of-business) clause itself includes wording about being consistent with past practice(s), or it uses a term like 'ordinary course' or 'ordinary course of business' (capitalized or lowercase) that a definition in the document defines using wording about consistency with past practice(s)."
+            },
+            "facts": {
+              "clause_includes_past_practice": "Does the Efforts Covenant (conduct-of-business) clause itself require conduct consistent with past practice or past practices (allowing for singular/plural, possessive pronouns, 'generally consistent with', or intervening words such as 'the' or 'usual customs and')?",
+              "definition_includes_past_practice": "Does the document contain a definition anywhere (including before or after omitted sections) stating that 'ordinary course' or 'ordinary course of business' (capitalized or lowercase, including 'means', 'shall mean', 'shall describe', or 'references to') includes actions consistent with past practice or past practices (allowing for singular/plural, possessives, 'generally consistent with', 'and/or', or intervening words)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "clause_includes_past_practice": true,
+                  "definition_includes_past_practice": true
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_includes_past_practice": true,
+                  "definition_includes_past_practice": false
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_includes_past_practice": false,
+                  "definition_includes_past_practice": true
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_includes_past_practice": false,
+                  "definition_includes_past_practice": false
+                },
+                "label": "no"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "noul",
+            "key": "consistent_with_past_practice",
+            "instructions": "Does the Efforts Covenant (conduct-of-business) clause require consistency with past practice(s), either directly in the clause wording or via a definition of 'ordinary course' / 'ordinary course of business' (capitalized or lowercase) included elsewhere in the document? Treat wording variations such as plural 'past practices', possessive pronouns, 'generally consistent with', 'and/or', or intervening words (for example, 'the', 'usual customs and', or 'ordinary course of business and') as equivalent, and check definitions appearing before or after omitted text.",
+            "threshold": 0.5
+          }
+        },
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "composed",
+            "key": "consistent_with_past_practice",
+            "instructions": "Evaluate whether the Efforts Covenant (conduct-of-business) clause incorporates a 'consistent with past practice' requirement by checking the clause text and any separate definition of 'ordinary course' in the document.",
+            "criteria": {
+              "no": "The conduct-of-business clause does not directly mention consistency with past practice(s), and does not invoke an 'ordinary course' term defined in the document to include consistency with past practice(s).",
+              "yes": "The conduct-of-business clause either directly mentions consistency with past practice(s), or uses an 'ordinary course' / 'ordinary course of business' term that a definition in the document defines using consistency with past practice(s)."
+            },
+            "facts": {
+              "clause_mentions_past_practice": "Does the Efforts Covenant (conduct-of-business) clause itself contain wording requiring conduct to be consistent with past practice or past practices (allowing for singular/plural, possessives, 'generally consistent with', or intervening words)?",
+              "clause_uses_ordinary_course": "Does the Efforts Covenant (conduct-of-business) clause require the business to be carried on or conducted in the 'ordinary course' or 'ordinary course of business' (capitalized or lowercase)?",
+              "definition_has_past_practice": "Does a definition anywhere in the document (including before or after omitted text) define 'ordinary course' or 'ordinary course of business' (capitalized or lowercase) using wording about consistency with past practice or past practices (allowing for singular/plural, possessives, 'generally consistent with', 'and/or', or intervening words)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "clause_mentions_past_practice": true,
+                  "clause_uses_ordinary_course": true,
+                  "definition_has_past_practice": true
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_mentions_past_practice": true,
+                  "clause_uses_ordinary_course": true,
+                  "definition_has_past_practice": false
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_mentions_past_practice": true,
+                  "clause_uses_ordinary_course": false,
+                  "definition_has_past_practice": true
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_mentions_past_practice": true,
+                  "clause_uses_ordinary_course": false,
+                  "definition_has_past_practice": false
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_mentions_past_practice": false,
+                  "clause_uses_ordinary_course": true,
+                  "definition_has_past_practice": true
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "clause_mentions_past_practice": false,
+                  "clause_uses_ordinary_course": true,
+                  "definition_has_past_practice": false
+                },
+                "label": "no"
+              },
+              {
+                "when": {
+                  "clause_mentions_past_practice": false,
+                  "clause_uses_ordinary_course": false,
+                  "definition_has_past_practice": true
+                },
+                "label": "no"
+              },
+              {
+                "when": {
+                  "clause_mentions_past_practice": false,
+                  "clause_uses_ordinary_course": false,
+                  "definition_has_past_practice": false
+                },
+                "label": "no"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 11,
+        "errors_after": 4,
+        "documents": 46,
+        "documents_better": 8,
+        "documents_worse": 1,
+        "p_value": 0.0195,
+        "accepted": true
+      },
+      "best": {
+        "kind": "composed",
+        "key": "consistent_with_past_practice",
+        "instructions": "Determine whether the Efforts Covenant (conduct-of-business) clause incorporates a 'consistent with past practice' standard, either directly in the clause wording or by using an 'ordinary course' term that is defined elsewhere in the document to include consistency with past practice(s).",
+        "criteria": {
+          "no": "Neither the Efforts Covenant (conduct-of-business) clause itself nor any accompanying definition of its 'ordinary course' term in the document mentions consistency with past practice(s).",
+          "yes": "Either the Efforts Covenant (conduct-of-business) clause itself includes wording about being consistent with past practice(s), or it uses a term like 'ordinary course' or 'ordinary course of business' (capitalized or lowercase) that a definition in the document defines using wording about consistency with past practice(s)."
+        },
+        "facts": {
+          "clause_includes_past_practice": "Does the Efforts Covenant (conduct-of-business) clause itself require conduct consistent with past practice or past practices (allowing for singular/plural, possessive pronouns, 'generally consistent with', or intervening words such as 'the' or 'usual customs and')?",
+          "definition_includes_past_practice": "Does the document contain a definition anywhere (including before or after omitted sections) stating that 'ordinary course' or 'ordinary course of business' (capitalized or lowercase, including 'means', 'shall mean', 'shall describe', or 'references to') includes actions consistent with past practice or past practices (allowing for singular/plural, possessives, 'generally consistent with', 'and/or', or intervening words)?"
+        },
+        "rules": [
+          {
+            "when": {
+              "clause_includes_past_practice": true,
+              "definition_includes_past_practice": true
+            },
+            "label": "yes"
+          },
+          {
+            "when": {
+              "clause_includes_past_practice": true,
+              "definition_includes_past_practice": false
+            },
+            "label": "yes"
+          },
+          {
+            "when": {
+              "clause_includes_past_practice": false,
+              "definition_includes_past_practice": true
+            },
+            "label": "yes"
+          },
+          {
+            "when": {
+              "clause_includes_past_practice": false,
+              "definition_includes_past_practice": false
+            },
+            "label": "no"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "knowledge_definition",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 16,
+      "diagnosis": "The model triggers on the literal phrase 'actual knowledge' and ignores inquiry qualifiers. Experts label any definition that includes an inquiry obligation (such as 'after reasonable inquiry' or 'after due inquiry') or knowledge obtainable through inquiry as constructive_knowledge, even when it also says 'actual knowledge' or carves out specific searches or opinions; only definitions strictly limited to actual knowledge with no inquiry requirement are labelled actual_knowledge.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "composed",
+            "key": "knowledge_definition",
+            "instructions": "Determine whether the definition of Knowledge is limited strictly to actual knowledge with no inquiry requirement, or includes an inquiry obligation or imputed/obtainable knowledge.",
+            "criteria": {
+              "actual_knowledge": "Strictly limited to what the specified individuals already actually know, with no requirement to inquire and no imputed or 'would have been obtained' knowledge.",
+              "constructive_knowledge": "Requires an inquiry (such as 'after reasonable inquiry' or 'after due inquiry') or includes knowledge that would reasonably have been obtained from inquiry or should have been known, even if the text also says 'actual knowledge' or exempts certain searches or opinions."
+            },
+            "facts": {
+              "includes_obtainable_or_imputed": "Does the definition include knowledge that would reasonably have been expected to be obtained, should have been known, or is imputed beyond existing actual knowledge (ignoring statements that knowledge is not imputed or that no inquiry is required)?",
+              "requires_inquiry": "Does the definition qualify knowledge with a requirement to conduct an inquiry (for example, 'after reasonable inquiry', 'after due inquiry', 'after making reasonable inquiry', or 'after having made reasonable inquiry'), even if it also uses the phrase 'actual knowledge' or exempts specific analyses or searches (such as freedom-to-operate opinions or clearance searches) from what the inquiry requires?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "includes_obtainable_or_imputed": true,
+                  "requires_inquiry": true
+                },
+                "label": "constructive_knowledge"
+              },
+              {
+                "when": {
+                  "includes_obtainable_or_imputed": false,
+                  "requires_inquiry": true
+                },
+                "label": "constructive_knowledge"
+              },
+              {
+                "when": {
+                  "includes_obtainable_or_imputed": true,
+                  "requires_inquiry": false
+                },
+                "label": "constructive_knowledge"
+              },
+              {
+                "when": {
+                  "includes_obtainable_or_imputed": false,
+                  "requires_inquiry": false
+                },
+                "label": "actual_knowledge"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "knowledge_definition",
+            "instructions": "Does the definition of Knowledge require an inquiry (or extend beyond strictly existing actual knowledge), or is it strictly limited to actual knowledge with no duty to inquire?",
+            "criteria": {
+              "actual_knowledge": "Knowledge is strictly limited to what the specified individuals actually know, with no requirement to make an inquiry and no inclusion of knowledge that would be obtained through inquiry or imputed.",
+              "constructive_knowledge": "Knowledge includes an inquiry obligation (such as 'after reasonable inquiry', 'after due inquiry', or 'after making reasonable inquiry') or knowledge that would reasonably have been obtained through inquiry. Choose this label even if the definition also uses the phrase 'actual knowledge' and even if it states that certain searches or opinions (such as clearance searches or freedom-to-operate analyses) are not required as part of the inquiry."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "composed",
+            "key": "knowledge_definition",
+            "instructions": "Classify whether the definition of Knowledge is purely actual knowledge or includes a constructive/inquiry standard.",
+            "criteria": {
+              "actual_knowledge": "Only actual knowledge of the specified persons, without any inquiry requirement or obtainable/imputed knowledge.",
+              "constructive_knowledge": "Includes an inquiry requirement (such as 'after reasonable inquiry' or 'after due inquiry') or knowledge obtainable through inquiry, even if paired with the words 'actual knowledge' or an exception for specific searches or opinions."
+            },
+            "facts": {
+              "has_inquiry_or_constructive_standard": "Does the definition require an inquiry (such as 'after reasonable inquiry', 'after due inquiry', or similar phrasing, even when paired with 'actual knowledge' or limited by exceptions for specific searches or opinions) or include knowledge that would reasonably have been obtained upon inquiry?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "has_inquiry_or_constructive_standard": true
+                },
+                "label": "constructive_knowledge"
+              },
+              {
+                "when": {
+                  "has_inquiry_or_constructive_standard": false
+                },
+                "label": "actual_knowledge"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 19,
+        "errors_after": 0,
+        "documents": 46,
+        "documents_better": 19,
+        "documents_worse": 0,
+        "p_value": 0.0,
+        "accepted": true
+      },
+      "best": {
+        "kind": "composed",
+        "key": "knowledge_definition",
+        "instructions": "Determine whether the definition of Knowledge is limited strictly to actual knowledge with no inquiry requirement, or includes an inquiry obligation or imputed/obtainable knowledge.",
+        "criteria": {
+          "actual_knowledge": "Strictly limited to what the specified individuals already actually know, with no requirement to inquire and no imputed or 'would have been obtained' knowledge.",
+          "constructive_knowledge": "Requires an inquiry (such as 'after reasonable inquiry' or 'after due inquiry') or includes knowledge that would reasonably have been obtained from inquiry or should have been known, even if the text also says 'actual knowledge' or exempts certain searches or opinions."
+        },
+        "facts": {
+          "includes_obtainable_or_imputed": "Does the definition include knowledge that would reasonably have been expected to be obtained, should have been known, or is imputed beyond existing actual knowledge (ignoring statements that knowledge is not imputed or that no inquiry is required)?",
+          "requires_inquiry": "Does the definition qualify knowledge with a requirement to conduct an inquiry (for example, 'after reasonable inquiry', 'after due inquiry', 'after making reasonable inquiry', or 'after having made reasonable inquiry'), even if it also uses the phrase 'actual knowledge' or exempts specific analyses or searches (such as freedom-to-operate opinions or clearance searches) from what the inquiry requires?"
+        },
+        "rules": [
+          {
+            "when": {
+              "includes_obtainable_or_imputed": true,
+              "requires_inquiry": true
+            },
+            "label": "constructive_knowledge"
+          },
+          {
+            "when": {
+              "includes_obtainable_or_imputed": false,
+              "requires_inquiry": true
+            },
+            "label": "constructive_knowledge"
+          },
+          {
+            "when": {
+              "includes_obtainable_or_imputed": true,
+              "requires_inquiry": false
+            },
+            "label": "constructive_knowledge"
+          },
+          {
+            "when": {
+              "includes_obtainable_or_imputed": false,
+              "requires_inquiry": false
+            },
+            "label": "actual_knowledge"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "no_shop_breach_liability",
+      "accepted": false,
+      "documents_shown": 42,
+      "documents_kept_back": 42,
+      "errors_on_shown_documents": 10,
+      "diagnosis": "The small model relied on soft-sounding lead-in terms like \"instruct,\" \"authorize or knowingly permit,\" or \"reasonable best efforts\" and missed strict-liability triggers elsewhere in the clause—including deemed-breach provisions (even when limited to subsets like senior deal-team advisors or Representatives acting in their authorized capacities), prohibitions on authorizing/knowingly permitting/permitting Representatives to act, provisos covering a breach by any Representative, and unqualified \"cause\" obligations on employees without an efforts qualifier on other Representatives. Two excerpts appear to conflict with typical wording on their face (an unqualified \"will cause\" labeled reasonable_standard and a \"commercially reasonable efforts\" clause labeled strict_liability), likely reflecting context outside the excerpt, so the best rule tracks the explicit textual triggers actually present.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 7,
+          "check": {
+            "kind": "composed",
+            "key": "no_shop_breach_liability",
+            "instructions": "Determine the target's liability standard for a no-shop breach by its non-director, non-officer Representatives by answering each yes/no question based solely on the document text, paying attention to the entire excerpt including definitions, provisos, and separate breach-by-representatives subsections.",
+            "criteria": {
+              "reasonable_standard": "None of those strict-liability triggers apply, and the target's obligation regarding non-director/non-officer Representatives is limited to an efforts standard (such as reasonable best efforts or commercially reasonable efforts) or merely instructing them (without an unqualified mandate to cause employees or other non-director/non-officer Representatives not to act).",
+              "strict_liability": "The target is strictly responsible for prohibited actions by all or a specified subset of its non-director/non-officer Representatives, because of a broad deemed-breach clause, a proviso covering breaches by any Representative, a prohibition against authorizing or knowingly permitting/permitting Representatives to act, or an unqualified \"shall cause\"/\"will cause\" mandate without an efforts or instruction-only limitation."
+            },
+            "facts": {
+              "broad_deemed_breach": "Does the document state that an action, violation, or breach by the target's Representatives—or by a specified subset of non-director/non-officer Representatives (such as senior deal-team members at financial or legal advisors, or Representatives acting in their authorized capacities on the target's behalf)—is deemed to be a breach by the target, without limiting that rule solely to Representatives acting at the target's specific direction?",
+              "instruct_only_no_employees_caused": "Does the no-shop covenant only require the target to \"instruct\" its Representatives not to act, without placing an unqualified \"shall cause\" or \"will cause\" obligation on employees or other non-director/non-officer Representatives?",
+              "prohibits_authorizing_or_permitting_reps": "Does the no-shop covenant prohibit the target from authorizing, knowingly permitting, or permitting its Representatives (or any subset of them) to take, agree to take, or publicly propose restricted actions (distinct from a general clause barring the target itself from agreeing or committing to do those actions)?",
+              "rep_breach_in_exception": "Does a proviso, condition, or exception in the no-shop clause state that a proposal or action is disqualified if it resulted from a breach (or material breach) by any Representative of the target, without limiting that to Representatives acting at the target's direction?",
+              "uses_efforts_for_other_reps": "Does the no-shop covenant qualify the target's obligation regarding its external or other non-director/non-officer Representatives with an efforts standard such as \"reasonable best efforts\" or \"commercially reasonable efforts\"?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "broad_deemed_breach": true
+                },
+                "label": "strict_liability"
+              },
+              {
+                "when": {
+                  "broad_deemed_breach": false,
+                  "rep_breach_in_exception": true
+                },
+                "label": "strict_liability"
+              },
+              {
+                "when": {
+                  "broad_deemed_breach": false,
+                  "prohibits_authorizing_or_permitting_reps": true,
+                  "rep_breach_in_exception": false
+                },
+                "label": "strict_liability"
+              },
+              {
+                "when": {
+                  "broad_deemed_breach": false,
+                  "prohibits_authorizing_or_permitting_reps": false,
+                  "rep_breach_in_exception": false,
+                  "uses_efforts_for_other_reps": true
+                },
+                "label": "reasonable_standard"
+              },
+              {
+                "when": {
+                  "broad_deemed_breach": false,
+                  "instruct_only_no_employees_caused": true,
+                  "prohibits_authorizing_or_permitting_reps": false,
+                  "rep_breach_in_exception": false,
+                  "uses_efforts_for_other_reps": false
+                },
+                "label": "reasonable_standard"
+              },
+              {
+                "when": {
+                  "broad_deemed_breach": false,
+                  "instruct_only_no_employees_caused": false,
+                  "prohibits_authorizing_or_permitting_reps": false,
+                  "rep_breach_in_exception": false,
+                  "uses_efforts_for_other_reps": false
+                },
+                "label": "strict_liability"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 8,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "no_shop_breach_liability",
+            "instructions": "What liability standard applies to the target for a breach of the no-shop covenant by its non-director, non-officer Representatives (such as employees, agents, bankers, lawyers, accountants, consultants, or advisors)? Read the entire excerpt—including definitions, enumerated subclauses, provisos, and separate \"breach by representatives\" provisions—before deciding; do not stop at the lead-in sentence.",
+            "criteria": {
+              "reasonable_standard": "Choose this if NONE of the strict-liability triggers above apply, and the target's obligation regarding its external or other non-director/non-officer Representatives is limited to an efforts standard (such as \"reasonable best efforts\" or \"commercially reasonable efforts\") or solely to \"instructing\" them (even if a deemed-breach clause applies strictly to directors, officers, or Representatives acting at the target's direction).",
+              "strict_liability": "Choose this if ANY of the following appears for non-director/non-officer Representatives: (1) a deemed-breach clause attributing actions or breaches by Representatives—or by a specified subset such as senior deal-team financial/legal advisors or Representatives acting in their authorized capacities—to the target (not limited solely to those acting at the target's direction); (2) a proviso disqualifying an exception if a proposal resulted from a breach by any Representative; (3) a covenant barring the target from authorizing, knowingly permitting, or permitting its Representatives to take or agree to take restricted actions (not merely barring the target itself from agreeing/committing); or (4) an unqualified \"shall cause\"/\"will cause\" mandate covering non-director/non-officer Representatives (including employees) with no \"reasonable best efforts\" or \"commercially reasonable efforts\" qualifier for external/other Representatives."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 7,
+          "check": {
+            "kind": "composed",
+            "key": "no_shop_breach_liability",
+            "instructions": "Classify the target's liability standard for no-shop breaches by non-director, non-officer Representatives by answering three yes/no questions from the full document text.",
+            "criteria": {
+              "reasonable_standard": "No strict imputation, permit/knowingly-permit, or Representative-breach proviso applies, and the target is only required to use an efforts standard (or only to instruct its Representatives, without an unqualified mandate to cause employees or other non-director/non-officer Representatives not to act).",
+              "strict_liability": "The document imposes strict or imputed responsibility on the target for prohibited conduct by all or a specified subset of its non-director/non-officer Representatives, or fails to qualify its mandate with an efforts standard or an instruction-only obligation (without causing employees)."
+            },
+            "facts": {
+              "has_strict_imputation_or_trigger": "Does the document include ANY of the following for non-director/non-officer Representatives: (a) a deemed-breach clause attributing actions/breaches by Representatives—or by a subset such as senior deal-team financial/legal advisors or Representatives acting in their authorized capacities—to the target (not limited solely to actions taken at the target's direction); (b) a proviso disqualifying an exception if a breach is committed by any Representative (without limiting that to target-directed actions); or (c) language prohibiting the target from authorizing, knowingly permitting, or permitting its Representatives to take, agree to take, or publicly propose restricted actions?",
+              "instruct_without_causing_employees": "Does the no-shop clause only require the target to \"instruct\" its Representatives not to act, without imposing an unqualified \"shall cause\" or \"will cause\" obligation on employees or other non-director/non-officer Representatives?",
+              "qualified_by_efforts": "Does the no-shop clause qualify the target's obligation regarding its external or other non-director/non-officer Representatives using an efforts standard such as \"reasonable best efforts\" or \"commercially reasonable efforts\"?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "has_strict_imputation_or_trigger": true
+                },
+                "label": "strict_liability"
+              },
+              {
+                "when": {
+                  "has_strict_imputation_or_trigger": false,
+                  "qualified_by_efforts": true
+                },
+                "label": "reasonable_standard"
+              },
+              {
+                "when": {
+                  "has_strict_imputation_or_trigger": false,
+                  "instruct_without_causing_employees": true,
+                  "qualified_by_efforts": false
+                },
+                "label": "reasonable_standard"
+              },
+              {
+                "when": {
+                  "has_strict_imputation_or_trigger": false,
+                  "instruct_without_causing_employees": false,
+                  "qualified_by_efforts": false
+                },
+                "label": "strict_liability"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 5,
+        "errors_after": 8,
+        "documents": 42,
+        "documents_better": 2,
+        "documents_worse": 5,
+        "p_value": 0.9375,
+        "accepted": false
+      },
+      "best": {
+        "kind": "composed",
+        "key": "no_shop_breach_liability",
+        "instructions": "Determine the target's liability standard for a no-shop breach by its non-director, non-officer Representatives by answering each yes/no question based solely on the document text, paying attention to the entire excerpt including definitions, provisos, and separate breach-by-representatives subsections.",
+        "criteria": {
+          "reasonable_standard": "None of those strict-liability triggers apply, and the target's obligation regarding non-director/non-officer Representatives is limited to an efforts standard (such as reasonable best efforts or commercially reasonable efforts) or merely instructing them (without an unqualified mandate to cause employees or other non-director/non-officer Representatives not to act).",
+          "strict_liability": "The target is strictly responsible for prohibited actions by all or a specified subset of its non-director/non-officer Representatives, because of a broad deemed-breach clause, a proviso covering breaches by any Representative, a prohibition against authorizing or knowingly permitting/permitting Representatives to act, or an unqualified \"shall cause\"/\"will cause\" mandate without an efforts or instruction-only limitation."
+        },
+        "facts": {
+          "broad_deemed_breach": "Does the document state that an action, violation, or breach by the target's Representatives—or by a specified subset of non-director/non-officer Representatives (such as senior deal-team members at financial or legal advisors, or Representatives acting in their authorized capacities on the target's behalf)—is deemed to be a breach by the target, without limiting that rule solely to Representatives acting at the target's specific direction?",
+          "instruct_only_no_employees_caused": "Does the no-shop covenant only require the target to \"instruct\" its Representatives not to act, without placing an unqualified \"shall cause\" or \"will cause\" obligation on employees or other non-director/non-officer Representatives?",
+          "prohibits_authorizing_or_permitting_reps": "Does the no-shop covenant prohibit the target from authorizing, knowingly permitting, or permitting its Representatives (or any subset of them) to take, agree to take, or publicly propose restricted actions (distinct from a general clause barring the target itself from agreeing or committing to do those actions)?",
+          "rep_breach_in_exception": "Does a proviso, condition, or exception in the no-shop clause state that a proposal or action is disqualified if it resulted from a breach (or material breach) by any Representative of the target, without limiting that to Representatives acting at the target's direction?",
+          "uses_efforts_for_other_reps": "Does the no-shop covenant qualify the target's obligation regarding its external or other non-director/non-officer Representatives with an efforts standard such as \"reasonable best efforts\" or \"commercially reasonable efforts\"?"
+        },
+        "rules": [
+          {
+            "when": {
+              "broad_deemed_breach": true
+            },
+            "label": "strict_liability"
+          },
+          {
+            "when": {
+              "broad_deemed_breach": false,
+              "rep_breach_in_exception": true
+            },
+            "label": "strict_liability"
+          },
+          {
+            "when": {
+              "broad_deemed_breach": false,
+              "prohibits_authorizing_or_permitting_reps": true,
+              "rep_breach_in_exception": false
+            },
+            "label": "strict_liability"
+          },
+          {
+            "when": {
+              "broad_deemed_breach": false,
+              "prohibits_authorizing_or_permitting_reps": false,
+              "rep_breach_in_exception": false,
+              "uses_efforts_for_other_reps": true
+            },
+            "label": "reasonable_standard"
+          },
+          {
+            "when": {
+              "broad_deemed_breach": false,
+              "instruct_only_no_employees_caused": true,
+              "prohibits_authorizing_or_permitting_reps": false,
+              "rep_breach_in_exception": false,
+              "uses_efforts_for_other_reps": false
+            },
+            "label": "reasonable_standard"
+          },
+          {
+            "when": {
+              "broad_deemed_breach": false,
+              "instruct_only_no_employees_caused": false,
+              "prohibits_authorizing_or_permitting_reps": false,
+              "rep_breach_in_exception": false,
+              "uses_efforts_for_other_reps": false
+            },
+            "label": "strict_liability"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "no better on the kept-back documents"
+    },
+    {
+      "check": "ordinary_course_efforts_standard",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 9,
+      "diagnosis": "The model assigns an efforts standard whenever one appears anywhere in the provision, whereas experts label only the efforts standard that directly modifies the obligation to conduct, carry on, or operate the business in the ordinary course. When an efforts phrase modifies only a separate obligation—such as preserving the business organization, assets, goodwill, employees, or third-party relationships—the ordinary-course covenant itself is a flat covenant.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "composed",
+            "key": "ordinary_course_efforts_standard",
+            "instructions": "Determine what efforts standard, if any, directly modifies the obligation to conduct, carry on, or operate the business in the ordinary course. Look strictly at the words governing the ordinary-course obligation itself, and ignore any efforts standard that applies only to a separate obligation (such as preserving the business organization, assets, employees, or relationships), even if it appears in the same sentence.",
+            "criteria": {
+              "commercially_reasonable_efforts": "The phrase 'commercially reasonable efforts' directly precedes and modifies the obligation to conduct, carry on, or operate the business in the ordinary course.",
+              "flat_covenant_no_efforts_standard": "The obligation to conduct, carry on, or operate the business in the ordinary course is stated directly (for example, 'shall conduct its business in the ordinary course') without any efforts standard modifying it, even if an efforts standard modifies a separate obligation such as preserving the business organization, assets, employees, or relationships.",
+              "reasonable_best_efforts": "The phrase 'reasonable best efforts' directly precedes and modifies the obligation to conduct, carry on, or operate the business in the ordinary course."
+            },
+            "facts": {
+              "modifier_is_reasonable_best": "Is 'reasonable best efforts' the efforts standard that directly modifies the obligation to conduct, carry on, or operate the business in the ordinary course? (Answer no if 'commercially reasonable efforts' modifies it, or if no efforts standard modifies the ordinary-course obligation itself.)",
+              "ordinary_course_modified_by_efforts": "Does an efforts standard (such as 'commercially reasonable efforts' or 'reasonable best efforts') appear before and grammatically modify the specific obligation to conduct, carry on, or operate the business in the ordinary course—rather than appearing only in a separate obligation to preserve the business organization, assets, goodwill, employees, or relationships?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "modifier_is_reasonable_best": false,
+                  "ordinary_course_modified_by_efforts": false
+                },
+                "label": "flat_covenant_no_efforts_standard"
+              },
+              {
+                "when": {
+                  "modifier_is_reasonable_best": true,
+                  "ordinary_course_modified_by_efforts": false
+                },
+                "label": "flat_covenant_no_efforts_standard"
+              },
+              {
+                "when": {
+                  "modifier_is_reasonable_best": false,
+                  "ordinary_course_modified_by_efforts": true
+                },
+                "label": "commercially_reasonable_efforts"
+              },
+              {
+                "when": {
+                  "modifier_is_reasonable_best": true,
+                  "ordinary_course_modified_by_efforts": true
+                },
+                "label": "reasonable_best_efforts"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "ordinary_course_efforts_standard",
+            "instructions": "What efforts standard directly modifies the obligation to conduct, carry on, or operate the business in the ordinary course? Check only the grammar of the ordinary-course obligation itself. Do NOT count an efforts standard that appears only in a separate clause (for example, after 'and' or in a separate sub-clause requiring the party to preserve its business organization, assets, goodwill, employees, or relationships), and do not count reasonableness language about withholding consent.",
+            "criteria": {
+              "commercially_reasonable_efforts": "The document requires using 'commercially reasonable efforts' specifically to conduct, carry on, or operate the business in the ordinary course.",
+              "flat_covenant_no_efforts_standard": "The document imposes a direct, unqualified obligation to conduct, carry on, or operate the business in the ordinary course with no efforts standard attached to that obligation (even if a separate preservation obligation uses 'commercially reasonable efforts' or 'reasonable best efforts').",
+              "reasonable_best_efforts": "The document requires using 'reasonable best efforts' specifically to conduct, carry on, or operate the business in the ordinary course."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "composed",
+            "key": "ordinary_course_efforts_standard",
+            "instructions": "Identify the efforts standard attached specifically to the obligation to conduct, carry on, or operate the business in the ordinary course, ignoring efforts standards attached only to separate obligations such as preserving the business organization, assets, employees, or relationships.",
+            "criteria": {
+              "commercially_reasonable_efforts": "The text requires using 'commercially reasonable efforts' directly to conduct, carry on, or operate the business in the ordinary course.",
+              "flat_covenant_no_efforts_standard": "Neither 'commercially reasonable efforts' nor 'reasonable best efforts' directly modifies the obligation to conduct, carry on, or operate the business in the ordinary course, even if such a phrase modifies a separate preservation obligation.",
+              "reasonable_best_efforts": "The text requires using 'reasonable best efforts' directly to conduct, carry on, or operate the business in the ordinary course."
+            },
+            "facts": {
+              "cre_on_ordinary_course": "Does the text state that a party must use 'commercially reasonable efforts' directly to conduct, carry on, or operate the business in the ordinary course? (Answer no if 'commercially reasonable efforts' only modifies a separate obligation such as preserving the business organization, assets, employees, or relationships.)",
+              "rbe_on_ordinary_course": "Does the text state that a party must use 'reasonable best efforts' directly to conduct, carry on, or operate the business in the ordinary course? (Answer no if 'reasonable best efforts' only modifies a separate obligation such as preserving the business organization, assets, employees, or relationships.)"
+            },
+            "rules": [
+              {
+                "when": {
+                  "cre_on_ordinary_course": true,
+                  "rbe_on_ordinary_course": false
+                },
+                "label": "commercially_reasonable_efforts"
+              },
+              {
+                "when": {
+                  "cre_on_ordinary_course": false,
+                  "rbe_on_ordinary_course": true
+                },
+                "label": "reasonable_best_efforts"
+              },
+              {
+                "when": {
+                  "cre_on_ordinary_course": false,
+                  "rbe_on_ordinary_course": false
+                },
+                "label": "flat_covenant_no_efforts_standard"
+              },
+              {
+                "when": {
+                  "cre_on_ordinary_course": true,
+                  "rbe_on_ordinary_course": true
+                },
+                "label": "reasonable_best_efforts"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 5,
+        "errors_after": 0,
+        "documents": 46,
+        "documents_better": 5,
+        "documents_worse": 0,
+        "p_value": 0.0312,
+        "accepted": true
+      },
+      "best": {
+        "kind": "composed",
+        "key": "ordinary_course_efforts_standard",
+        "instructions": "Determine what efforts standard, if any, directly modifies the obligation to conduct, carry on, or operate the business in the ordinary course. Look strictly at the words governing the ordinary-course obligation itself, and ignore any efforts standard that applies only to a separate obligation (such as preserving the business organization, assets, employees, or relationships), even if it appears in the same sentence.",
+        "criteria": {
+          "commercially_reasonable_efforts": "The phrase 'commercially reasonable efforts' directly precedes and modifies the obligation to conduct, carry on, or operate the business in the ordinary course.",
+          "flat_covenant_no_efforts_standard": "The obligation to conduct, carry on, or operate the business in the ordinary course is stated directly (for example, 'shall conduct its business in the ordinary course') without any efforts standard modifying it, even if an efforts standard modifies a separate obligation such as preserving the business organization, assets, employees, or relationships.",
+          "reasonable_best_efforts": "The phrase 'reasonable best efforts' directly precedes and modifies the obligation to conduct, carry on, or operate the business in the ordinary course."
+        },
+        "facts": {
+          "modifier_is_reasonable_best": "Is 'reasonable best efforts' the efforts standard that directly modifies the obligation to conduct, carry on, or operate the business in the ordinary course? (Answer no if 'commercially reasonable efforts' modifies it, or if no efforts standard modifies the ordinary-course obligation itself.)",
+          "ordinary_course_modified_by_efforts": "Does an efforts standard (such as 'commercially reasonable efforts' or 'reasonable best efforts') appear before and grammatically modify the specific obligation to conduct, carry on, or operate the business in the ordinary course—rather than appearing only in a separate obligation to preserve the business organization, assets, goodwill, employees, or relationships?"
+        },
+        "rules": [
+          {
+            "when": {
+              "modifier_is_reasonable_best": false,
+              "ordinary_course_modified_by_efforts": false
+            },
+            "label": "flat_covenant_no_efforts_standard"
+          },
+          {
+            "when": {
+              "modifier_is_reasonable_best": true,
+              "ordinary_course_modified_by_efforts": false
+            },
+            "label": "flat_covenant_no_efforts_standard"
+          },
+          {
+            "when": {
+              "modifier_is_reasonable_best": false,
+              "ordinary_course_modified_by_efforts": true
+            },
+            "label": "commercially_reasonable_efforts"
+          },
+          {
+            "when": {
+              "modifier_is_reasonable_best": true,
+              "ordinary_course_modified_by_efforts": true
+            },
+            "label": "reasonable_best_efforts"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "pandemic_government_measures",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 8,
+      "diagnosis": "The model reads 'in the clause that qualifies pandemics' too narrowly and answers 'no' whenever pandemic-related governmental measures appear in a separate subclause of the Material Adverse Effect exclusion list (such as a standalone measures exclusion or inside a changes-in-law or market-conditions exclusion) rather than inside the pandemic subclause itself. Conversely, it answers 'yes' when such measures are mentioned only inside a later disproportionate-effect proviso rather than in the main list of excluded events.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "composed",
+            "key": "pandemic_government_measures",
+            "instructions": "Determine whether the main list of exclusions/carve-outs in the Material Adverse Effect definition explicitly references pandemic- or public-health-related governmental responses, restrictions, or measures. Count references anywhere in that main list of exclusions—whether inside the pandemic subclause, in a separate standalone subclause, or embedded inside another exclusion such as changes in law, regulations, or economic/market conditions. Do not count generic references to changes in law, and do not count a reference that appears only in a later disproportionate-effect proviso.",
+            "criteria": {
+              "no": "The main list of Material Adverse Effect exclusions contains no specific reference to pandemic- or public-health-related governmental responses, restrictions, or measures (including where such measures are omitted entirely, only generic law changes are listed, or such measures appear solely inside a later disproportionate-effect proviso).",
+              "yes": "The main list of Material Adverse Effect exclusions explicitly references pandemic- or public-health-related governmental responses, restrictions, or measures (including shorthand defined terms for such measures) in the pandemic subclause or in any other exclusion subclause."
+            },
+            "facts": {
+              "in_other_exclusion_subclause": "In any other exclusion subclause of the main list of Material Adverse Effect carve-outs (excluding any later disproportionate-effect proviso that brings disproportionate impacts back in), is there an explicit reference to pandemic- or public-health-related governmental responses, restrictions, or measures—including a standalone exclusion, a shorthand capitalized term for pandemic measures, or a reference inside a broader exclusion such as changes in law, regulations, or economic/market conditions?",
+              "in_pandemic_subclause": "Within the specific exclusion subclause of the Material Adverse Effect definition that covers pandemics, epidemics, disease outbreaks, or public health events, is there an explicit reference to governmental responses, restrictions, or measures (such as quarantine restrictions or actions taken by governmental entities in response to the event)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "in_pandemic_subclause": true
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "in_other_exclusion_subclause": true,
+                  "in_pandemic_subclause": false
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "in_other_exclusion_subclause": false,
+                  "in_pandemic_subclause": false
+                },
+                "label": "no"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "noul",
+            "key": "pandemic_government_measures",
+            "instructions": "Does the main list of exclusions (carve-outs) in the Material Adverse Effect definition explicitly include pandemic- or public-health-related governmental responses, restrictions, or measures? Count any explicit reference anywhere in that exclusion list—whether inside the pandemic/public health subclause itself, in its own dedicated subclause (e.g., quarantine, shelter-in-place, stay-at-home, closure, or similar government directives), or embedded inside another excluded item (such as changes in laws, rules, regulations, or economic/market conditions, including shorthand capitalized terms referring to pandemic measures). Do not answer 'yes' for generic changes-in-law exclusions that do not specifically refer to pandemic measures, and do not answer 'yes' if pandemic measures are mentioned only inside a later disproportionate-effect proviso.",
+            "threshold": 0.5
+          }
+        },
+        {
+          "errors_on_shown_documents": 0,
+          "check": {
+            "kind": "composed",
+            "key": "pandemic_government_measures",
+            "instructions": "Check each part of the main list of exclusions in the Material Adverse Effect definition for an explicit reference to pandemic- or public-health-related governmental responses, restrictions, or measures. Ignore any reference that appears solely in a later disproportionate-effect proviso, and ignore generic references to changes in law that do not mention pandemic-related measures.",
+            "criteria": {
+              "no": "No exclusion subclause in the main list of Material Adverse Effect exclusions specifically references pandemic- or public-health-related governmental responses, restrictions, or measures.",
+              "yes": "Pandemic- or public-health-related governmental responses, restrictions, or measures are explicitly included in the main list of Material Adverse Effect exclusions—either in the pandemic subclause, in a dedicated subclause, or embedded in another exclusion subclause."
+            },
+            "facts": {
+              "embedded_in_other_subclause": "Is there an explicit reference to pandemic- or public-health-related governmental measures (including shorthand capitalized terms for such measures, even if not defined in the excerpt) embedded inside another exclusion subclause of the main list of Material Adverse Effect carve-outs (such as a subclause for changes in law, rules, regulations, or economic/market conditions), excluding any later disproportionate-effect proviso?",
+              "in_dedicated_subclause": "Is there a separate exclusion subclause in the main list of Material Adverse Effect carve-outs (not a later disproportionate-effect proviso) dedicated specifically to governmental orders, restrictions, or measures issued in response to a pandemic or public health event (such as quarantine, stay-at-home, shelter-in-place, social distancing, or closure orders)?",
+              "in_pandemic_subclause": "Does the exclusion subclause covering pandemics, epidemics, or public health events itself explicitly mention governmental responses, restrictions, or measures (such as quarantine restrictions or actions taken by governmental entities in response to the event)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "in_pandemic_subclause": true
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "in_dedicated_subclause": true,
+                  "in_pandemic_subclause": false
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "embedded_in_other_subclause": true,
+                  "in_dedicated_subclause": false,
+                  "in_pandemic_subclause": false
+                },
+                "label": "yes"
+              },
+              {
+                "when": {
+                  "embedded_in_other_subclause": false,
+                  "in_dedicated_subclause": false,
+                  "in_pandemic_subclause": false
+                },
+                "label": "no"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 8,
+        "errors_after": 0,
+        "documents": 46,
+        "documents_better": 8,
+        "documents_worse": 0,
+        "p_value": 0.0039,
+        "accepted": true
+      },
+      "best": {
+        "kind": "composed",
+        "key": "pandemic_government_measures",
+        "instructions": "Determine whether the main list of exclusions/carve-outs in the Material Adverse Effect definition explicitly references pandemic- or public-health-related governmental responses, restrictions, or measures. Count references anywhere in that main list of exclusions—whether inside the pandemic subclause, in a separate standalone subclause, or embedded inside another exclusion such as changes in law, regulations, or economic/market conditions. Do not count generic references to changes in law, and do not count a reference that appears only in a later disproportionate-effect proviso.",
+        "criteria": {
+          "no": "The main list of Material Adverse Effect exclusions contains no specific reference to pandemic- or public-health-related governmental responses, restrictions, or measures (including where such measures are omitted entirely, only generic law changes are listed, or such measures appear solely inside a later disproportionate-effect proviso).",
+          "yes": "The main list of Material Adverse Effect exclusions explicitly references pandemic- or public-health-related governmental responses, restrictions, or measures (including shorthand defined terms for such measures) in the pandemic subclause or in any other exclusion subclause."
+        },
+        "facts": {
+          "in_other_exclusion_subclause": "In any other exclusion subclause of the main list of Material Adverse Effect carve-outs (excluding any later disproportionate-effect proviso that brings disproportionate impacts back in), is there an explicit reference to pandemic- or public-health-related governmental responses, restrictions, or measures—including a standalone exclusion, a shorthand capitalized term for pandemic measures, or a reference inside a broader exclusion such as changes in law, regulations, or economic/market conditions?",
+          "in_pandemic_subclause": "Within the specific exclusion subclause of the Material Adverse Effect definition that covers pandemics, epidemics, disease outbreaks, or public health events, is there an explicit reference to governmental responses, restrictions, or measures (such as quarantine restrictions or actions taken by governmental entities in response to the event)?"
+        },
+        "rules": [
+          {
+            "when": {
+              "in_pandemic_subclause": true
+            },
+            "label": "yes"
+          },
+          {
+            "when": {
+              "in_other_exclusion_subclause": true,
+              "in_pandemic_subclause": false
+            },
+            "label": "yes"
+          },
+          {
+            "when": {
+              "in_other_exclusion_subclause": false,
+              "in_pandemic_subclause": false
+            },
+            "label": "no"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "consent_scope",
+      "accepted": true,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 5,
+      "diagnosis": "The current question asks about the requirement to obtain Buyer consent itself, which applies to all listed negative covenants in both classes. The expert labels actually distinguish whether the reasonableness standard on that consent (that it shall not be unreasonably withheld, delayed, or conditioned) applies generally to all negative covenants or is limited to (or excludes) specified clauses, subparagraphs, or actions.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 1,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "consent_scope",
+            "instructions": "Ignore the general requirement to obtain Buyer's consent (which applies to the entire list of negative covenants) and focus specifically on the standard governing how Buyer may withhold that consent—typically that consent shall not be unreasonably withheld, delayed, or conditioned. Check inside parentheticals, provisos, and any separate sentences (such as 'Notwithstanding' clauses) to determine whether that reasonableness standard applies generally to all listed negative covenants or only to specified clauses, subparagraphs, or actions. Note that the limitation may not use words like 'only' or 'solely'; phrases such as 'with respect to clauses...' or 'under subparagraphs...' still limit the standard to specified covenants.",
+            "criteria": {
+              "all_covenants": "The requirement that Buyer's consent not be unreasonably withheld, delayed, or conditioned applies generally to all listed negative covenants, with no reference to specific clauses, subparagraphs, or actions limiting or carving out that standard.",
+              "only_specified_covenants": "The requirement that Buyer's consent not be unreasonably withheld, delayed, or conditioned is tied to, limited to, or excludes specified clauses, subparagraphs, subsections, or actions (whether stated with words like 'only', 'solely', 'with respect to', 'under', or in a separate sentence or sole-discretion carve-out)."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 1,
+          "check": {
+            "kind": "composed",
+            "key": "consent_scope",
+            "instructions": "Determine whether the requirement that Buyer's consent not be unreasonably withheld, delayed, or conditioned applies to all negative covenants or only to specified ones, rather than asking whether consent itself is required.",
+            "criteria": {
+              "all_covenants": "The reasonableness standard on Buyer's consent applies generally across all listed negative covenants without being restricted to or carving out specified clauses or subparagraphs.",
+              "only_specified_covenants": "The reasonableness standard on Buyer's consent is tied to specified clauses, subparagraphs, or actions, or excludes specified clauses or subparagraphs."
+            },
+            "facts": {
+              "reasonableness_excludes_clauses": "Does the text carve out or exclude any specific enumerated clauses, subparagraphs, subsections, or actions from the obligation not to unreasonably withhold, delay, or condition consent (for example, by stating that consent may be withheld in sole discretion for certain clauses)?",
+              "reasonableness_limited_to_clauses": "Checking parentheticals, provisos, and any separate sentences (such as 'Notwithstanding' clauses), does the text state that the obligation not to unreasonably withhold, delay, or condition consent applies with respect to, under, or solely to specific enumerated clauses, subparagraphs, subsections, or actions (even if the word 'only' is not used)?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "reasonableness_limited_to_clauses": true
+                },
+                "label": "only_specified_covenants"
+              },
+              {
+                "when": {
+                  "reasonableness_excludes_clauses": true,
+                  "reasonableness_limited_to_clauses": false
+                },
+                "label": "only_specified_covenants"
+              },
+              {
+                "when": {
+                  "reasonableness_excludes_clauses": false,
+                  "reasonableness_limited_to_clauses": false
+                },
+                "label": "all_covenants"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        },
+        {
+          "errors_on_shown_documents": 2,
+          "check": {
+            "kind": "composed",
+            "key": "consent_scope",
+            "instructions": "Identify whether the language restricting Buyer from unreasonably withholding, delaying, or conditioning consent references specific enumerated clauses, subparagraphs, or sole-discretion exceptions, rather than applying unqualifiedly to all negative covenants.",
+            "criteria": {
+              "all_covenants": "The consent-reasonableness language makes no reference to specific enumerated clauses, subparagraphs, or actions and applies uniformly to all listed negative covenants.",
+              "only_specified_covenants": "The consent-reasonableness language references specific enumerated clauses, subparagraphs, or actions, either to identify where the reasonableness standard applies or to identify sole-discretion exceptions."
+            },
+            "facts": {
+              "names_specific_clauses_for_reasonableness": "Does the sentence, parenthetical, or proviso stating that consent shall not be unreasonably withheld, delayed, or conditioned list or reference specific enumerated clauses, subparagraphs, or subsections of the negative covenants?",
+              "specifies_sole_discretion_exceptions": "Does the text identify specific enumerated clauses, subparagraphs, or actions for which Buyer may withhold consent in its sole discretion?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "names_specific_clauses_for_reasonableness": true
+                },
+                "label": "only_specified_covenants"
+              },
+              {
+                "when": {
+                  "names_specific_clauses_for_reasonableness": false,
+                  "specifies_sole_discretion_exceptions": true
+                },
+                "label": "only_specified_covenants"
+              },
+              {
+                "when": {
+                  "names_specific_clauses_for_reasonableness": false,
+                  "specifies_sole_discretion_exceptions": false
+                },
+                "label": "all_covenants"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 6,
+        "errors_after": 0,
+        "documents": 46,
+        "documents_better": 6,
+        "documents_worse": 0,
+        "p_value": 0.0156,
+        "accepted": true
+      },
+      "best": {
+        "kind": "permuted_choice",
+        "key": "consent_scope",
+        "instructions": "Ignore the general requirement to obtain Buyer's consent (which applies to the entire list of negative covenants) and focus specifically on the standard governing how Buyer may withhold that consent—typically that consent shall not be unreasonably withheld, delayed, or conditioned. Check inside parentheticals, provisos, and any separate sentences (such as 'Notwithstanding' clauses) to determine whether that reasonableness standard applies generally to all listed negative covenants or only to specified clauses, subparagraphs, or actions. Note that the limitation may not use words like 'only' or 'solely'; phrases such as 'with respect to clauses...' or 'under subparagraphs...' still limit the standard to specified covenants.",
+        "criteria": {
+          "all_covenants": "The requirement that Buyer's consent not be unreasonably withheld, delayed, or conditioned applies generally to all listed negative covenants, with no reference to specific clauses, subparagraphs, or actions limiting or carving out that standard.",
+          "only_specified_covenants": "The requirement that Buyer's consent not be unreasonably withheld, delayed, or conditioned is tied to, limited to, or excludes specified clauses, subparagraphs, subsections, or actions (whether stated with words like 'only', 'solely', 'with respect to', 'under', or in a separate sentence or sole-discretion carve-out)."
+        },
+        "n_orders": 1,
+        "seed": 42,
+        "tension_only": false
+      },
+      "outcome": "accepted"
+    },
+    {
+      "check": "cor_standard_superior_offer",
+      "accepted": false,
+      "documents_shown": 47,
+      "documents_kept_back": 46,
+      "errors_on_shown_documents": 5,
+      "diagnosis": "The model pulls fiduciary-duty standards from separate intervening-event clauses when the superior-proposal clause states none, and it treats equivalent legal-duty phrasing (such as 'standard of conduct required of the board under applicable law' or 'duties to the company') as other_specified_standard instead of matching the fiduciary-duty category. Two remaining discrepancies involve a superior-proposal clause without a fiduciary standard labeled inconsistent_with_fiduciary_duties and two merger clauses with explicit 'more likely than not (to) result in a violation of its fiduciary duties' wording labeled other_specified_standard, which reflect boundary/annotation inconsistencies rather than a distinct substantive standard.",
+      "dropped_proposals": [],
+      "tried": [
+        {
+          "errors_on_shown_documents": 4,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "cor_standard_superior_offer",
+            "instructions": "Identify the legal or fiduciary-duty standard the board must apply when deciding whether to change, withdraw, or withhold its recommendation (or submit the agreement without recommendation) in response to a superior offer or superior proposal. Step 1: Locate ONLY the provision governing a superior proposal, superior offer, or acquisition/takeover/alternative proposal; IGNORE any separate provision that applies solely to an intervening event or other non-proposal development. If the superior-proposal provision only requires a good-faith determination (with advisor consultation) that the offer is a superior proposal and imposes no additional fiduciary-duty or legal-conduct standard, answer 'none'. Step 2: Treat equivalent formulations of board duties as fiduciary duties—including 'directors' duties', 'duties to the company/stockholders', and 'standard of conduct required of the board under applicable Law'—and map them to the matching fiduciary-duty label rather than 'other_specified_standard'. Step 3: Check the probability qualifier first ('more likely than not', then 'reasonably likely' or 'reasonably expected', then unqualified), then match the core legal phrase ('breach', 'inconsistent', 'violate'/'result in a violation', or 'required to comply').",
+            "criteria": {
+              "breach_of_fiduciary_duties": "The superior-proposal clause requires an unqualified determination that failing to change the recommendation would breach (or result in a breach of) fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required under applicable law.",
+              "inconsistent_with_fiduciary_duties": "The superior-proposal clause requires an unqualified determination that failing to change the recommendation would be inconsistent with fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required under applicable law.",
+              "more_likely_than_not_violate_fiduciary_duties": "The superior-proposal clause states that failing to change the recommendation (or continuing to make the recommendation) would 'more likely than not' violate or result in a violation of fiduciary duties, directors' duties, or the standard of conduct required under applicable law.",
+              "none": "The superior-proposal clause contains no fiduciary-duty, board-duty, or legal-conduct standard for changing the recommendation beyond determining in good faith (and/or after consulting advisors) that a proposal constitutes a superior proposal—even if a separate intervening-event clause states a fiduciary-duty standard.",
+              "other_specified_standard": "The superior-proposal clause states an explicit standard for changing the recommendation that does not fit any of the named fiduciary-duty/equivalent-conduct categories above (for example, a different substantive legal test or a different qualifier/verb combination). Do not use this label merely because the clause says 'standard of conduct required under applicable Law' or 'duties' without the word 'fiduciary'.",
+              "reasonably_likely_expected_breach_of_fiduciary_duties": "The superior-proposal clause requires a determination that failing to change the recommendation would be reasonably likely, or would reasonably be expected, to breach (or result in a breach of) fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required under applicable law.",
+              "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "The superior-proposal clause requires a determination that failing to change the recommendation would be reasonably likely, or would reasonably be expected, to be inconsistent with fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required under applicable law.",
+              "reasonably_likely_expected_violation_of_fiduciary_duties": "The superior-proposal clause requires a determination that failing to change the recommendation would be reasonably likely, or would reasonably be expected, to violate (or result in a violation of) fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required under applicable law.",
+              "required_to_comply_with_fiduciary_duties": "The superior-proposal clause states that changing the recommendation is required to comply (or necessary in order to comply) with fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required under applicable law.",
+              "violation_of_fiduciary_duties": "The superior-proposal clause requires an unqualified determination that failing to change the recommendation (or continuing to recommend) would violate (or result in a violation of) fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required under applicable law."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 4,
+          "check": {
+            "kind": "permuted_choice",
+            "key": "cor_standard_superior_offer",
+            "instructions": "Looking ONLY at the clause governing a recommendation change in connection with a superior proposal/offer (do NOT use a separate intervening-event clause), select the standard the board must satisfy to change its recommendation. Phrases such as 'directors' duties', 'duties to the company', and 'standard of conduct required of the board under applicable Law' count as fiduciary duties; phrases such as 'result in a breach' and 'result in a violation' count as 'breach' and 'violation', respectively. If the superior-proposal clause requires only a good-faith determination that the offer is a superior proposal (with advisor consultation and/or notice/matching procedures) and states no duty standard, select 'none'.",
+            "criteria": {
+              "breach_of_fiduciary_duties": "Unqualified 'breach' (or 'result in a breach') of fiduciary duties or equivalent board duties/required standard of conduct under applicable law.",
+              "inconsistent_with_fiduciary_duties": "Unqualified 'inconsistent with' fiduciary duties or equivalent board duties/required standard of conduct under applicable law.",
+              "more_likely_than_not_violate_fiduciary_duties": "'More likely than not' to violate or result in a violation of fiduciary duties or equivalent board duties/required standard of conduct under applicable law.",
+              "none": "No fiduciary-duty or legal-conduct standard is stated in the superior-proposal clause (ignore any standard that appears only in an intervening-event clause).",
+              "other_specified_standard": "A different explicit standard not covered by the other labels (not merely a synonym for fiduciary duties such as 'duties' or 'standard of conduct required under applicable law').",
+              "reasonably_likely_expected_breach_of_fiduciary_duties": "'Reasonably likely' or 'reasonably expected' to breach (or result in a breach of) fiduciary duties or equivalent board duties/required standard of conduct under applicable law.",
+              "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "'Reasonably likely' or 'reasonably expected' to be inconsistent with fiduciary duties or equivalent board duties/required standard of conduct under applicable law.",
+              "reasonably_likely_expected_violation_of_fiduciary_duties": "'Reasonably likely' or 'reasonably expected' to violate (or result in a violation of) fiduciary duties or equivalent board duties/required standard of conduct under applicable law.",
+              "required_to_comply_with_fiduciary_duties": "'Required to comply' (or required in order to comply) with fiduciary duties or equivalent board duties/required standard of conduct under applicable law.",
+              "violation_of_fiduciary_duties": "Unqualified 'violation of' or 'violate' (or 'result in a violation of') fiduciary duties or equivalent board duties/required standard of conduct under applicable law."
+            },
+            "n_orders": 1,
+            "seed": 42,
+            "tension_only": false
+          }
+        },
+        {
+          "errors_on_shown_documents": 3,
+          "check": {
+            "kind": "composed",
+            "key": "cor_standard_superior_offer",
+            "instructions": "Answer each yes/no question using ONLY the clause that governs changing, withdrawing, or withholding the board's recommendation in response to a superior proposal or superior offer (ignore any separate intervening-event clause). Treat 'directors' duties', 'duties to the company/stockholders', and 'standard of conduct required of the board under applicable Law' as equivalent to fiduciary duties.",
+            "criteria": {
+              "breach_of_fiduciary_duties": "Superior-proposal clause requires an unqualified breach (or result in a breach) of fiduciary duties or equivalent legal duties/standard of conduct.",
+              "inconsistent_with_fiduciary_duties": "Superior-proposal clause requires an unqualified inconsistency with fiduciary duties or equivalent legal duties/standard of conduct.",
+              "more_likely_than_not_violate_fiduciary_duties": "Superior-proposal clause uses a 'more likely than not' violate/violation threshold for fiduciary duties or equivalent legal duties/standard of conduct.",
+              "none": "Superior-proposal clause imposes no fiduciary-duty, board-duty, or other legal-conduct standard beyond determining in good faith that the proposal is superior.",
+              "other_specified_standard": "Superior-proposal clause imposes an explicit legal or decision standard other than the named fiduciary-duty/equivalent-conduct formulations.",
+              "reasonably_likely_expected_breach_of_fiduciary_duties": "Superior-proposal clause uses 'reasonably likely' or 'reasonably expected' with breach (or result in a breach) of fiduciary duties or equivalent duties/standard of conduct.",
+              "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "Superior-proposal clause uses 'reasonably likely' or 'reasonably expected' with 'inconsistent with' fiduciary duties or equivalent duties/standard of conduct.",
+              "reasonably_likely_expected_violation_of_fiduciary_duties": "Superior-proposal clause uses 'reasonably likely' or 'reasonably expected' with violate/violation of fiduciary duties or equivalent duties/standard of conduct.",
+              "required_to_comply_with_fiduciary_duties": "Superior-proposal clause states that changing the recommendation is required to comply with fiduciary duties or equivalent duties/standard of conduct.",
+              "violation_of_fiduciary_duties": "Superior-proposal clause requires an unqualified violation (or result in a violation) of fiduciary duties or equivalent duties/standard of conduct."
+            },
+            "facts": {
+              "is_duty_or_conduct_standard": "Does that superior-proposal standard refer to breaching, violating, being inconsistent with, or complying with fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required of the board under applicable law?",
+              "is_more_likely_than_not_violate": "Does that superior-proposal standard state that failing to change the recommendation (or continuing to make it) would 'more likely than not' violate or result in a violation of those duties?",
+              "is_reasonably_likely_or_expected": "Does that superior-proposal standard qualify the breach, inconsistency, or violation with 'reasonably likely' or 'reasonably expected' (and not 'more likely than not')?",
+              "mentions_breach_or_required": "Does that superior-proposal standard either (a) use the word 'breach' (including 'result in a breach') or (b) state that the action is 'required to comply' (or required in order to comply) with those duties?",
+              "mentions_inconsistent_or_required": "Does that superior-proposal standard either (a) use the word 'inconsistent' with those duties or (b) state that the action is 'required to comply' (or required in order to comply) with those duties?",
+              "superior_offer_has_standard": "Does the clause specifically governing a superior proposal or offer (ignoring any separate intervening-event clause) require a board-duty, fiduciary-duty, required-conduct, or other legal standard beyond determining in good faith (after consulting advisors) that the proposal is a superior proposal?"
+            },
+            "rules": [
+              {
+                "when": {
+                  "superior_offer_has_standard": false
+                },
+                "label": "none"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": false,
+                  "superior_offer_has_standard": true
+                },
+                "label": "other_specified_standard"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": true,
+                  "superior_offer_has_standard": true
+                },
+                "label": "more_likely_than_not_violate_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": false,
+                  "mentions_breach_or_required": false,
+                  "mentions_inconsistent_or_required": false,
+                  "superior_offer_has_standard": true
+                },
+                "label": "violation_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": false,
+                  "mentions_breach_or_required": true,
+                  "mentions_inconsistent_or_required": false,
+                  "superior_offer_has_standard": true
+                },
+                "label": "breach_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": false,
+                  "mentions_breach_or_required": false,
+                  "mentions_inconsistent_or_required": true,
+                  "superior_offer_has_standard": true
+                },
+                "label": "inconsistent_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": false,
+                  "mentions_breach_or_required": true,
+                  "mentions_inconsistent_or_required": true,
+                  "superior_offer_has_standard": true
+                },
+                "label": "required_to_comply_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": true,
+                  "mentions_breach_or_required": false,
+                  "mentions_inconsistent_or_required": false,
+                  "superior_offer_has_standard": true
+                },
+                "label": "reasonably_likely_expected_violation_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": true,
+                  "mentions_breach_or_required": true,
+                  "mentions_inconsistent_or_required": false,
+                  "superior_offer_has_standard": true
+                },
+                "label": "reasonably_likely_expected_breach_of_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": true,
+                  "mentions_breach_or_required": false,
+                  "mentions_inconsistent_or_required": true,
+                  "superior_offer_has_standard": true
+                },
+                "label": "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties"
+              },
+              {
+                "when": {
+                  "is_duty_or_conduct_standard": true,
+                  "is_more_likely_than_not_violate": false,
+                  "is_reasonably_likely_or_expected": true,
+                  "mentions_breach_or_required": true,
+                  "mentions_inconsistent_or_required": true,
+                  "superior_offer_has_standard": true
+                },
+                "label": "required_to_comply_with_fiduciary_duties"
+              }
+            ],
+            "fact_yes": 0.8,
+            "fact_no": 0.2,
+            "on_disagreement": "escalate"
+          }
+        }
+      ],
+      "on_kept_back_documents": {
+        "errors_before": 5,
+        "errors_after": 4,
+        "documents": 46,
+        "documents_better": 1,
+        "documents_worse": 0,
+        "p_value": 0.5,
+        "accepted": false
+      },
+      "best": {
+        "kind": "composed",
+        "key": "cor_standard_superior_offer",
+        "instructions": "Answer each yes/no question using ONLY the clause that governs changing, withdrawing, or withholding the board's recommendation in response to a superior proposal or superior offer (ignore any separate intervening-event clause). Treat 'directors' duties', 'duties to the company/stockholders', and 'standard of conduct required of the board under applicable Law' as equivalent to fiduciary duties.",
+        "criteria": {
+          "breach_of_fiduciary_duties": "Superior-proposal clause requires an unqualified breach (or result in a breach) of fiduciary duties or equivalent legal duties/standard of conduct.",
+          "inconsistent_with_fiduciary_duties": "Superior-proposal clause requires an unqualified inconsistency with fiduciary duties or equivalent legal duties/standard of conduct.",
+          "more_likely_than_not_violate_fiduciary_duties": "Superior-proposal clause uses a 'more likely than not' violate/violation threshold for fiduciary duties or equivalent legal duties/standard of conduct.",
+          "none": "Superior-proposal clause imposes no fiduciary-duty, board-duty, or other legal-conduct standard beyond determining in good faith that the proposal is superior.",
+          "other_specified_standard": "Superior-proposal clause imposes an explicit legal or decision standard other than the named fiduciary-duty/equivalent-conduct formulations.",
+          "reasonably_likely_expected_breach_of_fiduciary_duties": "Superior-proposal clause uses 'reasonably likely' or 'reasonably expected' with breach (or result in a breach) of fiduciary duties or equivalent duties/standard of conduct.",
+          "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties": "Superior-proposal clause uses 'reasonably likely' or 'reasonably expected' with 'inconsistent with' fiduciary duties or equivalent duties/standard of conduct.",
+          "reasonably_likely_expected_violation_of_fiduciary_duties": "Superior-proposal clause uses 'reasonably likely' or 'reasonably expected' with violate/violation of fiduciary duties or equivalent duties/standard of conduct.",
+          "required_to_comply_with_fiduciary_duties": "Superior-proposal clause states that changing the recommendation is required to comply with fiduciary duties or equivalent duties/standard of conduct.",
+          "violation_of_fiduciary_duties": "Superior-proposal clause requires an unqualified violation (or result in a violation) of fiduciary duties or equivalent duties/standard of conduct."
+        },
+        "facts": {
+          "is_duty_or_conduct_standard": "Does that superior-proposal standard refer to breaching, violating, being inconsistent with, or complying with fiduciary duties, directors' duties, duties to the company/stockholders, or the standard of conduct required of the board under applicable law?",
+          "is_more_likely_than_not_violate": "Does that superior-proposal standard state that failing to change the recommendation (or continuing to make it) would 'more likely than not' violate or result in a violation of those duties?",
+          "is_reasonably_likely_or_expected": "Does that superior-proposal standard qualify the breach, inconsistency, or violation with 'reasonably likely' or 'reasonably expected' (and not 'more likely than not')?",
+          "mentions_breach_or_required": "Does that superior-proposal standard either (a) use the word 'breach' (including 'result in a breach') or (b) state that the action is 'required to comply' (or required in order to comply) with those duties?",
+          "mentions_inconsistent_or_required": "Does that superior-proposal standard either (a) use the word 'inconsistent' with those duties or (b) state that the action is 'required to comply' (or required in order to comply) with those duties?",
+          "superior_offer_has_standard": "Does the clause specifically governing a superior proposal or offer (ignoring any separate intervening-event clause) require a board-duty, fiduciary-duty, required-conduct, or other legal standard beyond determining in good faith (after consulting advisors) that the proposal is a superior proposal?"
+        },
+        "rules": [
+          {
+            "when": {
+              "superior_offer_has_standard": false
+            },
+            "label": "none"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": false,
+              "superior_offer_has_standard": true
+            },
+            "label": "other_specified_standard"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": true,
+              "superior_offer_has_standard": true
+            },
+            "label": "more_likely_than_not_violate_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": false,
+              "mentions_breach_or_required": false,
+              "mentions_inconsistent_or_required": false,
+              "superior_offer_has_standard": true
+            },
+            "label": "violation_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": false,
+              "mentions_breach_or_required": true,
+              "mentions_inconsistent_or_required": false,
+              "superior_offer_has_standard": true
+            },
+            "label": "breach_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": false,
+              "mentions_breach_or_required": false,
+              "mentions_inconsistent_or_required": true,
+              "superior_offer_has_standard": true
+            },
+            "label": "inconsistent_with_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": false,
+              "mentions_breach_or_required": true,
+              "mentions_inconsistent_or_required": true,
+              "superior_offer_has_standard": true
+            },
+            "label": "required_to_comply_with_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": true,
+              "mentions_breach_or_required": false,
+              "mentions_inconsistent_or_required": false,
+              "superior_offer_has_standard": true
+            },
+            "label": "reasonably_likely_expected_violation_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": true,
+              "mentions_breach_or_required": true,
+              "mentions_inconsistent_or_required": false,
+              "superior_offer_has_standard": true
+            },
+            "label": "reasonably_likely_expected_breach_of_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": true,
+              "mentions_breach_or_required": false,
+              "mentions_inconsistent_or_required": true,
+              "superior_offer_has_standard": true
+            },
+            "label": "reasonably_likely_expected_to_be_inconsistent_with_fiduciary_duties"
+          },
+          {
+            "when": {
+              "is_duty_or_conduct_standard": true,
+              "is_more_likely_than_not_violate": false,
+              "is_reasonably_likely_or_expected": true,
+              "mentions_breach_or_required": true,
+              "mentions_inconsistent_or_required": true,
+              "superior_offer_has_standard": true
+            },
+            "label": "required_to_comply_with_fiduciary_duties"
+          }
+        ],
+        "fact_yes": 0.8,
+        "fact_no": 0.2,
+        "on_disagreement": "escalate"
+      },
+      "outcome": "better on the kept-back documents, but not by enough to be sure"
+    }
+  ],
+  "telemetry": {
+    "decision_calls": 4110,
+    "frontier_calls": 349,
+    "tool_calls": 0,
+    "agent_calls": 0,
+    "decision_input_tokens": 3797874,
+    "frontier_input_tokens": 408809,
+    "output_tokens": 29525,
+    "thought_tokens": 179503,
+    "cached_tokens": 0,
+    "est_usd": 1.833919
+  }
+}
