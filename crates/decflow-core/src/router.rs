@@ -1883,11 +1883,13 @@ fn execute_single_tool(
                     sub_router.allow_mutating = sub_router.allow_mutating && pack.allow_mutating;
                     let mut child_active = ctx.active_packs.clone();
                     child_active.insert(sub_router.name.clone());
+                    // The caller's hooks decide first, so a nested pack can add limits but not lift any.
+                    let hooks = HookChain::new([ctx.hooks.hooks(), &sub_router.hooks].concat());
                     let mut child_ctx = RuntimeContext {
                         decision: ctx.decision,
                         frontier: ctx.frontier,
                         executor: ctx.executor,
-                        hooks: ctx.hooks,
+                        hooks: &hooks,
                         hook_handler: ctx.hook_handler,
                         node_loader: ctx.node_loader,
                         recorder: None,

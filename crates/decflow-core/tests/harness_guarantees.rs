@@ -275,6 +275,18 @@ fn interrupted_sub_router_is_rerun_only_if_its_tools_are_read_only_and_idempoten
     }
 }
 #[test]
+fn a_nested_router_keeps_its_hooks_and_cannot_overrule_its_caller() {
+    let hook = |kind: &str| format!("[[hooks]]\nid='h'\non=['pre_tool_call']\nmatch_tools=['t']\nbackend={{type='{kind}'}}\n");
+    for (caller, nested) in [(String::new(), hook("deny")), (hook("deny"), hook("allow"))] {
+        let p = pack("", &(wrapper_tool() + &caller));
+        let mut child = pack("", &(tool("t", "") + &nested));
+        child.name = "child".into();
+        let x = Exec::default();
+        run_nested(&p, &child, &mut ProvenanceLedger::new(), &Dec::new(&[("sub", 0.9), ("t", 0.8)]), &x, &[], &mut MemorySessionStore::default()).unwrap();
+        assert!(x.ran.borrow().is_empty(), "caller: {caller} nested: {nested}");
+    }
+}
+#[test]
 fn resume_keeps_tool_output_untrusted() {
     let p = pack("", &tool("a", ""));
     let (mut s, mut l) = (MemorySessionStore::default(), ProvenanceLedger::new());
