@@ -527,6 +527,12 @@ pub struct ToolSpec {
     /// Optional per-tool override for Stage-2 precondition threshold (0..1).
     #[serde(default)]
     pub precondition_threshold: Option<f64>,
+    /// The tool that undoes this one. Used by `[search]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<String>,
+    /// Yes/no question for `[search]`: would this tool work in the current state?
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub works_if: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -576,6 +582,13 @@ pub struct RouterPack {
     /// `post_tool_call`, `pre_stop`, `on_step`).
     #[serde(default)]
     pub hooks: Vec<crate::hooks::HookSpec>,
+    /// Send only the newest N tool results and tool names with a routing decision. The input
+    /// counts as one result. The ledger and the session log still keep everything. Unset sends it all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_window: Option<usize>,
+    /// Let the harness remember what was tried and backtrack, instead of asking a model to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<crate::search::SearchSpec>,
     pub tools: Vec<ToolSpec>,
 }
 

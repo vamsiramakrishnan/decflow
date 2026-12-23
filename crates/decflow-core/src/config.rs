@@ -384,6 +384,8 @@ pub fn build_pack_from_registries(
                 required_inputs: vec![],
                 verify_exact_fit: false,
                 precondition_threshold: None,
+                undo: None,
+                works_if: None,
             });
         }
     }
@@ -425,6 +427,8 @@ pub fn build_pack_from_registries(
             required_inputs: vec![],
             verify_exact_fit: false,
             precondition_threshold: None,
+                undo: None,
+                works_if: None,
         });
     }
 
@@ -465,6 +469,8 @@ pub fn build_pack_from_registries(
             required_inputs: vec![],
             verify_exact_fit: false,
             precondition_threshold: None,
+                undo: None,
+                works_if: None,
         });
     }
 
@@ -504,6 +510,8 @@ pub fn build_pack_from_registries(
         required_inputs: vec![],
         verify_exact_fit: false,
         precondition_threshold: None,
+                undo: None,
+                works_if: None,
     });
 
     RouterPack {
@@ -525,6 +533,8 @@ pub fn build_pack_from_registries(
         precondition_threshold: 0.5,
         precondition_on_missing: "escalate_human".into(),
         hooks: vec![],
+        evidence_window: None,
+        search: None,
         tools,
     }
 }

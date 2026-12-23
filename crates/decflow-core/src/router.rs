@@ -1,4 +1,4 @@
-use crate::cascade::{run_cascade, UNRESOLVED};
+use crate::cascade::{extract_json_object, run_cascade, UNRESOLVED};
 use crate::dag::run_dag;
 use crate::engine::run_domain_pack;
 use crate::hash::compute_execution_id;
@@ -12,6 +12,7 @@ use crate::provider::{
     FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
 };
 use crate::registry::{ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
+use crate::search::{Judge, Outlook, Search, SearchSpec};
 use crate::session::{SessionEvent, SessionRecorder};
 use crate::spec::{AxisSpec, CascadePack, RouterPack, SlotSpec, ToolKind, ToolSpec};
 use crate::telemetry::Telemetry;
@@ -461,8 +462,13 @@ fn run_router_tracked(
 ) -> Result<TrackedRun, ProviderError> {
     let mut st = RunState {
         remaining_budget: pack.budget,
+        given: ledger.evidence().len(),
         ..Default::default()
     };
+    if pack.search.is_some() {
+        st.search_key = pack.search.as_ref().map(|s| s.worked_key.clone());
+        st.search = Some(Search::new(pack).map_err(ProviderError::Protocol)?);
+    }
     let mut steps: Vec<RouterStep> = Vec::new();
 
     // Fast-forward durable events on --resume (never re-runs completed tools!).
@@ -504,6 +510,9 @@ fn run_router_tracked(
             }
             "tool_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                    if let (Some(s), Some(worked)) = (&mut st.search, ev.payload.get("worked").and_then(|v| v.as_bool())) {
+                        s.record(tid, worked);
+                    }
                     st.visited.insert(tid.to_string());
                     st.history.push(tid.to_string());
                     if let Some(t) = pack.tools.iter().find(|x| x.id == tid) {
@@ -567,6 +576,14 @@ fn run_router_tracked(
                     }
                 }
             }
+            "search_expanded" => {
+                if let (Some(s), Some(o)) = (&mut st.search, ev.payload.get("outlook")) {
+                    s.expand(serde_json::from_value(o.clone()).unwrap_or_default());
+                }
+                if let Some(u) = ev.payload.get("usage") {
+                    merge_usage_json(&mut st.telemetry, false, u);
+                }
+            }
             "frontier_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
                     st.visited.insert(tid.to_string());
@@ -618,6 +635,15 @@ fn run_router_tracked(
             break;
         }
 
+        if let Some(spec) = &pack.search {
+            let (done, flow) = search_step(pack, spec, input_id, step, &legal, ledger, &mut st, ctx)?;
+            steps.push(done);
+            if flow == Flow::Stop {
+                break;
+            }
+            continue;
+        }
+
         let mut criteria = Criteria::new();
         for t in &legal {
             criteria.insert(
@@ -636,10 +662,11 @@ fn run_router_tracked(
                 .to_string()
         });
 
-        let hist_str = if st.history.is_empty() {
+        let recent = pack.evidence_window.map_or(0, |n| st.history.len().saturating_sub(n));
+        let hist_str = if st.history[recent..].is_empty() {
             "(none)".to_string()
         } else {
-            st.history.join(", ")
+            st.history[recent..].join(", ")
         };
 
         // Single-prefill coalesced batch: __goal_done__ + __next_tool__ + closed-set parameter slots!
@@ -685,7 +712,7 @@ fn run_router_tracked(
         }
 
         // Prefix-stable prompt: immutable Lane 1/Lane 2 first, tiny dynamic router tail last.
-        let mut stable_input = ledger.render_input();
+        let mut stable_input = render_recent(pack, ledger, &st);
         stable_input.push_text(&format!("\n\nROUTER_GOAL: {}\nROUTER_EXECUTED: {hist_str}", pack.goal));
         let res = ctx.decision.decide(&DecisionRequest {
             model: pack.decision_model.clone(),
@@ -723,23 +750,8 @@ fn run_router_tracked(
         if matches!(stop_reason.as_deref(), Some("goal_satisfied") | Some("tool_stop"))
             && ctx.hooks.has_matching(HookEventKind::PreStop, None, None, false)
         {
-            let env = ledger.delegate_envelope(input_id, "readonly", &st.resolved);
-            let hctx = HookContext::new(
-                HookEventKind::PreStop,
-                None,
-                None,
-                false,
-                None,
-                json!({"stop_reason": stop_reason, "executed": st.history, "p_goal_done": p_done}),
-                env,
-            );
-            let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
-            hdec.merge_telemetry(&mut st.telemetry);
-            match hdec.action {
+            match pre_stop_action(input_id, stop_reason.as_deref(), p_done, ledger, &mut st, ctx) {
                 HookAction::Deny => {
-                    let ev = json!({"hook_event": "pre_stop", "action": "deny", "decided_by": hdec.decided_by, "reason": hdec.reason});
-                    ledger.log(ev.clone());
-                    let _ = record(ctx, ledger, "hook_denied", ev);
                     stop_reason = None;
                     if chosen_id == "stop" || !legal.iter().any(|t| t.id == chosen_id) {
                         // Pick highest-probability non-stop legal tool if available.
@@ -891,6 +903,232 @@ fn run_router_tracked(
     })
 }
 
+/// The evidence for one decision. With `evidence_window`, only the newest results. What the run was
+/// given counts as one result, however many files it has.
+fn render_recent(pack: &RouterPack, ledger: &ProvenanceLedger, st: &RunState) -> crate::input::Input {
+    let results = ledger.evidence().len().saturating_sub(st.given);
+    ledger.render_from(match pack.evidence_window {
+        Some(n) if results >= n => st.given + results - n,
+        _ => 0,
+    })
+}
+
+/// What the `pre_stop` hooks say about ending the run here.
+fn pre_stop_action(
+    input_id: &str,
+    stop_reason: Option<&str>,
+    p_done: f64,
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> HookAction {
+    if !ctx.hooks.has_matching(HookEventKind::PreStop, None, None, false) {
+        return HookAction::Allow;
+    }
+    let env = ledger.delegate_envelope(input_id, "readonly", &st.resolved);
+    let payload = json!({"stop_reason": stop_reason, "executed": st.history, "p_goal_done": p_done});
+    let hctx = HookContext::new(HookEventKind::PreStop, None, None, false, None, payload, env);
+    let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+    hdec.merge_telemetry(&mut st.telemetry);
+    if hdec.action != HookAction::Deny {
+        return hdec.action;
+    }
+    let ev = json!({"hook_event": "pre_stop", "action": "deny", "decided_by": hdec.decided_by, "reason": hdec.reason});
+    ledger.log(ev.clone());
+    let _ = record(ctx, ledger, "hook_denied", ev);
+    HookAction::Deny
+}
+
+/// One step of a `[search]` pack: judge the state if it is new, then run the tool that
+/// `Search::next` picks. Going back over known ground asks no model.
+#[allow(clippy::too_many_arguments)]
+fn search_step(
+    pack: &RouterPack,
+    spec: &SearchSpec,
+    input_id: &str,
+    step: usize,
+    legal: &[&ToolSpec],
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<(RouterStep, Flow), ProviderError> {
+    let mut p_done = 0.0;
+    let mut usage = Value::Null;
+    let mut end = None;
+    if st.search.as_ref().is_some_and(Search::is_new_state) {
+        let mut judged = judge_state(pack, legal, ledger, st, ctx)?;
+        p_done = judged.p_done;
+        usage = judged.usage.take();
+        if p_done >= pack.th_stop {
+            end = match pre_stop_action(input_id, Some("goal_satisfied"), p_done, ledger, st, ctx) {
+                HookAction::Deny => None,
+                HookAction::EscalateHuman => {
+                    st.escalated.push(pack.name.clone());
+                    Some("escalate_human")
+                }
+                HookAction::Allow | HookAction::Defer => Some("goal_satisfied"),
+            };
+        }
+        if end.is_none() {
+            let (frontier_usage, reply) = ask_frontier(pack, spec, legal, &mut judged, ledger, st, ctx)?;
+            let ev = json!({"step": step, "outlook": judged.outlook, "judged_by": spec, "usage": frontier_usage, "reply": reply});
+            if let Some(s) = &mut st.search {
+                s.expand(judged.outlook);
+            }
+            ledger.log(ev.clone());
+            let _ = record(ctx, ledger, "search_expanded", ev);
+        }
+    }
+    let allowed = |id: &str| legal.iter().any(|t| t.id == id);
+    let next = st.search.as_ref().and_then(|s| s.next(&allowed));
+    let stop_reason = if end.is_some() {
+        end
+    } else if next.is_none() {
+        Some("nothing_left_to_try")
+    } else {
+        None
+    };
+    let chosen = next.filter(|_| stop_reason.is_none());
+    let done = RouterStep {
+        step,
+        p_goal_done: round3(p_done),
+        chosen_tool: chosen.clone().unwrap_or_else(|| "stop".into()),
+        conf: 0.0,
+        stop_reason: stop_reason.map(str::to_string),
+        wave_tools: chosen.iter().cloned().collect(),
+    };
+    let mut ev = json!({
+        "node": "ToolRouterSearch",
+        "step": step,
+        "p_goal_done": done.p_goal_done,
+        "chosen_tool": done.chosen_tool,
+        "conf": 0.0,
+        "stop_reason": done.stop_reason,
+        "wave_tools": done.wave_tools,
+    });
+    if !usage.is_null() {
+        ev["usage"] = usage;
+    }
+    ledger.log(ev.clone());
+    let _ = record(ctx, ledger, "router_step", ev);
+    let Some(tool) = chosen.and_then(|id| legal.iter().find(|t| t.id == id)) else {
+        return Ok((done, Flow::Stop));
+    };
+    let calls = vec![ToolCall::new(&ctx.session_id, step, tool, &BTreeMap::new())];
+    let flow = dispatch_tools(pack, input_id, step, calls, ledger, st, ctx)?;
+    Ok((done, flow))
+}
+
+struct Judged {
+    p_done: f64,
+    outlook: BTreeMap<String, Outlook>,
+    usage: Value,
+}
+
+fn works_if(t: &ToolSpec) -> String {
+    t.works_if.clone().unwrap_or_else(|| format!("Would `{}` ({}) work in the current state?", t.id, t.description))
+}
+
+fn direction(pack: &RouterPack) -> String {
+    format!("GOAL: {}\nChoose the SINGLE best next tool.", pack.goal)
+}
+
+/// Ask the decision model about a state seen for the first time, all in one call.
+fn judge_state(
+    pack: &RouterPack,
+    legal: &[&ToolSpec],
+    ledger: &ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<Judged, ProviderError> {
+    let mut questions = BTreeMap::from([
+        (
+            "__goal_done__".to_string(),
+            DecisionQuestion::Noul {
+                instructions: format!("GOAL: {}\nDoes the evidence show that the GOAL is already reached?", pack.goal),
+            },
+        ),
+        (
+            "__next_tool__".to_string(),
+            DecisionQuestion::Choice {
+                instructions: direction(pack),
+                criteria: legal.iter().map(|t| (t.id.clone(), t.description.clone())).collect(),
+            },
+        ),
+    ]);
+    for t in legal {
+        questions.insert(format!("{}__works", t.id), DecisionQuestion::Noul { instructions: works_if(t) });
+    }
+    let res = ctx.decision.decide(&DecisionRequest {
+        model: pack.decision_model.clone(),
+        input: render_recent(pack, ledger, st),
+        questions,
+    })?;
+    let usage = json!(st.telemetry.record_decision(&pack.decision_model, &res.usage));
+    let noul = |k: &str| res.answers.get(k).map_or(0.0, |a| a.as_noul());
+    let best = |id: &str| match res.answers.get("__next_tool__") {
+        Some(DecisionAnswer::Choice { probabilities, choice, .. }) => {
+            probabilities.get(id).copied().unwrap_or(if choice == id { 1.0 } else { 0.0 })
+        }
+        _ => 0.0,
+    };
+    Ok(Judged {
+        p_done: noul("__goal_done__"),
+        outlook: legal
+            .iter()
+            .map(|t| (t.id.clone(), Outlook { works: noul(&format!("{}__works", t.id)), best: best(&t.id) }))
+            .collect(),
+        usage,
+    })
+}
+
+/// Where the pack names the frontier model as judge, let its answers replace the decision
+/// model's. A question it does not answer keeps the answer it had. Returns usage and reply.
+fn ask_frontier(
+    pack: &RouterPack,
+    spec: &SearchSpec,
+    legal: &[&ToolSpec],
+    judged: &mut Judged,
+    ledger: &ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<(Value, Option<String>), ProviderError> {
+    let (ask_works, ask_direction) = (spec.works == Judge::Frontier, spec.direction == Judge::Frontier);
+    if !(ask_works || ask_direction) {
+        return Ok((Value::Null, None));
+    }
+    let mut lines = Vec::new();
+    if ask_works {
+        lines.extend(legal.iter().map(|t| format!("{}: true or false. {}", json!(t.id), works_if(t))));
+    }
+    if ask_direction {
+        let menu: Vec<String> = legal.iter().map(|t| format!("{} ({})", json!(t.id), t.description)).collect();
+        lines.push(format!("\"next_tool\": one of {}. {}", menu.join(", "), direction(pack)));
+    }
+    let mut prompt = render_recent(pack, ledger, st);
+    prompt.push_text(&format!("\n\nAnswer from the evidence above, with ONLY a JSON object holding these keys:\n{}", lines.join("\n")));
+    let reply = ctx.frontier.generate(&FrontierRequest {
+        model: pack.frontier_model.clone(),
+        input: prompt,
+        thinking_level: Some("low".into()),
+        provider: pack.frontier_provider.clone(),
+        base_url: pack.frontier_url.clone(),
+        auth_env: pack.frontier_auth_env.clone(),
+    })?;
+    let usage = json!(st.telemetry.record_frontier(&pack.frontier_model, &reply.usage));
+    let answers = extract_json_object(&reply.text).unwrap_or_default();
+    let next = answers.get("next_tool").and_then(|v| v.as_str()).filter(|n| judged.outlook.contains_key(*n));
+    for (id, o) in &mut judged.outlook {
+        if let (true, Some(works)) = (ask_works, answers.get(id).and_then(|v| v.as_bool())) {
+            o.works = if works { 1.0 } else { 0.0 };
+        }
+        if let (true, Some(next)) = (ask_direction, next) {
+            o.best = if next == id { 1.0 } else { 0.0 };
+        }
+    }
+    Ok((usage, Some(reply.text)))
+}
+
 fn extract_slots(tool: &ToolSpec, answers: &BTreeMap<String, DecisionAnswer>) -> BTreeMap<String, Value> {
     let mut args = BTreeMap::new();
     for (sname, slot) in &tool.slots {
@@ -999,6 +1237,7 @@ fn finalize_tool_output(
     st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Flow {
+    let worked = st.search_key.as_ref().map(|k| out.resolved.get(k) != Some(&Value::Bool(false)));
     let mut withheld: Option<&str> = None;
     let mut evidence_opt = out.evidence;
     let mut out_resolved = out.resolved;
@@ -1098,6 +1337,10 @@ fn finalize_tool_output(
     if !images.is_empty() {
         done["images"] = json!(images);
     }
+    if let (Some(s), Some(worked)) = (&mut st.search, worked) {
+        s.record(&tool.id, worked);
+        done["worked"] = json!(worked);
+    }
     let _ = record(ctx, ledger, "tool_completed", done);
     if withheld == Some("escalated") {
         Flow::Stop
@@ -1120,6 +1363,11 @@ struct RunState {
     remaining_budget: f64,
     /// A `post_tool_call` hook sent a tool's output to a human, here or in a nested router.
     halted: bool,
+    /// Evidence items the run was given. The rest came from tools.
+    given: usize,
+    /// What was tried where, when the pack has `[search]`.
+    search: Option<Search>,
+    search_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1742,6 +1990,8 @@ mod tests {
             required_inputs: vec![],
             verify_exact_fit: false,
             precondition_threshold: None,
+            undo: None,
+            works_if: None,
         }
     }
 
@@ -1834,6 +2084,8 @@ mod tests {
             precondition_threshold: 0.5,
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
+            evidence_window: None,
+            search: None,
             tools: vec![calc, mk_tool("nuke_db", true, 0.1)],
         };
         let mut ledger = ProvenanceLedger::new();
@@ -1943,6 +2195,8 @@ mod tests {
             precondition_threshold: 0.5,
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
+            evidence_window: None,
+            search: None,
             tools: vec![mk_tool("a", false, 1.0), mk_tool("b", false, 1.0)],
         };
         let mut ledger = ProvenanceLedger::new();
@@ -2005,6 +2259,8 @@ mod tests {
             precondition_threshold: 0.5,
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
+            evidence_window: None,
+            search: None,
             tools: vec![t],
         };
         let mut ledger = ProvenanceLedger::new();

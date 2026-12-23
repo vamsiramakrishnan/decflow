@@ -240,13 +240,18 @@ impl ProvenanceLedger {
     ///
     /// This is the text only. Use `render_input` for anything that is sent to a model.
     pub fn render_for_model(&self) -> String {
-        self.render_blocks().into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n\n")
+        self.render_blocks(0).into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n\n")
     }
 
     /// `render_for_model` with each item's pictures placed directly after its text.
     pub fn render_input(&self) -> Input {
+        self.render_from(0)
+    }
+
+    /// `render_input` without the oldest `skip` evidence items. Lane 2 is always complete.
+    pub fn render_from(&self, skip: usize) -> Input {
         let mut input = Input::from("");
-        for (i, (text, images)) in self.render_blocks().into_iter().enumerate() {
+        for (i, (text, images)) in self.render_blocks(skip).into_iter().enumerate() {
             if i > 0 {
                 input.push_text("\n\n");
             }
@@ -262,10 +267,11 @@ impl ProvenanceLedger {
         self.chart_evidence.iter().any(|e| !e.images.is_empty())
     }
 
-    fn render_blocks(&self) -> Vec<(String, &[Image])> {
-        let mut blocks: Vec<(String, &[Image])> = Vec::with_capacity(self.chart_evidence.len() + 2);
-        blocks.push((lane1_heading(&self.chart_evidence), &[]));
-        for item in &self.chart_evidence {
+    fn render_blocks(&self, skip: usize) -> Vec<(String, &[Image])> {
+        let items = &self.chart_evidence[skip..];
+        let mut blocks: Vec<(String, &[Image])> = Vec::with_capacity(items.len() + 2);
+        blocks.push((lane1_heading(items), &[]));
+        for item in items {
             let ts_suffix = if item.timestamp.is_empty() {
                 String::new()
             } else {

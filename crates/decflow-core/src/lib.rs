@@ -14,6 +14,7 @@ pub mod provider;
 pub mod refine;
 pub mod registry;
 pub mod router;
+pub mod search;
 pub mod session;
 pub mod spec;
 pub mod telemetry;
@@ -65,6 +66,7 @@ pub use router::{
     replay_router, replay_router_with_hooks, run_router, run_router_ctx, run_router_with_resume,
     RouterResult, RouterStep, ShadowHookEvent, ShadowReplayReport,
 };
+pub use search::{Judge, Outlook, Search, SearchSpec};
 pub use session::{MemorySessionStore, SessionEvent, SessionRecorder, SessionStore};
 pub use spec::{
     parse_pack, required_inputs_from_json_schema, AxisSpec, CascadeConfig, CascadePack, CheckSpec,

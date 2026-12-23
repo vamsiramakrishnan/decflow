@@ -667,3 +667,114 @@ fn a_cascade_sends_the_picture_to_both_models() {
         assert!(matches!(input, Input::Blocks(b) if b.iter().any(|x| matches!(x, ContentBlock::Image(_)))));
     }
 }
+
+/// A corridor of cells 0..=4 with the finish at 4. `right` leads on, `left` back, `up` hits a wall.
+#[derive(Default)]
+struct Corridor { at: RefCell<i32>, ran: RefCell<Vec<(String, String)>>, die_at_call: Option<usize> }
+impl ToolExecutor for Corridor {
+    fn execute(&self, t: &ToolSpec, e: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
+        let id = e.execution_id.clone().unwrap_or_default();
+        self.ran.borrow_mut().push((t.id.clone(), id));
+        if self.die_at_call == Some(self.ran.borrow().len()) {
+            return Err(ProviderError::Transport("killed".into()));
+        }
+        let step = match t.id.as_str() { "right" => 1, "left" => -1, _ => 0 };
+        let next = *self.at.borrow() + step;
+        let worked = step != 0 && (0..=4).contains(&next);
+        if worked { *self.at.borrow_mut() = next; }
+        Ok(ToolOutput {
+            evidence: Some(format!("at {}", self.at.borrow())),
+            images: Vec::new(),
+            resolved: BTreeMap::from([("worked".to_string(), json!(worked))]),
+        })
+    }
+}
+/// Likes `up` best everywhere, though it never works. Knows the finish when it sees it.
+struct Misled(RefCell<Vec<String>>);
+impl DecisionProvider for Misled {
+    fn decide(&self, r: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+        let text = r.input.text();
+        let answers = r.questions.iter().map(|(k, q)| {
+            let a = match q {
+                DecisionQuestion::Choice { .. } => DecisionAnswer::Choice {
+                    choice: "up".into(), confidence: 0.9,
+                    probabilities: BTreeMap::from([("up".into(), 0.9), ("right".into(), 0.1)]),
+                },
+                _ => DecisionAnswer::Noul { noul: if k != "__goal_done__" || text.contains("at 4") { 0.9 } else { 0.0 }, confidence: 0.9 },
+            };
+            (k.clone(), a)
+        }).collect();
+        self.0.borrow_mut().push(text);
+        Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+    }
+}
+fn corridor_pack(extra: &str) -> RouterPack {
+    let t = |id: &str, undo: &str| tool(id, &format!("undo='{undo}'\nrepeatable=true\nmutating=true\nidempotent=true"));
+    pack(&format!("allow_mutating=true\nmax_steps=40\nbudget=99\nevidence_window=1\n{extra}"),
+        &(t("up", "down") + &t("down", "up") + &t("left", "right") + &t("right", "left")))
+}
+fn walk(p: &RouterPack, d: &Misled, f: &Front, x: &Corridor, ev: &[SessionEvent], s: &mut MemorySessionStore) -> Result<RouterResult, ProviderError> {
+    let mut rec = SessionRecorder::new("sess", s).unwrap();
+    run_router_with_resume(p, "id", &mut ProvenanceLedger::new(), d, f, x, &|_| unreachable!(), ev, Some(&mut rec))
+}
+fn ids(x: &Corridor) -> Vec<String> { x.ran.borrow().iter().map(|r| r.0.clone()).collect() }
+
+#[test]
+fn search_reaches_the_goal_although_the_model_prefers_a_wall_and_sees_only_the_newest_evidence() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let r = walk(&corridor_pack("[search]"), &d, &Front("{}"), &x, &[], &mut Default::default()).unwrap();
+    assert_eq!(r.steps.last().unwrap().stop_reason.as_deref(), Some("goal_satisfied"));
+    assert_eq!(ids(&x)[..2], ["up", "right"].map(String::from)[..], "a tool that failed is not tried again there: {:?}", ids(&x));
+    assert_eq!(ids(&x).iter().filter(|t| *t == "up").count(), 4);
+    assert_eq!(d.0.borrow().len(), 5, "one decision per new state");
+    assert!(d.0.borrow().iter().all(|t| t.matches("at ").count() <= 1), "{:?}", d.0.borrow().last());
+}
+#[test]
+fn search_lets_the_frontier_model_judge_what_works() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let f = Front(r#"{"up": false, "down": false, "left": false, "right": true}"#);
+    walk(&corridor_pack("[search]\nworks='frontier'"), &d, &f, &x, &[], &mut Default::default()).unwrap();
+    assert_eq!(ids(&x), ["right"; 4]);
+}
+#[test]
+fn a_search_killed_at_any_tool_call_resumes_without_repeating_a_finished_one() {
+    let p = corridor_pack("[search]");
+    let whole = Corridor::default();
+    walk(&p, &Misled(RefCell::default()), &Front("{}"), &whole, &[], &mut Default::default()).unwrap();
+    for n in 1..=whole.ran.borrow().len() {
+        let mut s = MemorySessionStore::default();
+        let a = Corridor { die_at_call: Some(n), ..Default::default() };
+        assert!(walk(&p, &Misled(RefCell::default()), &Front("{}"), &a, &[], &mut s).is_err());
+        let ev = s.load_all().unwrap();
+        let b = Corridor { at: a.at.clone(), ..Default::default() };
+        walk(&p, &Misled(RefCell::default()), &Front("{}"), &b, &ev, &mut s).unwrap();
+        let mut both = ids(&a)[..n - 1].to_vec();
+        both.extend(ids(&b));
+        assert_eq!(both, ids(&whole), "killed at call {n}");
+        assert_eq!(a.ran.borrow()[n - 1], b.ran.borrow()[0], "the interrupted call keeps its id");
+    }
+}
+#[test]
+fn search_honours_pre_stop_hooks_and_rejects_packs_it_cannot_undo() {
+    let hook = "\n[[hooks]]\nid='h'\non=['pre_stop']\nbackend={type='deny'}\n";
+    let mut p = corridor_pack("[search]");
+    p.hooks = pack("", &(tool("a", "") + hook)).hooks;
+    let x = Corridor::default();
+    let r = walk(&p, &Misled(RefCell::default()), &Front("{}"), &x, &[], &mut Default::default()).unwrap();
+    assert!(r.steps.iter().all(|s| s.stop_reason.as_deref() != Some("goal_satisfied")));
+    let bad = pack("[search]", &tool("a", "repeatable=true"));
+    let e = walk(&bad, &Misled(RefCell::default()), &Front("{}"), &x, &[], &mut Default::default()).unwrap_err();
+    assert!(format!("{e:?}").contains("undo"), "{e:?}");
+}
+#[test]
+fn a_window_of_one_keeps_every_given_file_until_the_first_tool_result() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let mut l = ProvenanceLedger::new();
+    l.add_evidence(EvidenceItem::new("a.txt", "long shot"));
+    l.add_evidence(EvidenceItem::new("b.txt", "close shot"));
+    let p = corridor_pack("[search]");
+    run_router_with_resume(&p, "id", &mut l, &d, &Front("{}"), &x, &|_| unreachable!(), &[], None).unwrap();
+    let seen = d.0.borrow();
+    assert!(seen[0].contains("long shot") && seen[0].contains("close shot"));
+    assert!(seen[1..].iter().all(|t| !t.contains("shot") && t.matches("at ").count() == 1), "{seen:?}");
+}
