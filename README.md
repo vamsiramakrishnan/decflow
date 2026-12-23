@@ -125,6 +125,25 @@ decflow sessions list --json
 decflow sessions show <session_id>
 ```
 
+**Search packs.** When tools move between states and can be undone, let the harness keep track instead of the model:
+
+```toml
+evidence_window = 1        # send only the newest result; the session log keeps everything
+
+[search]
+worked_key = "worked"      # tool output: {"resolved": {"worked": false}} means nothing happened
+done_key = "solved"        # tool output: true once the goal is reached
+works = "decision"         # who judges which tools work in a new state: "decision" or "frontier"
+
+[[tools]]
+id = "left"
+undo = "right"             # every tool names the one that reverses it
+repeatable = true
+works_if = "Is the cell to the left open?"
+```
+
+decflow remembers what it tried in every state, walks back when a branch is used up, and asks a model only about new states. The answers rank the tools and never forbid one.
+
 ## Install & Verify
 
 ```bash

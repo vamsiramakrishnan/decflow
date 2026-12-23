@@ -23,6 +23,10 @@ pub struct SearchSpec {
     /// Key in a tool's `resolved` output: false if the tool did nothing. Missing means it worked.
     #[serde(default = "default_worked_key")]
     pub worked_key: String,
+    /// Key in a tool's `resolved` output: true once the goal is reached. A decision model may not
+    /// recognise that by itself. Unset leaves it to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_key: Option<String>,
     /// Who judges which tools would work in a new state.
     #[serde(default)]
     pub works: Judge,
@@ -92,10 +96,11 @@ impl Search {
         self.untried.insert(self.here.clone(), outlook);
     }
 
-    /// The next tool to run, or `None` if everything `allowed` was tried. Tools that look like
-    /// they work come first, then the nearest ones, then the ones that look best.
+    /// The next tool to run, or `None` if everything `allowed` was tried. Among tools that look
+    /// like they work, the nearest comes first, then the one that looks best. The doubtful ones
+    /// come after them, the likeliest first, weighed against the way there.
     pub fn next(&self, allowed: &dyn Fn(&str) -> bool) -> Option<String> {
-        let mut top: Option<((bool, isize, f64), String)> = None;
+        let mut top: Option<((bool, f64, f64), String)> = None;
         for (state, tools) in &self.untried {
             let shared = state.iter().zip(&self.here).take_while(|(a, b)| a == b).count();
             let back = self.here[shared..].iter().rev().map(|t| self.undo[t].clone());
@@ -104,7 +109,9 @@ impl Search {
                 continue;
             }
             for (tool, o) in tools.iter().filter(|(t, _)| allowed(t)) {
-                let rank = (o.works >= 0.5, -(route.len() as isize), o.best);
+                let steps = (route.len() + 1) as f64;
+                let looks_open = o.works >= 0.5;
+                let rank = (looks_open, if looks_open { -steps } else { o.works / steps }, o.best);
                 if top.as_ref().is_none_or(|(r, _)| rank.partial_cmp(r) == Some(std::cmp::Ordering::Greater)) {
                     top = Some((rank, route.first().unwrap_or(tool).clone()));
                 }

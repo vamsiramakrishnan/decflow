@@ -685,7 +685,7 @@ impl ToolExecutor for Corridor {
         Ok(ToolOutput {
             evidence: Some(format!("at {}", self.at.borrow())),
             images: Vec::new(),
-            resolved: BTreeMap::from([("worked".to_string(), json!(worked))]),
+            resolved: BTreeMap::from([("worked".to_string(), json!(worked)), ("won".to_string(), json!(next == 4))]),
         })
     }
 }
@@ -777,4 +777,13 @@ fn a_window_of_one_keeps_every_given_file_until_the_first_tool_result() {
     let seen = d.0.borrow();
     assert!(seen[0].contains("long shot") && seen[0].contains("close shot"));
     assert!(seen[1..].iter().all(|t| !t.contains("shot") && t.matches("at ").count() == 1), "{seen:?}");
+}
+#[test]
+fn search_stops_when_the_tool_says_the_goal_is_reached() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let f = Front(r#"{"up": false, "down": false, "left": false, "right": true}"#);
+    let p = corridor_pack("[search]\nworks='frontier'\ndone_key='won'");
+    let r = walk(&p, &d, &f, &x, &[], &mut Default::default()).unwrap();
+    assert_eq!(r.steps.last().unwrap().stop_reason.as_deref(), Some("goal_satisfied"));
+    assert_eq!((ids(&x).len(), d.0.borrow().len()), (4, 4), "no model is asked at the goal");
 }

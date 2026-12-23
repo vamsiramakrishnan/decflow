@@ -466,7 +466,7 @@ fn run_router_tracked(
         ..Default::default()
     };
     if pack.search.is_some() {
-        st.search_key = pack.search.as_ref().map(|s| s.worked_key.clone());
+        st.search_spec = pack.search.clone();
         st.search = Some(Search::new(pack).map_err(ProviderError::Protocol)?);
     }
     let mut steps: Vec<RouterStep> = Vec::new();
@@ -513,6 +513,7 @@ fn run_router_tracked(
                     if let (Some(s), Some(worked)) = (&mut st.search, ev.payload.get("worked").and_then(|v| v.as_bool())) {
                         s.record(tid, worked);
                     }
+                    st.goal_reached = ev.payload.get("goal_reached") == Some(&Value::Bool(true));
                     st.visited.insert(tid.to_string());
                     st.history.push(tid.to_string());
                     if let Some(t) = pack.tools.iter().find(|x| x.id == tid) {
@@ -939,6 +940,25 @@ fn pre_stop_action(
     HookAction::Deny
 }
 
+/// The stop reason once the goal looks reached, or `None` if a `pre_stop` hook refuses.
+fn stop_at_goal(
+    pack: &RouterPack,
+    input_id: &str,
+    p_done: f64,
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Option<&'static str> {
+    match pre_stop_action(input_id, Some("goal_satisfied"), p_done, ledger, st, ctx) {
+        HookAction::Deny => None,
+        HookAction::EscalateHuman => {
+            st.escalated.push(pack.name.clone());
+            Some("escalate_human")
+        }
+        HookAction::Allow | HookAction::Defer => Some("goal_satisfied"),
+    }
+}
+
 /// One step of a `[search]` pack: judge the state if it is new, then run the tool that
 /// `Search::next` picks. Going back over known ground asks no model.
 #[allow(clippy::too_many_arguments)]
@@ -955,19 +975,18 @@ fn search_step(
     let mut p_done = 0.0;
     let mut usage = Value::Null;
     let mut end = None;
-    if st.search.as_ref().is_some_and(Search::is_new_state) {
+    if st.goal_reached {
+        p_done = 1.0;
+        end = stop_at_goal(pack, input_id, p_done, ledger, st, ctx);
+    }
+    if end.is_none() && st.search.as_ref().is_some_and(Search::is_new_state) {
         let mut judged = judge_state(pack, legal, ledger, st, ctx)?;
-        p_done = judged.p_done;
         usage = judged.usage.take();
-        if p_done >= pack.th_stop {
-            end = match pre_stop_action(input_id, Some("goal_satisfied"), p_done, ledger, st, ctx) {
-                HookAction::Deny => None,
-                HookAction::EscalateHuman => {
-                    st.escalated.push(pack.name.clone());
-                    Some("escalate_human")
-                }
-                HookAction::Allow | HookAction::Defer => Some("goal_satisfied"),
-            };
+        if !st.goal_reached {
+            p_done = judged.p_done;
+            if p_done >= pack.th_stop {
+                end = stop_at_goal(pack, input_id, p_done, ledger, st, ctx);
+            }
         }
         if end.is_none() {
             let (frontier_usage, reply) = ask_frontier(pack, spec, legal, &mut judged, ledger, st, ctx)?;
@@ -1237,7 +1256,10 @@ fn finalize_tool_output(
     st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Flow {
-    let worked = st.search_key.as_ref().map(|k| out.resolved.get(k) != Some(&Value::Bool(false)));
+    if let Some(k) = st.search_spec.as_ref().and_then(|s| s.done_key.as_ref()) {
+        st.goal_reached = out.resolved.get(k) == Some(&Value::Bool(true));
+    }
+    let worked = st.search_spec.as_ref().map(|s| out.resolved.get(&s.worked_key) != Some(&Value::Bool(false)));
     let mut withheld: Option<&str> = None;
     let mut evidence_opt = out.evidence;
     let mut out_resolved = out.resolved;
@@ -1340,6 +1362,7 @@ fn finalize_tool_output(
     if let (Some(s), Some(worked)) = (&mut st.search, worked) {
         s.record(&tool.id, worked);
         done["worked"] = json!(worked);
+        done["goal_reached"] = json!(st.goal_reached);
     }
     let _ = record(ctx, ledger, "tool_completed", done);
     if withheld == Some("escalated") {
@@ -1367,7 +1390,9 @@ struct RunState {
     given: usize,
     /// What was tried where, when the pack has `[search]`.
     search: Option<Search>,
-    search_key: Option<String>,
+    search_spec: Option<SearchSpec>,
+    /// The last tool said the goal is reached (`done_key`).
+    goal_reached: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
