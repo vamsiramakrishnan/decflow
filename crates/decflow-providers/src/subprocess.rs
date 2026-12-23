@@ -1,5 +1,5 @@
 use crate::process::run_command_with_timeout;
-use decflow_core::{DelegateEnvelope, ProviderError, ToolExecutor, ToolOutput, ToolSpec};
+use decflow_core::{DelegateEnvelope, Image, ProviderError, ToolExecutor, ToolOutput, ToolSpec};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -62,6 +62,7 @@ pub(crate) fn parse_tool_stdout(bytes: &[u8]) -> Result<ToolOutput, ProviderErro
     if raw.is_empty() {
         return Ok(ToolOutput {
             evidence: None,
+            images: Vec::new(),
             resolved: BTreeMap::new(),
         });
     }
@@ -71,17 +72,23 @@ pub(crate) fn parse_tool_stdout(bytes: &[u8]) -> Result<ToolOutput, ProviderErro
             .or_else(|| obj.get("summary"))
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
-            .or_else(|| Some(raw.clone()));
+            .or_else(|| if obj.contains_key("images") { None } else { Some(raw.clone()) });
         let mut resolved = BTreeMap::new();
         if let Some(Value::Object(res_obj)) = obj.get("resolved") {
             for (k, v) in res_obj {
                 resolved.insert(k.clone(), v.clone());
             }
         }
-        return Ok(ToolOutput { evidence, resolved });
+        let images: Vec<Image> = match obj.get("images") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|e| ProviderError::Protocol(format!("tool 'images' must be [{{mime_type, data}}]: {e}")))?,
+        };
+        return Ok(ToolOutput { evidence, images, resolved });
     }
     Ok(ToolOutput {
         evidence: Some(raw),
+        images: Vec::new(),
         resolved: BTreeMap::new(),
     })
 }

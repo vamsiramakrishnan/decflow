@@ -178,7 +178,7 @@ pub fn run_a2a_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<Tool
     } else {
         Some(parts_text.join("\n"))
     };
-    Ok(ToolOutput { evidence, resolved })
+    Ok(ToolOutput { evidence, images: Vec::new(), resolved })
 }
 
 fn normalize_a2a_state(s: &str) -> String {

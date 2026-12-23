@@ -17,7 +17,7 @@ impl Dec {
 }
 impl DecisionProvider for Dec {
     fn decide(&self, r: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
-        self.inputs.borrow_mut().push(r.input.clone());
+        self.inputs.borrow_mut().push(r.input.text());
         self.questions.borrow_mut().push(serde_json::to_value(&r.questions).unwrap());
         let mut answers = BTreeMap::new();
         for (k, q) in &r.questions {
@@ -49,7 +49,7 @@ impl ToolExecutor for Exec {
     fn execute(&self, t: &ToolSpec, e: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
         self.ran.borrow_mut().push((t.id.clone(), e.execution_id.clone().unwrap_or_default()));
         if self.fail { return Err(ProviderError::Transport("killed after side effect".into())); }
-        Ok(ToolOutput { evidence: Some(self.out.into()), resolved: BTreeMap::new() })
+        Ok(ToolOutput { evidence: Some(self.out.into()), images: Vec::new(), resolved: BTreeMap::new() })
     }
 }
 fn pack(extra: &str, tools: &str) -> RouterPack {
@@ -201,7 +201,7 @@ fn interrupted_wave_reruns_only_unfinished_tools_with_the_same_ids() {
         fn execute(&self, t: &ToolSpec, e: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
             self.0.borrow_mut().push((t.id.clone(), e.execution_id.clone().unwrap()));
             if t.id == "b" { return Err(ProviderError::Transport("killed".into())); }
-            Ok(ToolOutput { evidence: Some("ok".into()), resolved: BTreeMap::new() })
+            Ok(ToolOutput { evidence: Some("ok".into()), images: Vec::new(), resolved: BTreeMap::new() })
         }
     }
     let p = pack("parallel_wave=true", &(tool("a", "") + &tool("b", "")));
@@ -321,7 +321,7 @@ fn sliced_frontier_prompt_keeps_untrusted_chunks_wrapped() {
     struct Capture(RefCell<String>);
     impl FrontierProvider for Capture {
         fn generate(&self, r: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
-            *self.0.borrow_mut() = r.input.clone();
+            *self.0.borrow_mut() = r.input.text();
             Ok(FrontierResponse { text: r#"{"uncertain":"no"}"#.into(), usage: ApiUsage::default(), model: "m".into() })
         }
     }
@@ -389,7 +389,7 @@ fn sub_router_does_not_raise_trust_and_its_parent_can_still_read_the_result() {
     impl ToolExecutor for Resolves {
         fn execute(&self, _: &ToolSpec, _: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
             let resolved = if self.0 { BTreeMap::from([("rate".into(), json!("4.2 percent"))]) } else { BTreeMap::new() };
-            Ok(ToolOutput { evidence: Some("page text".into()), resolved })
+            Ok(ToolOutput { evidence: Some("page text".into()), images: Vec::new(), resolved })
         }
     }
     for (relays, want) in [(true, EvidenceTrust::ExternalUntrusted), (false, EvidenceTrust::ModelDerived)] {
@@ -439,6 +439,7 @@ impl ToolExecutor for Leaky {
         self.0.borrow_mut().push(t.id.clone());
         Ok(ToolOutput {
             evidence: Some(format!("evidence from {}", t.id)),
+            images: Vec::new(),
             resolved: BTreeMap::from([(format!("{}_value", t.id), json!("v"))]),
         })
     }
@@ -599,4 +600,70 @@ fn permuted_choice_sends_different_orders() {
     let q = d.questions.borrow();
     let distinct: std::collections::BTreeSet<String> = q[0].as_object().unwrap().values().map(|v| v.to_string()).collect();
     assert!(distinct.len() > 1, "5 questions sent, {} distinct", distinct.len());
+}
+#[test]
+fn a_tool_picture_reaches_the_model_and_survives_resume() {
+    /// Returns a picture with its text.
+    struct Camera;
+    impl ToolExecutor for Camera {
+        fn execute(&self, _: &ToolSpec, _: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
+            let images = vec![Image::from_bytes("image/png", b"pixels")];
+            Ok(ToolOutput { evidence: Some("one frame".into()), images, resolved: BTreeMap::new() })
+        }
+    }
+    let play = |p: &RouterPack, l: &mut ProvenanceLedger, ev: &[SessionEvent], s: &mut MemorySessionStore| {
+        let mut rec = SessionRecorder::new("sess", s).unwrap();
+        run_router_with_resume(p, "id", l, &Dec::new(&[("a", 0.9)]), &Front("{}"), &Camera, &|_| unreachable!(), ev, Some(&mut rec)).unwrap()
+    };
+    let p = pack("", &tool("a", ""));
+    let (mut s, mut l, mut l2) = (MemorySessionStore::default(), ProvenanceLedger::new(), ProvenanceLedger::new());
+    play(&p, &mut l, &[], &mut s);
+    play(&p, &mut l2, &s.load_all().unwrap(), &mut Default::default());
+    for ledger in [&l, &l2] {
+        assert_eq!(ledger.evidence()[0].trust, EvidenceTrust::ExternalUntrusted);
+        let Input::Blocks(blocks) = ledger.render_input() else { panic!("no picture in the input") };
+        assert!(matches!(&blocks[1], ContentBlock::Image(i) if i.data == "cGl4ZWxz"));
+        assert!(!ledger.render_input().text().contains("cGl4ZWxz"));
+    }
+    let hook = "\n[[hooks]]\nid='ipi'\non=['post_tool_call']\nbackend={type='deny'}\n";
+    let mut l3 = ProvenanceLedger::new();
+    play(&pack("", &(tool("a", "") + hook)), &mut l3, &[], &mut Default::default());
+    assert!(!l3.has_images(), "a denied picture reached Lane 1");
+}
+#[test]
+fn text_only_input_is_the_same_string_as_before_pictures() {
+    let mut l = ProvenanceLedger::new();
+    l.add_evidence(EvidenceItem::new("doc", "a"));
+    l.add_evidence(EvidenceItem::new_untrusted("web", "b"));
+    l.commit_attestation("k", "v");
+    assert_eq!(serde_json::to_value(l.render_input()).unwrap(), json!(l.render_for_model()));
+    assert!(!serde_json::to_string(l.evidence()).unwrap().contains("images"));
+}
+#[test]
+fn a_cascade_sends_the_picture_to_both_models() {
+    struct Both(RefCell<Vec<Input>>);
+    impl DecisionProvider for Both {
+        fn decide(&self, r: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+            self.0.borrow_mut().push(r.input.clone());
+            let a = DecisionAnswer::Noul { noul: 0.5, confidence: 0.5 };
+            Ok(DecisionResponse { answers: r.questions.keys().map(|k| (k.clone(), a.clone())).collect(), usage: ApiUsage::default() })
+        }
+    }
+    impl FrontierProvider for Both {
+        fn generate(&self, r: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
+            self.0.borrow_mut().push(r.input.clone());
+            Ok(FrontierResponse { text: r#"{"k":"yes"}"#.into(), usage: ApiUsage::default(), model: "m".into() })
+        }
+    }
+    let p: CascadePack = parse_pack("name='c'\n[[checks]]\nkind='noul'\nkey='k'\ninstructions='i'", "toml").unwrap();
+    let mut l = ProvenanceLedger::new();
+    // Long text would normally be sliced. A picture must not get lost that way.
+    l.add_evidence(EvidenceItem::new("doc", "word ".repeat(8000)).with_images(vec![Image::from_bytes("image/png", b"x")]));
+    let seen = Both(RefCell::default());
+    run_cascade(&p, &mut l, &seen, &seen).unwrap();
+    let seen = seen.0.borrow();
+    assert_eq!(seen.len(), 2, "one fast call and one escalation");
+    for input in seen.iter() {
+        assert!(matches!(input, Input::Blocks(b) if b.iter().any(|x| matches!(x, ContentBlock::Image(_)))));
+    }
 }

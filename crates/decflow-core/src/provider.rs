@@ -1,3 +1,4 @@
+use crate::input::{Image, Input};
 use crate::ledger::DelegateEnvelope;
 use crate::spec::ToolSpec;
 use crate::telemetry::ApiUsage;
@@ -71,7 +72,7 @@ impl DecisionAnswer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DecisionRequest {
     pub model: String,
-    pub input: String,
+    pub input: Input,
     pub questions: BTreeMap<String, DecisionQuestion>,
 }
 
@@ -85,7 +86,7 @@ pub struct DecisionResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrontierRequest {
     pub model: String,
-    pub input: String,
+    pub input: Input,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<String>,
     /// Optional provider backend override: `"gemini"`, `"openai"` (incl. OpenRouter/vLLM/Ollama), or `"anthropic"`.
@@ -111,6 +112,9 @@ pub struct FrontierResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolOutput {
     pub evidence: Option<String>,
+    /// Pictures that belong with `evidence`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Image>,
     #[serde(default)]
     pub resolved: BTreeMap<String, Value>,
 }

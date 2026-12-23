@@ -33,7 +33,7 @@ impl Large {
 }
 impl FrontierProvider for Large {
     fn generate(&self, r: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
-        *self.1.borrow_mut() = r.input.clone();
+        *self.1.borrow_mut() = r.input.text();
         Ok(FrontierResponse { text: self.0.into(), usage: ApiUsage::default(), model: "m".into() })
     }
 }

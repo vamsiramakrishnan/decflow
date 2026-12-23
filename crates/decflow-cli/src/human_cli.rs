@@ -7,7 +7,7 @@ use anyhow::{anyhow, Context, Result};
 use decflow_core::{
     build_pack_from_registries, parse_pack, run_router_ctx, ConfigOverrides, EvidenceItem,
     FrontierProvider, FrontierRequest, HookChain, HookContext, HookPolicyPack, HookSpec,
-    HookVerdict, NodeLoader, ProvenanceLedger, RouterPack, RuntimeContext, SessionRecorder,
+    HookVerdict, Image, Input, NodeLoader, ProvenanceLedger, RouterPack, RuntimeContext, SessionRecorder,
 };
 use decflow_providers::{
     CompositeExecutor, CompositeHookHandler, HostRpcCallback, JsonlSessionStore,
@@ -63,8 +63,18 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
         if is_path {
             let p = Path::new(target);
             if p.is_file() {
-                let text = fs::read_to_string(p)
-                    .with_context(|| format!("reading file {}", p.display()))?;
+                let mime = p.extension().and_then(|e| e.to_str()).and_then(Image::mime_for_extension);
+                let (text, images) = match mime {
+                    Some(mime) => {
+                        let bytes = fs::read(p).with_context(|| format!("reading file {}", p.display()))?;
+                        ("(picture)".to_string(), vec![Image::from_bytes(mime, &bytes)])
+                    }
+                    None => {
+                        let text = fs::read_to_string(p)
+                            .with_context(|| format!("reading file {}", p.display()))?;
+                        (text, Vec::new())
+                    }
+                };
                 if idx == 0 {
                     primary_id = p.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_string();
                 }
@@ -72,7 +82,7 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
                     "file:{}",
                     p.file_name().and_then(|s| s.to_str()).unwrap_or(target)
                 );
-                items.push(EvidenceItem::new(src, text));
+                items.push(EvidenceItem::new(src, text).with_images(images));
             } else if p.is_dir() {
                 if idx == 0 {
                     primary_id = p.file_name().and_then(|s| s.to_str()).unwrap_or("dir").to_string();
@@ -144,14 +154,15 @@ pub fn exec_ask(
     vcr_dir: PathBuf,
     as_json: bool,
 ) -> Result<()> {
-    let mut full_input = prompt.to_string();
+    let mut full_input = Input::from(prompt);
     if !inputs.is_empty() || !io::stdin().is_terminal() {
         if let Ok((_, items)) = load_inputs(inputs) {
             let mut ledger = ProvenanceLedger::new();
             for item in items {
                 ledger.add_evidence(item);
             }
-            full_input = format!("{prompt}\n\n{}", ledger.render_for_model());
+            full_input.push_text("\n\n");
+            full_input.append(ledger.render_input());
         }
     }
     let inner = MultiFrontierProvider::from_env().with_defaults(provider_opt.clone(), base_url.clone(), auth_env.clone());
@@ -454,7 +465,8 @@ pub fn exec_chat(
                 Err(e) => println!("\n[error: {e}]\n"),
             }
         } else {
-            let prompt = format!("{}\n\nUSER: {msg}", ledger.render_for_model());
+            let mut prompt = ledger.render_input();
+            prompt.push_text(&format!("\n\nUSER: {msg}"));
             match multi.generate(&FrontierRequest {
                 model: resolved.frontier_model.value.clone(),
                 input: prompt,

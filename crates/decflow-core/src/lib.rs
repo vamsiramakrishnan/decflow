@@ -7,6 +7,7 @@ pub mod eval;
 pub mod facts;
 pub mod hash;
 pub mod hooks;
+pub mod input;
 pub mod ledger;
 pub mod math;
 pub mod provider;
@@ -43,6 +44,7 @@ pub use hooks::{
     HookDecision, HookEventKind, HookFailMode, HookHandler, HookPolicyPack, HookSpec, HookVerdict,
     StaticHookHandler, HOOK_PROTOCOL,
 };
+pub use input::{ContentBlock, Image, Input};
 pub use ledger::{
     DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, DELEGATE_PROTOCOL,
     UNABLE_TO_DETERMINE,

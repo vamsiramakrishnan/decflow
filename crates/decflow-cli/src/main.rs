@@ -544,7 +544,7 @@ fn exec_decide(
 ) -> Result<Value> {
     let (id, ledger) = make_ledger(inputs, &[])?;
     let source = ledger.evidence().first().map(|e| e.source.clone()).unwrap_or_else(|| "input".into());
-    let text = ledger.render_for_model();
+    let text = ledger.render_input();
     let inner = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
     let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
     let mut questions = BTreeMap::new();
@@ -765,6 +765,9 @@ fn exec_route(
 fn exec_run(pack_path: &Path, inputs: &[String], attest: &[String], session_opt: Option<String>, verbose: bool) -> Result<Value> {
     let pack: DomainPackSpec = load_toml_or_json(pack_path)?;
     let (id, ledger) = make_ledger(inputs, attest)?;
+    if ledger.has_images() {
+        return Err(anyhow!("domain packs read text only; use a cascade or router pack for pictures"));
+    }
     let text = ledger.render_for_model();
     let provider = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
     let attest_map = ledger.attestations().clone();

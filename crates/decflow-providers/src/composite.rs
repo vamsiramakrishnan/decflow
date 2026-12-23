@@ -236,6 +236,7 @@ mod tests {
         ) -> Result<ToolOutput, ProviderError> {
             Ok(ToolOutput {
                 evidence: Some(format!("custom:{}:{}", tool.id, env.execution_id.as_deref().unwrap_or(""))),
+                images: Vec::new(),
                 resolved: BTreeMap::new(),
             })
         }

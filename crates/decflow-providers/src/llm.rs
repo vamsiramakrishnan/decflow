@@ -1,5 +1,6 @@
 use crate::gemini::GeminiProvider;
 use decflow_core::{
+    ContentBlock, Image, Input,
     ApiUsage, DecisionProvider, DecisionRequest, DecisionResponse, FrontierProvider,
     FrontierRequest, FrontierResponse, ProviderError,
 };
@@ -221,7 +222,7 @@ impl FrontierBackend for OpenAiCompatBackend {
 
         let mut body = json!({
             "model": clean_model,
-            "messages": [{ "role": "user", "content": req.input }],
+            "messages": [{ "role": "user", "content": openai_content(&req.input) }],
         });
         if let Some(level) = &req.thinking_level {
             if matches!(level.as_str(), "low" | "medium" | "high")
@@ -296,7 +297,7 @@ impl FrontierBackend for AnthropicBackend {
         let body = json!({
             "model": clean_model,
             "max_tokens": 2048,
-            "messages": [{ "role": "user", "content": req.input }],
+            "messages": [{ "role": "user", "content": anthropic_content(&req.input) }],
         });
         let request = agent
             .post(&url)
@@ -333,6 +334,31 @@ impl FrontierBackend for AnthropicBackend {
                 .to_string(),
         })
     }
+}
+
+fn content(input: &Input, image: impl Fn(&Image) -> Value) -> Value {
+    match input {
+        Input::Text(t) => json!(t),
+        Input::Blocks(blocks) => blocks
+            .iter()
+            .map(|b| match b {
+                ContentBlock::Text { text } => json!({"type": "text", "text": text}),
+                ContentBlock::Image(i) => image(i),
+            })
+            .collect(),
+    }
+}
+
+fn openai_content(input: &Input) -> Value {
+    content(input, |i| {
+        json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", i.mime_type, i.data)}})
+    })
+}
+
+fn anthropic_content(input: &Input) -> Value {
+    content(input, |i| {
+        json!({"type": "image", "source": {"type": "base64", "media_type": i.mime_type, "data": i.data}})
+    })
 }
 
 #[cfg(test)]

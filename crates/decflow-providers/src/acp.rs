@@ -167,7 +167,7 @@ pub fn run_acp_tool_with_context(
     } else {
         Some(updates.join(""))
     };
-    Ok(ToolOutput { evidence, resolved })
+    Ok(ToolOutput { evidence, images: Vec::new(), resolved })
 }
 
 #[allow(clippy::too_many_arguments)]

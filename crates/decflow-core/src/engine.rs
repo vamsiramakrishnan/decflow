@@ -154,7 +154,7 @@ pub fn run_domain_pack(
 
         let res = provider.decide(&DecisionRequest {
             model: pack.model.clone(),
-            input: ledger.render_for_model(),
+            input: ledger.render_input(),
             questions,
         })?;
         telemetry.record_decision(&pack.model, &res.usage);

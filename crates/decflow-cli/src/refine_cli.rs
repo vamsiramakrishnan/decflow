@@ -223,7 +223,7 @@ where
     let model = args.model.clone().unwrap_or_else(|| cfg.frontier_model.clone());
     let reply = provider.generate(&FrontierRequest {
         model: model.clone(),
-        input: refine_prompt(check, &wrong, &right, args.candidates),
+        input: refine_prompt(check, &wrong, &right, args.candidates).into(),
         thinking_level: Some(args.thinking.clone()),
         provider: cfg.frontier_provider.clone(),
         base_url: cfg.frontier_url.clone(),

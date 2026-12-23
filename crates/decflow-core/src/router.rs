@@ -5,6 +5,7 @@ use crate::hash::compute_execution_id;
 use crate::hooks::{
     HookAction, HookChain, HookContext, HookEventKind, HookHandler, StaticHookHandler,
 };
+use crate::input::{Image, Input};
 use crate::ledger::{DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, UNABLE_TO_DETERMINE};
 use crate::provider::{
     Criteria, DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
@@ -282,11 +283,17 @@ pub fn replay_router_with_hooks(
 /// Logs written before `trust` was recorded get the least trust the event kind can carry:
 /// tool output, and routers that may relay it, are untrusted; other results are model-written.
 fn logged_evidence(ev: &SessionEvent, default_source: &str) -> Option<EvidenceItem> {
+    let images: Vec<Image> = ev
+        .payload
+        .get("images")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
     let text = ev
         .payload
         .get("evidence")
         .or_else(|| ev.payload.get("text"))
-        .and_then(|v| v.as_str())?;
+        .and_then(|v| v.as_str())
+        .or(if images.is_empty() { None } else { Some("") })?;
     let source = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(default_source);
     let trust = ev
         .payload
@@ -297,7 +304,7 @@ fn logged_evidence(ev: &SessionEvent, default_source: &str) -> Option<EvidenceIt
             "self_recurse_completed" if !source.starts_with("self_recurse:router:") => EvidenceTrust::ModelDerived,
             _ => EvidenceTrust::ExternalUntrusted,
         });
-    Some(EvidenceItem::new(source, text).with_trust(trust))
+    Some(EvidenceItem::new(source, text).with_images(images).with_trust(trust))
 }
 
 /// Escalations of tool output this event records, as they appear in `RouterResult::escalated`.
@@ -678,11 +685,8 @@ fn run_router_tracked(
         }
 
         // Prefix-stable prompt: immutable Lane 1/Lane 2 first, tiny dynamic router tail last.
-        let stable_input = format!(
-            "{}\n\nROUTER_GOAL: {}\nROUTER_EXECUTED: {hist_str}",
-            ledger.render_for_model(),
-            pack.goal
-        );
+        let mut stable_input = ledger.render_input();
+        stable_input.push_text(&format!("\n\nROUTER_GOAL: {}\nROUTER_EXECUTED: {hist_str}", pack.goal));
         let res = ctx.decision.decide(&DecisionRequest {
             model: pack.decision_model.clone(),
             input: stable_input,
@@ -949,12 +953,8 @@ fn verify_tool_preconditions(
     if questions.is_empty() {
         return Ok(PreconditionOutcome { missing: Vec::new(), scores: BTreeMap::new(), min_score: None });
     }
-    let input = format!(
-        "{}\n\nCANDIDATE_TOOL: {}\nROUTER_GOAL: {}",
-        ledger.render_for_model(),
-        tool.id,
-        pack.goal
-    );
+    let mut input = ledger.render_input();
+    input.push_text(&format!("\n\nCANDIDATE_TOOL: {}\nROUTER_GOAL: {}", tool.id, pack.goal));
     let res = ctx.decision.decide(&DecisionRequest {
         model: pack.decision_model.clone(),
         input,
@@ -1002,6 +1002,7 @@ fn finalize_tool_output(
     let mut withheld: Option<&str> = None;
     let mut evidence_opt = out.evidence;
     let mut out_resolved = out.resolved;
+    let mut images = out.images;
     let is_agent = tool.kind == ToolKind::CodingAgent;
     let src = format!(
         "{}:{}",
@@ -1015,13 +1016,17 @@ fn finalize_tool_output(
         Some(&tool.transport),
         tool.mutating,
     ) {
+        let mut payload = json!({"evidence": evidence_opt, "resolved": out_resolved, "args": args});
+        if !images.is_empty() {
+            payload["images"] = json!(images);
+        }
         let hctx = HookContext::new(
             HookEventKind::PostToolCall,
             Some(tool.id.clone()),
             Some(tool.transport.clone()),
             tool.mutating,
             Some(exec_id.to_string()),
-            json!({"evidence": evidence_opt, "resolved": out_resolved, "args": args}),
+            payload,
             env.clone(),
         );
         let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
@@ -1040,6 +1045,9 @@ fn finalize_tool_output(
                 ledger.log(ev.clone());
                 // The reviewer needs the flagged output. It is kept in the session log only.
                 ev["withheld_output"] = json!({"evidence": evidence_opt, "resolved": out_resolved});
+                if !images.is_empty() {
+                    ev["withheld_output"]["images"] = json!(images);
+                }
                 let _ = record(ctx, ledger, "hook_escalated", ev);
                 withheld = Some("escalated");
             }
@@ -1047,6 +1055,9 @@ fn finalize_tool_output(
                 if let Some(mp) = hdec.modified_payload {
                     if let Some(ev_txt) = mp.get("evidence").and_then(|v| v.as_str()) {
                         evidence_opt = Some(ev_txt.to_string());
+                    }
+                    if let Some(new) = mp.get("images").and_then(|v| serde_json::from_value(v.clone()).ok()) {
+                        images = new;
                     }
                     if let Some(Value::Object(rmap)) = mp.get("resolved") {
                         out_resolved = rmap.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -1058,6 +1069,7 @@ fn finalize_tool_output(
 
     if withheld.is_some() {
         evidence_opt = None;
+        images.clear();
         out_resolved.clear();
     }
     if !out_resolved.is_empty() {
@@ -1066,10 +1078,11 @@ fn finalize_tool_output(
     for (k, v) in &out_resolved {
         st.resolved.insert(k.clone(), v.clone());
     }
-    if let Some(text) = &evidence_opt {
-        ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text.clone()).with_hint(tool.id.clone()));
+    if evidence_opt.is_some() || !images.is_empty() {
+        let text = evidence_opt.clone().unwrap_or_default();
+        ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text).with_images(images.clone()).with_hint(tool.id.clone()));
     }
-    let _ = record(ctx, ledger, "tool_completed", json!({
+    let mut done = json!({
         "tool": tool.id,
         "transport": tool.transport,
         "is_agent": is_agent,
@@ -1081,7 +1094,11 @@ fn finalize_tool_output(
         "evidence": evidence_opt,
         "resolved": out_resolved,
         "withheld": withheld,
-    }));
+    });
+    if !images.is_empty() {
+        done["images"] = json!(images);
+    }
+    let _ = record(ctx, ledger, "tool_completed", done);
     if withheld == Some("escalated") {
         Flow::Stop
     } else {
@@ -1577,6 +1594,9 @@ fn execute_single_tool(
                     (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, EvidenceTrust::ModelDerived, sub_res.telemetry)
                 }
                 NodeRef::Domain(dom_pack) => {
+                    if ledger.has_images() {
+                        return Err(ProviderError::Tool(tool.id.clone(), "domain packs read text only, and the ledger holds pictures".into()));
+                    }
                     let raw = ledger.render_for_model();
                     let noop_oracle = |_ax: &AxisSpec| UNABLE_TO_DETERMINE.to_string();
                     let sub_res = run_domain_pack(&dom_pack, input_id, &raw, ctx.decision, &noop_oracle)?;
@@ -1640,7 +1660,8 @@ fn execute_single_tool(
                 "Synthesize a concise, grounded summary using ONLY the evidence below. Do not invent facts.",
             );
             let target_model = tool.model.as_deref().unwrap_or(&pack.frontier_model);
-            let full_prompt = format!("{prompt_tmpl}\n\n{}", ledger.render_for_model());
+            let mut full_prompt = Input::from(format!("{prompt_tmpl}\n\n"));
+            full_prompt.append(ledger.render_input());
             let fresp = ctx.frontier.generate(&FrontierRequest {
                 model: target_model.to_string(),
                 input: full_prompt,
@@ -1778,6 +1799,7 @@ mod tests {
             *self.last_env_arg.borrow_mut() = env.args.get("env").and_then(|v| v.as_str()).map(|s| s.to_string());
             Ok(ToolOutput {
                 evidence: Some("shortfall=720000".into()),
+                images: Vec::new(),
                 resolved: BTreeMap::new(),
             })
         }

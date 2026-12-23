@@ -219,6 +219,7 @@ impl ToolExecutor for DryRunEvalExecutor {
             .unwrap_or_else(|| format!("(dry-run) executed {}", tool.id));
         Ok(ToolOutput {
             evidence: Some(ev),
+            images: Vec::new(),
             resolved: BTreeMap::from([(format!("ran_{}", tool.id), json!(true))]),
         })
     }

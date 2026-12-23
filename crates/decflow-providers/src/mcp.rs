@@ -100,7 +100,7 @@ pub fn run_mcp_tool_pooled(
     if let Some(sc) = res.get("structuredContent") {
         resolved.insert("mcp_structured".into(), sc.clone());
     }
-    Ok(ToolOutput { evidence, resolved })
+    Ok(ToolOutput { evidence, images: Vec::new(), resolved })
 }
 
 fn attach_stateless_meta(params: &mut Value) {

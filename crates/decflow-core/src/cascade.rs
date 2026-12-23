@@ -2,6 +2,7 @@ use crate::chunker::{
     chunk_evidence_items_overlap, group_chunks_balanced, select_neighbor_window,
 };
 use crate::facts::{apply_rules, Facts, RuleOutcome};
+use crate::input::Input;
 use crate::ledger::{lane1_heading, safe_source_label, wrap_by_trust, EvidenceItem, EvidenceTrust, ProvenanceLedger};
 use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, top_margin};
 use crate::provider::{
@@ -122,7 +123,7 @@ pub fn run_cascade(
 
         let req = DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: ledger.render_for_model(),
+            input: ledger.render_input(),
             questions,
         };
         let res = decision_provider.decide(&req)?;
@@ -247,16 +248,15 @@ pub fn run_cascade(
 
     if !flagged.is_empty() {
         let (context_text, was_sliced) = if bypassed {
-            let full = ledger.render_for_model();
-            raw_chars = full.chars().count();
             sent_chars = raw_chars;
-            (full, false)
+            (ledger.render_input(), false)
         } else {
             let (sliced, rc, sc, ws) =
                 slice_evidence(ledger, &flagged, &check_map, cfg, decision_provider, &mut telemetry)?;
             raw_chars = rc;
             sent_chars = sc;
-            (sliced, ws)
+            // Slicing drops text no check needs. Pictures cannot be cut that way, so all are kept.
+            (if ws { Input::from(sliced) } else { ledger.render_input() }, ws)
         };
 
         let mut hyp_lines = Vec::with_capacity(flagged.len());
@@ -281,10 +281,9 @@ pub fn run_cascade(
             ""
         };
         let allowed_desc = build_allowed_labels_block(&flagged, &check_map);
-        let prompt = format!(
-            "{preamble}\n\n{slice_guard}{allowed_desc}\nEXCERPTS:\n{context_text}\n\nCHECKS:\n{{\n{}\n}}\n\nOutput ONLY valid JSON.",
-            hyp_lines.join("\n")
-        );
+        let mut prompt = Input::from(format!("{preamble}\n\n{slice_guard}{allowed_desc}\nEXCERPTS:\n"));
+        prompt.append(context_text);
+        prompt.push_text(&format!("\n\nCHECKS:\n{{\n{}\n}}\n\nOutput ONLY valid JSON.", hyp_lines.join("\n")));
 
         let fresp = frontier_provider.generate(&FrontierRequest {
             model: cfg.frontier_model.clone(),
@@ -659,7 +658,7 @@ fn slice_evidence(
     let raw_ev_chars = ledger.total_evidence_chars();
     let full = ledger.render_for_model();
 
-    if !cfg.slice_chunks || raw_ev_chars <= cfg.slice_min_chars || chunks.len() <= 3 {
+    if !cfg.slice_chunks || ledger.has_images() || raw_ev_chars <= cfg.slice_min_chars || chunks.len() <= 3 {
         let len = full.chars().count();
         return Ok((full, len, len, false));
     }
@@ -716,7 +715,7 @@ fn slice_evidence(
             }
             let res = decision_provider.decide(&DecisionRequest {
                 model: cfg.decision_model.clone(),
-                input: coarse_input.clone(),
+                input: coarse_input.clone().into(),
                 questions,
             })?;
             telemetry.record_decision(&cfg.decision_model, &res.usage);
@@ -782,7 +781,7 @@ fn slice_evidence(
         }
         let res = decision_provider.decide(&DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: coarse_input,
+            input: coarse_input.into(),
             questions,
         })?;
         telemetry.record_decision(&cfg.decision_model, &res.usage);
@@ -1015,7 +1014,7 @@ fn score_fine_batch_raw(
         }
         let res = decision_provider.decide(&DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: fine_input.clone(),
+            input: fine_input.clone().into(),
             questions,
         })?;
         telemetry.record_decision(&cfg.decision_model, &res.usage);
@@ -1244,7 +1243,7 @@ mod tests {
         struct CaptureFront { seen: RefCell<String> }
         impl FrontierProvider for CaptureFront {
             fn generate(&self, req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
-                *self.seen.borrow_mut() = req.input.clone();
+                *self.seen.borrow_mut() = req.input.text();
                 Ok(FrontierResponse {
                     text: r#"{"common":"yes","rare":"yes"}"#.into(),
                     usage: ApiUsage::default(),
@@ -1464,7 +1463,7 @@ mod tests {
         }
         impl FrontierProvider for CaptureFront {
             fn generate(&self, req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
-                *self.seen.borrow_mut() = req.input.clone();
+                *self.seen.borrow_mut() = req.input.text();
                 Ok(FrontierResponse {
                     text: r#"{"audit":"yes"}"#.into(),
                     usage: ApiUsage::default(),
