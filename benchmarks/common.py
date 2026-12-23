@@ -23,12 +23,15 @@ RESULTS_DIR = ROOT / "results"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
+# Standard paid tier, USD per 1M tokens (input, output including thinking).
+# Read from https://ai.google.dev/gemini-api/docs/pricing on 2026-12-23. Results recorded before
+# that date, and `model_pricing` in the Rust crate, use older rates for the gemini-4 models.
 PRICING = {
     "gemini-decision-2": (0.10, 0.00),
-    "gemini-4-hydrogen": (0.50, 2.50),
-    "gemini-4-helium": (1.00, 5.00),
-    "gemini-4-neon": (1.50, 7.50),
-    "gemini-4-carbon": (3.00, 15.00),
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-4-helium": (1.50, 7.50),
+    "gemini-4-neon": (3.00, 15.00),
+    "gemini-4-carbon": (4.00, 20.00),
 }
 
 BASE_URL = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com").rstrip("/")
@@ -49,46 +52,47 @@ def _cache_path(kind: str, payload: dict) -> Path:
     return p
 
 
+def _send(url: str, body: bytes) -> bytes:
+    headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        return resp.read()
+
+
+def post_with_retry(path: str, payload: dict, retries: int = 3, send=_send, on_error=None) -> tuple[dict, float]:
+    """POST without a cache. Returns the reply and the seconds the successful attempt took.
+
+    `send(url, body)` can be replaced, for example to reuse a connection. `on_error(status, text)`
+    is told about every failed attempt, so that rate limits are not hidden by the retries.
+    """
+    url = f"{BASE_URL}{path}"
+    body = json.dumps(payload).encode("utf-8")
+    for attempt in range(retries):
+        t0 = time.perf_counter()
+        try:
+            raw = json.loads(send(url, body).decode("utf-8"))
+            return raw, time.perf_counter() - t0
+        except urllib.error.HTTPError as e:
+            err: Exception = RuntimeError(f"HTTP {e.code} {path}: {e.read().decode('utf-8', errors='replace')[:400]}")
+            status, retryable = e.code, e.code in (429, 500, 502, 503, 504)
+        except Exception as e:
+            err, status, retryable = e, 0, True
+        if on_error:
+            on_error(status, str(err))
+        if not retryable or attempt + 1 == retries:
+            raise err
+        time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError("retries must be at least 1")
+
+
 def _post_cached(kind: str, path: str, payload: dict, retries: int = 3) -> tuple[dict, float, bool]:
     cp = _cache_path(kind, payload)
     if cp.exists():
         entry = json.loads(cp.read_text())
         return entry["response"], float(entry.get("elapsed_s", 0.0)), True
-
-    url = f"{BASE_URL}{path}"
-    body = json.dumps(payload).encode("utf-8")
-    last_err = None
-    for attempt in range(retries):
-        req = urllib.request.Request(
-            url,
-            data=body,
-            headers={
-                "x-goog-api-key": _api_key(),
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        t0 = time.perf_counter()
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-            elapsed = time.perf_counter() - t0
-            cp.write_text(json.dumps({"response": raw, "elapsed_s": elapsed}))
-            return raw, elapsed, False
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="replace")[:400]
-            last_err = RuntimeError(f"HTTP {e.code} {path}: {err_body}")
-            if e.code in (429, 500, 502, 503, 504) and attempt + 1 < retries:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            raise last_err
-        except Exception as e:
-            last_err = e
-            if attempt + 1 < retries:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            raise last_err
-    raise RuntimeError(f"failed after {retries} retries: {last_err}")
+    raw, elapsed = post_with_retry(path, payload, retries)
+    cp.write_text(json.dumps({"response": raw, "elapsed_s": elapsed}))
+    return raw, elapsed, False
 
 
 def decide(input_text: str, questions: dict, model: str = "gemini-decision-2") -> tuple[dict, dict, float, bool]:
