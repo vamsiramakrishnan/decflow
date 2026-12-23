@@ -593,14 +593,13 @@ fn dag_blocks_branches_that_depend_on_an_unresolved_node() {
     let src = String::from("name='d'\n")
         + &node("root", "uncertain", "{}")
         + &node("if_yes", "k1", "{root='yes'}")
-        + &node("if_marker", "k2", "{root='unresolved'}")
         + &node("nested", "k3", "{if_yes='yes'}")
         + &node("known", "k4", "{}")
         + &node("not_taken", "k5", "{known='yes', root='yes'}");
     let dag: DagPack = parse_pack(&src, "toml").unwrap();
     let r = run_dag(&dag, &mut ProvenanceLedger::new(), &Dec::new(&[]), &Front("{}")).unwrap();
     assert_eq!(r.unresolved, ["root"]);
-    assert_eq!(r.blocked, ["if_marker", "if_yes", "nested"]);
+    assert_eq!(r.blocked, ["if_yes", "nested"]);
     assert_eq!(r.skipped, ["not_taken"], "`known` is a definite no, so this branch is decided");
     assert_eq!(r.outcomes.keys().collect::<Vec<_>>(), ["known", "root"]);
 }

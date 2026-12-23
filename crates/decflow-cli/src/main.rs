@@ -6,19 +6,18 @@ mod refine_cli;
 mod inline_ui;
 mod serve;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
 use decflow_core::{
-    binary_normalized_entropy, normalized_entropy, parse_node_pack, parse_pack, replay_router,
-    replay_router_with_hooks, run_cascade, run_dag, run_domain_pack, run_router_ctx, top_margin,
-    A2aPeerRef, AcpHarnessRef, AxisSpec, CascadePack, ConfigOverrides, DagPack, DecisionAnswer,
-    DecisionProvider, DecisionQuestion, DecisionRequest, DomainPackSpec, HookChain, HookPolicyPack,
-    HookSpec, McpServerRef, NodeLoader, NodeRef, ProvenanceLedger, ProviderError, RouterPack,
-    RuntimeContext, SessionRecorder, SessionStore, Telemetry, DELEGATE_PROTOCOL, HOOK_PROTOCOL,
-    UNABLE_TO_DETERMINE,
+    binary_normalized_entropy, normalized_entropy, pack_schema, parse_node_pack, parse_pack,
+    replay_router, replay_router_with_hooks, run_cascade, run_dag, run_domain_pack, run_router_ctx,
+    top_margin, A2aPeerRef, AcpHarnessRef, AxisSpec, ConfigOverrides, DecisionAnswer,
+    DecisionProvider, DecisionQuestion, DecisionRequest, HookBackend, HookChain, HookPolicyPack, HookSpec,
+    McpServerRef, NodeLoader, NodeRef, ProvenanceLedger, ProviderError, RuntimeContext,
+    SessionRecorder, SessionStore, Telemetry, DELEGATE_PROTOCOL, HOOK_PROTOCOL, UNABLE_TO_DETERMINE,
 };
 use decflow_providers::{
-    fetch_agent_card, list_mcp_tools, CompositeExecutor, CompositeHookHandler, ConfigStore,
+    fetch_agent_card, list_mcp_tools, load_guard, CompositeExecutor, CompositeHookHandler, ConfigStore,
     GeminiProvider, HostRpcCallback, JsonlSessionStore, MultiFrontierProvider, VcrMode,
     VcrProvider,
 };
@@ -362,8 +361,16 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Print machine-readable wire/pack/hook/config schemas for coding agents.
-    Schema,
+    /// Find mistakes in a pack, and in the packs its tools and hooks call, without calling a model.
+    Check {
+        #[arg(long)]
+        pack: PathBuf,
+    },
+    /// Print machine-readable wire/hook/config contracts, or the JSON Schema of one pack kind.
+    Schema {
+        #[arg(value_parser = ["cascade", "dag", "router", "domain"])]
+        pack: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -500,25 +507,22 @@ struct FsNodeLoader {
 
 impl NodeLoader for FsNodeLoader {
     fn load_node(&self, rel: &str) -> Result<NodeRef, ProviderError> {
-        let p = Path::new(rel);
-        let full = if p.is_absolute() { p.to_path_buf() } else { self.base_dir.join(p) };
-        let raw = fs::read_to_string(&full)
-            .map_err(|e| ProviderError::Tool("node_loader".into(), format!("reading {}: {e}", full.display())))?;
-        let ext = full.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-        parse_node_pack(&raw, ext)
-            .map_err(|e| ProviderError::Tool("node_loader".into(), format!("{}: {e}", full.display())))
+        load_pack(&self.base_dir.join(rel)).map_err(|e| ProviderError::Tool("node_loader".into(), format!("{e:#}")))
     }
 }
 
-fn load_toml_or_json<T: for<'de> serde::Deserialize<'de>>(path: &Path) -> Result<T> {
-    let raw = fs::read_to_string(path).with_context(|| format!("reading pack {}", path.display()))?;
+fn read_file<T>(path: &Path, parse: fn(&str, &str) -> Result<T, String>) -> Result<T> {
+    let raw = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-    parse_pack(&raw, ext).map_err(|e| anyhow!("{}: {e}", path.display()))
+    parse(&raw, ext).map_err(|e| anyhow!("{}: {e}", path.display()))
+}
+
+fn load_pack(path: &Path) -> Result<NodeRef> {
+    read_file(path, parse_node_pack)
 }
 
 fn load_hooks_file(path: &Path) -> Result<Vec<HookSpec>> {
-    let pol: HookPolicyPack = load_toml_or_json(path)?;
-    Ok(pol.hooks)
+    Ok(read_file::<HookPolicyPack>(path, parse_pack)?.hooks)
 }
 
 fn make_ledger(inputs: &[String], attest_pairs: &[String]) -> Result<(String, ProvenanceLedger)> {
@@ -614,7 +618,7 @@ fn exec_cascade(
     vcr_dir: PathBuf,
     progress: bool,
 ) -> Result<Value> {
-    let mut pack: CascadePack = load_toml_or_json(pack_path)?;
+    let NodeRef::Cascade(mut pack) = load_pack(pack_path)? else { bail!("{} is not a cascade pack", pack_path.display()) };
     if let Some(m) = f_model { pack.config.frontier_model = m; }
     if f_provider.is_some() { pack.config.frontier_provider = f_provider.clone(); }
     if f_url.is_some() { pack.config.frontier_url = f_url.clone(); }
@@ -651,7 +655,7 @@ fn exec_dag(
     vcr_dir: PathBuf,
     progress: bool,
 ) -> Result<Value> {
-    let mut pack: DagPack = load_toml_or_json(pack_path)?;
+    let NodeRef::Dag(mut pack) = load_pack(pack_path)? else { bail!("{} is not a dag pack", pack_path.display()) };
     if let Some(m) = f_model { pack.config.frontier_model = m; }
     if f_provider.is_some() { pack.config.frontier_provider = f_provider.clone(); }
     if f_url.is_some() { pack.config.frontier_url = f_url.clone(); }
@@ -697,7 +701,7 @@ fn exec_route(
     vcr_dir: PathBuf,
     progress: bool,
 ) -> Result<Value> {
-    let mut pack: RouterPack = load_toml_or_json(pack_path)?;
+    let NodeRef::Router(mut pack) = load_pack(pack_path)? else { bail!("{} is not a router pack", pack_path.display()) };
     if let Some(g) = goal_override { pack.goal = g; }
     if let Some(m) = f_model { pack.frontier_model = m; }
     if f_provider.is_some() { pack.frontier_provider = f_provider.clone(); }
@@ -763,7 +767,7 @@ fn exec_route(
 }
 
 fn exec_run(pack_path: &Path, inputs: &[String], attest: &[String], session_opt: Option<String>, verbose: bool) -> Result<Value> {
-    let pack: DomainPackSpec = load_toml_or_json(pack_path)?;
+    let NodeRef::Domain(pack) = load_pack(pack_path)? else { bail!("{} is not a domain pack", pack_path.display()) };
     let (id, ledger) = make_ledger(inputs, attest)?;
     if ledger.has_images() {
         return Err(anyhow!("domain packs read text only; use a cascade or router pack for pictures"));
@@ -845,6 +849,42 @@ fn build_schema() -> Value {
         "mcp_modes": ["auto", "stateless (2026-07-28)", "legacy (2025-11-25)"],
         "serve_methods": ["initialize", "status", "schema", "config/resolve", "config/get", "config/set", "decide", "cascade", "dag", "route", "replay", "run"],
     })
+}
+
+/// Check a pack and every pack that its tools and hooks can reach.
+fn exec_check(path: &Path) -> Result<Value> {
+    let base = path.parent().unwrap_or(Path::new(""));
+    let mut todo = vec![(path.to_path_buf(), Vec::new())];
+    let mut packs = BTreeMap::new();
+    while let Some((file, mut callers)) = todo.pop() {
+        let node = load_pack(&file)?;
+        packs.insert(file.clone(), node.kind_str());
+        if callers.iter().any(|c| c == node.name()) {
+            bail!("{}: pack '{}' ends up calling itself", file.display(), node.name());
+        }
+        callers.push(node.name().to_string());
+        let NodeRef::Router(router) = node else { continue };
+        for hook in router.hooks {
+            if let HookBackend::DecisionPack { pack, pass_if_all, deny_if_any, escalate_if_any, .. } = hook.backend {
+                let guard = base.join(pack);
+                load_guard(&guard, &[pass_if_all, deny_if_any, escalate_if_any].concat())
+                    .map_err(|e| anyhow!("{}: hook '{}': {e}", file.display(), hook.id))?;
+                packs.insert(guard, "cascade");
+            }
+        }
+        for tool in router.tools {
+            if let Some(field) = tool.missing_field() {
+                bail!("{}: tool '{}' needs `{field}`", file.display(), tool.id);
+            }
+            if let Some(called) = tool.called_pack() {
+                if callers.len() > router.max_recurse_depth {
+                    bail!("{}: tool '{}' goes deeper than max_recurse_depth", file.display(), tool.id);
+                }
+                todo.push((base.join(called), callers.clone()));
+            }
+        }
+    }
+    Ok(json!({"ok": true, "packs": packs}))
 }
 
 fn round4(x: f64) -> f64 { (x * 10000.0).round() / 10000.0 }
@@ -1162,7 +1202,9 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&json!({"ok": required_ok, "checks": checks}))?);
             if !required_ok { std::process::exit(1); }
         }
-        Cmd::Schema => { println!("{}", serde_json::to_string_pretty(&build_schema())?); }
+        Cmd::Check { pack } => { println!("{}", serde_json::to_string_pretty(&exec_check(&pack)?)?); }
+        Cmd::Schema { pack: Some(kind) } => { println!("{}", serde_json::to_string_pretty(&pack_schema(&kind))?); }
+        Cmd::Schema { pack: None } => { println!("{}", serde_json::to_string_pretty(&build_schema())?); }
     }
     Ok(())
 }

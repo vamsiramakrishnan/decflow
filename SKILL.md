@@ -1,11 +1,11 @@
 ---
 name: decflow
-description: Run the native Rust decflow decision-model harness (`ask`, `chat`, `config`, `profile`, `init`, `decide`, `cascade`, `dag`, `route`, `replay`, `eval`, `calibrate`, `run`, `mcp`, `a2a`, `acp`, `serve`, `sessions`, `status`, `doctor`, `schema`) with shell-first interactive config, multi-LLM routing (Gemini, OpenAI/Ollama/vLLM, Anthropic), ADK A2A v1.0/v0.3 & MCP Streamable HTTP SSE, dynamic hooks (`--hooks`), closed-set slots, SHA-256 VCR (`--vcr`), multi-input (`-i`), and Lane-2 `--attest`.
+description: Run the native Rust decflow decision-model harness (`ask`, `chat`, `config`, `profile`, `init`, `decide`, `cascade`, `dag`, `route`, `replay`, `eval`, `calibrate`, `run`, `mcp`, `a2a`, `acp`, `serve`, `sessions`, `status`, `doctor`, `check`, `schema`) with shell-first interactive config, multi-LLM routing (Gemini, OpenAI/Ollama/vLLM, Anthropic), ADK A2A v1.0/v0.3 & MCP Streamable HTTP SSE, dynamic hooks (`--hooks`), closed-set slots, SHA-256 VCR (`--vcr`), multi-input (`-i`), and Lane-2 `--attest`.
 ---
 
 # `decflow` Native Decision Harness Skill
 
-Single native Rust binary (`decflow`, `7.73 MiB`, `~3.3–3.9 ms` cold start, Apache-2.0, WASM-ready `decflow-core`).
+Single native Rust binary (`decflow`, `8.61 MiB`, `~3.3–3.9 ms` cold start, Apache-2.0, WASM-ready `decflow-core`).
 
 ```bash
 decflow                                       # launches shell-first interactive REPL on a TTY
@@ -27,6 +27,14 @@ decflow mcp list --url http://127.0.0.1:8080/mcp --mode stateless
 decflow a2a card http://127.0.0.1:8001
 decflow serve --hooks packs/hooks_example.toml
 ```
+
+## Writing a Pack for a New Task
+Write the pack once for each kind of task, not for each input.
+1. Pick the kind. `cascade`: every question is always asked. `dag`: some questions depend on earlier answers. `router`: there are tools to run.
+2. Read its fields with `decflow schema dag` (or `cascade`, `router`, `domain`) and write the file as TOML or JSON.
+3. Fix what `decflow check --pack p.toml` reports. It calls no model.
+   A router pack runs programs: read its `cmd`, `command` and `allow_mutating` before you run one that a model wrote.
+4. Run `decflow eval` on labelled examples. Keep the pack only if it beats a simpler one.
 
 ## Guardrails & Verified Defaults
 - `DelegateEnvelope` (`decflow.delegate.v1`) never contains Lane 3 (`scratchpad`, scores, probabilities, or traces) across `subprocess`, `bash`, `mcp`, `acp`, `a2a`, or hooks (`decflow.hook.v1`).

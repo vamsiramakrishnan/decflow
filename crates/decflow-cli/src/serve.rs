@@ -1,12 +1,11 @@
 use anyhow::{anyhow, Result};
 use decflow_core::{
-    parse_pack, replay_router, replay_router_with_hooks, HookChain, HookContext, HookPolicyPack,
+    replay_router, replay_router_with_hooks, HookChain, HookContext,
     HookSpec, HookVerdict, ProviderError, SessionStore,
 };
 use decflow_providers::{CompositeHookHandler, HostRpcCallback, JsonlSessionStore, VcrMode};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -191,10 +190,7 @@ where
                 let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
                 let mut merged_hooks = default_hooks.clone();
                 if let Some(hp) = params.get("hooks").and_then(|v| v.as_str()) {
-                    let raw = fs::read_to_string(hp)?;
-                    let ext = Path::new(hp).extension().and_then(|e| e.to_str()).unwrap_or("toml");
-                    let pol: HookPolicyPack = parse_pack(&raw, ext).map_err(|e| anyhow!(e))?;
-                    merged_hooks.extend(pol.hooks);
+                    merged_hooks.extend(crate::load_hooks_file(Path::new(hp))?);
                 }
                 exec_route_fn(
                     &pack,
@@ -217,10 +213,7 @@ where
                 let store = JsonlSessionStore::open(sid).map_err(|e| anyhow!(e))?;
                 let events = store.load_all().map_err(|e| anyhow!(e))?;
                 if let Some(hp) = params.get("hooks").and_then(|v| v.as_str()) {
-                    let raw = fs::read_to_string(hp)?;
-                    let ext = Path::new(hp).extension().and_then(|e| e.to_str()).unwrap_or("toml");
-                    let pol: HookPolicyPack = parse_pack(&raw, ext).map_err(|e| anyhow!(e))?;
-                    let chain = HookChain::new(pol.hooks);
+                    let chain = HookChain::new(crate::load_hooks_file(Path::new(hp))?);
                     let handler = CompositeHookHandler::new()
                         .with_base_dir(Path::new(hp).parent().unwrap_or_else(|| Path::new(".")));
                     let rep = replay_router_with_hooks(pack, &events, &chain, &handler);

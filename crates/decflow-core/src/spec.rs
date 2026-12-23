@@ -1,17 +1,20 @@
 use crate::facts::{validate_rules, FactRule};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Declarative spec for a single closed-set check inside `SharedContextCascade` or `decflow cascade`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CheckSpec {
+    /// A yes/no question. The label is `yes` at or above `threshold`, else `no`.
     Noul {
         key: String,
         instructions: String,
         #[serde(default = "default_half")]
         threshold: f64,
     },
+    /// Two yes/no questions that argue for opposite labels. `default_label` if neither holds.
     Bipolar {
         key: String,
         pos_instructions: String,
@@ -29,10 +32,12 @@ pub enum CheckSpec {
         #[serde(default)]
         hint: Option<String>,
     },
+    /// Pick one of several labels. `criteria` maps each label to its meaning.
     PermutedChoice {
         key: String,
         instructions: String,
         criteria: BTreeMap<String, String>,
+        /// Ask with the labels in up to this many different orders and average the answers.
         #[serde(default = "default_orders")]
         n_orders: usize,
         #[serde(default = "default_seed")]
@@ -64,6 +69,8 @@ pub enum CheckSpec {
         criteria: BTreeMap<String, String>,
         /// Fact name to yes/no question.
         facts: BTreeMap<String, String>,
+        /// In any order: rules that can fit the same facts must give the same label. If none fits,
+        /// the check is escalated, unless `escalation_policy` says otherwise.
         rules: Vec<FactRule>,
         /// A fact is true at or above this probability.
         #[serde(default = "default_fact_yes")]
@@ -77,7 +84,7 @@ pub enum CheckSpec {
 }
 
 /// What to do when the rules are settled but the direct answer is a different label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OnDisagreement {
     #[default]
@@ -206,7 +213,8 @@ impl CheckSpec {
 }
 
 /// Configuration for `SharedContextCascade` (empirically validated defaults).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CascadeConfig {
     #[serde(default = "default_decision_model")]
     pub decision_model: String,
@@ -282,8 +290,8 @@ pub struct CascadeConfig {
 }
 
 /// Adaptive per-check rule controlling when a fast answer escalates to the frontier model.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EscalationRule {
     /// Stay on the fast tier unless the fast answer is missing/unresolved.
     Never,
@@ -330,7 +338,8 @@ impl Default for CascadeConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CascadePack {
     pub name: String,
     #[serde(default)]
@@ -342,9 +351,10 @@ pub struct CascadePack {
 
 /// Closed-set typed argument slot extracted inside the SAME batched `gemini-decision-2`
 /// routing call — prevents free-form argument hallucination while avoiding tool-menu blowup.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SlotSpec {
+    /// `values` maps each allowed argument to its meaning.
     Enum {
         instructions: String,
         values: BTreeMap<String, String>,
@@ -360,22 +370,29 @@ pub enum SlotSpec {
 }
 
 /// Declarative tool kinds selectable via closed-set `ToolRouter`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolKind {
+    /// Runs through its `transport`: a program, a bash line, an MCP tool or another agent.
     Tool,
+    /// Runs another pack.
     SelfRecurse,
+    /// The same as `tool`, but counted as an agent call.
     CodingAgent,
+    /// Asks the large model.
     FrontierLlm,
+    /// Ends the run. It also ends by itself once the goal is met or after `max_steps`.
     Stop,
+    /// Ends the run and hands it to a person.
     EscalateHuman,
 }
 
 /// Unified downstream invocation transport behind the single closed-set `ToolSpec` contract.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolTransport {
     /// Direct `shell=false` binary receiving `decflow.delegate.v1` JSON on stdin (default).
+    /// What it prints becomes evidence: plain text, or JSON with `evidence` and `resolved`.
     #[default]
     Subprocess,
     /// Local `/bin/bash -c <command>` receiving `DelegateEnvelope` on stdin and `DECFLOW_INPUT_ID`.
@@ -393,7 +410,8 @@ pub enum ToolTransport {
 /// Closed-set precondition / required-input declaration verified in Stage 2 of `ToolRouter`
 /// (separates intent matching from grounded argument availability so the harness never
 /// fabricates missing arguments or over-dispatches on underspecified requests).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RequiredInputSpec {
     pub name: String,
     #[serde(default)]
@@ -441,18 +459,22 @@ pub fn required_inputs_from_json_schema(schema: &serde_json::Value) -> Vec<Requi
 
 /// Declarative `ToolSpec` — unified contract across local tools, bash, MCP, ACP, A2A,
 /// recursive subgraphs (`Cascade`/`Router`/`Domain`/`Dag`), and frontier LLM leaves.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ToolSpec {
     pub id: String,
     pub description: String,
     pub kind: ToolKind,
     #[serde(default)]
     pub transport: ToolTransport,
+    /// Taken from the pack's `budget`. A tool that costs more than is left is not offered.
     #[serde(default = "default_one")]
     pub cost: f64,
+    /// Changes something outside decflow. Hidden unless the pack, `--allow-mutating` or your settings
+    /// allow it.
     #[serde(default)]
     pub mutating: bool,
-    /// Required safety choice for crash-resume durability (like libfx).
+    /// Safe to run twice. If a session crashes during any other tool, `--resume` does not repeat it.
     #[serde(default = "default_true")]
     pub idempotent: bool,
     #[serde(default)]
@@ -475,7 +497,7 @@ pub struct ToolSpec {
     /// MCP handshake mode: `"auto"` (default), `"stateless"` (2026-07-28), or `"legacy"` (2025-11-25).
     #[serde(default)]
     pub mcp_mode: Option<String>,
-    /// Closed-set typed parameter slots extracted in the same batched decision call.
+    /// Closed-set typed parameter slots extracted in the same batched decision call, passed as `args`.
     #[serde(default)]
     pub slots: BTreeMap<String, SlotSpec>,
     /// Working directory for `subprocess`, `bash`, stdio `mcp`, and `acp` (`session/new`).
@@ -493,7 +515,8 @@ pub struct ToolSpec {
     /// Optional nested `CascadePack` path for `self_recurse` tools (legacy alias for `node_pack`).
     #[serde(default)]
     pub cascade_pack: Option<String>,
-    /// Unified nested subgraph pack path (`CascadePack | RouterPack | DomainPackSpec | DagPack`).
+    /// The pack that a `self_recurse` tool runs, of any kind. The path starts from the folder of the
+    /// pack you run. Its answers become evidence.
     #[serde(default)]
     pub node_pack: Option<String>,
     /// Optional list of tool IDs that must execute before this tool unlocks.
@@ -517,7 +540,8 @@ pub struct ToolSpec {
     /// Optional A2A `contextId` mapped by ADK to a multi-turn session ID.
     #[serde(default)]
     pub a2a_context_id: Option<String>,
-    /// Stage-2 precondition inputs verified to be grounded in Lane 1/Lane 2 before dispatch.
+    /// What the input must contain before this tool may run. This is only checked: the tool reads
+    /// the value from the input itself.
     #[serde(default)]
     pub required_inputs: Vec<RequiredInputSpec>,
     /// Optional holistic single-call cardinality & domain-fit check in Stage 2 (default `false`;
@@ -535,9 +559,12 @@ pub struct ToolSpec {
     pub works_if: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RouterPack {
     pub name: String,
+    #[serde(default)]
+    pub description: String,
     pub goal: String,
     #[serde(default = "default_decision_model")]
     pub decision_model: String,
@@ -575,7 +602,8 @@ pub struct RouterPack {
     /// Default threshold for Stage-2 required-input / exact-fit verification.
     #[serde(default = "default_half")]
     pub precondition_threshold: f64,
-    /// Behavior when Stage-2 preconditions fail: `"escalate_human"` (default) or `"block"`.
+    /// When a required input is missing, `"escalate_human"` (default) ends the run and `"block"` goes
+    /// on without that tool.
     #[serde(default = "default_precond_action")]
     pub precondition_on_missing: String,
     /// Dynamically definable lifecycle hooks (`pre_tool_call`, `on_permission_request`,
@@ -593,7 +621,8 @@ pub struct RouterPack {
 }
 
 /// Asymmetric calibrated gate policy + 3-way VoI thresholds for `RecursiveDecisionEngine`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GatePolicy {
     #[serde(default = "default_aff")]
     pub affirmed_threshold: f64,
@@ -628,15 +657,16 @@ impl Default for GatePolicy {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AxisSpec {
     pub id: String,
+    /// A note for the reader. Nothing uses it.
     #[serde(default)]
     pub family: String,
     #[serde(default)]
-    pub question: String,
-    #[serde(default)]
     pub options: BTreeMap<String, String>,
+    /// The answer is `yes` or `no`. If false, it is one of `options`.
     #[serde(default)]
     pub is_binary: bool,
     #[serde(default)]
@@ -656,7 +686,8 @@ pub struct AxisSpec {
 }
 
 /// Declarative rule expanding child axes when ALL `when` key=value conditions hold.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ExpansionRule {
     pub when: BTreeMap<String, String>,
     #[serde(default)]
@@ -666,7 +697,8 @@ pub struct ExpansionRule {
 }
 
 /// Declarative recursive domain pack (TOML/JSON) runnable with zero Python or Rust glue!
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DomainPackSpec {
     pub name: String,
     #[serde(default)]
@@ -675,6 +707,7 @@ pub struct DomainPackSpec {
     pub model: String,
     #[serde(default)]
     pub policy: GatePolicy,
+    /// The axes to start with. Any other is only asked once a rule opens it.
     pub root_axes: Vec<String>,
     pub axes: Vec<AxisSpec>,
     #[serde(default)]
@@ -683,7 +716,85 @@ pub struct DomainPackSpec {
     pub dependencies: BTreeMap<String, Vec<String>>,
 }
 
+/// Names must differ, and every name in `used` must be one of them.
+pub(crate) fn check_names<'a>(mut names: impl Iterator<Item = &'a str>, mut used: impl Iterator<Item = &'a String>) -> Result<(), String> {
+    let mut known = BTreeSet::new();
+    if let Some(n) = names.find(|n| !known.insert(*n)) {
+        return Err(format!("has two entries named '{n}'"));
+    }
+    match used.find(|u| !known.contains(u.as_str())) {
+        Some(u) => Err(format!("refers to '{u}', which is not one of {known:?}")),
+        None => Ok(()),
+    }
+}
+
+/// Put named items in waves, so that each one comes after those it waits for.
+pub(crate) fn waves<'a>(items: impl Iterator<Item = (&'a str, Vec<&'a String>)> + Clone) -> Result<Vec<Vec<String>>, String> {
+    check_names(items.clone().map(|i| i.0), items.clone().flat_map(|i| i.1))?;
+    let mut left: BTreeMap<&str, Vec<&String>> = items.collect();
+    let mut waves = Vec::new();
+    while !left.is_empty() {
+        let ready = left.iter().filter(|(_, needs)| !needs.iter().any(|n| left.contains_key(n.as_str())));
+        let wave: Vec<String> = ready.map(|(name, _)| name.to_string()).collect();
+        if wave.is_empty() {
+            return Err(format!("has a dependency cycle between {:?}", left.keys()));
+        }
+        left.retain(|name, _| !wave.iter().any(|w| w == name));
+        waves.push(wave);
+    }
+    Ok(waves)
+}
+
+impl CascadeConfig {
+    /// The checks that have settings of their own.
+    pub(crate) fn check_keys(&self) -> impl Iterator<Item = &String> {
+        self.min_confidence.keys().chain(self.escalation_policy.keys())
+    }
+}
+
+impl ToolSpec {
+    /// The pack that a `self_recurse` tool runs.
+    pub fn called_pack(&self) -> Option<&str> {
+        self.node_pack.as_deref().or(self.cascade_pack.as_deref()).filter(|_| self.kind == ToolKind::SelfRecurse)
+    }
+
+    /// The field that this tool lacks and cannot run without, given the built-in transports.
+    pub fn missing_field(&self) -> Option<&'static str> {
+        let (no_cmd, no_url) = (self.cmd.is_empty(), self.url.is_none());
+        match self.kind {
+            ToolKind::SelfRecurse => self.called_pack().is_none().then_some("node_pack"),
+            ToolKind::Tool | ToolKind::CodingAgent => match self.transport {
+                ToolTransport::Subprocess | ToolTransport::Acp => no_cmd.then_some("cmd"),
+                ToolTransport::Bash => self.command.is_none().then_some("command"),
+                ToolTransport::A2a => no_url.then_some("url"),
+                ToolTransport::Mcp => (no_cmd && no_url).then_some("cmd` or `url"),
+            },
+            _ => None,
+        }
+    }
+}
+
+impl RouterPack {
+    pub fn validate(&self) -> Result<(), String> {
+        waves(self.tools.iter().map(|t| (t.id.as_str(), t.requires_tools.iter().collect())))?;
+        self.search.as_ref().map_or(Ok(()), |_| crate::search::Search::new(self).map(drop))
+    }
+}
+
+impl DomainPackSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        let rules = self.rules.iter().flat_map(|r| r.when.keys().chain(&r.open_axes));
+        let dependencies = self.dependencies.iter().flat_map(|(axis, others)| others.iter().chain([axis]));
+        check_names(self.axes.iter().map(|a| a.id.as_str()), self.root_axes.iter().chain(rules).chain(dependencies))
+    }
+}
+
 impl CascadePack {
+    pub fn validate(&self) -> Result<(), String> {
+        self.checks.iter().try_for_each(CheckSpec::validate)?;
+        check_names(self.checks.iter().map(CheckSpec::key), self.config.check_keys())
+    }
+
     /// The same pack with only the named checks, or an error naming one it does not have.
     pub fn only(&self, keys: &[String]) -> Result<CascadePack, String> {
         if let Some(k) = keys.iter().find(|k| !self.checks.iter().any(|c| c.key() == k.as_str())) {
@@ -692,6 +803,7 @@ impl CascadePack {
         let mut pack = self.clone();
         pack.checks.retain(|c| keys.iter().any(|k| k == c.key()));
         pack.config.min_confidence.retain(|k, _| keys.contains(k));
+        pack.config.escalation_policy.retain(|k, _| keys.contains(k));
         Ok(pack)
     }
 }

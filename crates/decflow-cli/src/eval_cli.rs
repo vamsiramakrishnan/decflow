@@ -2,7 +2,7 @@ use crate::dataset::{load_rows, run_rows, Decision, Row};
 use anyhow::{anyhow, bail, Context, Result};
 use decflow_core::{
     calibrate_binary_thresholds, choose_escalation_policy, choose_min_confidence,
-    confusion_summary, paired_bootstrap_macro_f1, parse_node_pack, run_router_ctx,
+    confusion_summary, paired_bootstrap_macro_f1, run_router_ctx,
     sweep_precondition_thresholds, CascadePack, DelegateEnvelope, EvidenceItem, HookChain,
     MemorySessionStore, NodeRef, PolicyChoice, ProvenanceLedger, ProviderError, RouterPack,
     RuntimeContext, ScoredDecision, SessionStore, Telemetry, ThresholdChoice, ToolExecutor,
@@ -39,9 +39,7 @@ pub struct EvalArgs {
 }
 
 pub fn load_eval_pack(path: &Path) -> Result<NodeRef> {
-    let raw = fs::read_to_string(path).with_context(|| format!("reading pack {}", path.display()))?;
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-    let node = parse_node_pack(&raw, ext).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+    let node = crate::load_pack(path)?;
     if !matches!(node, NodeRef::Cascade(_) | NodeRef::Dag(_) | NodeRef::Router(_)) {
         bail!("{}: only cascade, dag, and router packs can be evaluated", path.display());
     }

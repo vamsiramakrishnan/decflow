@@ -1,6 +1,6 @@
 # decflow — Machine-Readable Index
 
-> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `7.73 MiB`, `~3.3–3.9 ms` cold start, WASM-ready core.
+> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `8.61 MiB`, `~3.3–3.9 ms` cold start, WASM-ready core.
 
 - Shell-First Interactive & Config Commands:
   - `decflow` (on TTY) or `decflow chat [--pack <toml>] [--hooks <policy.toml>]` — inline `crossterm` REPL with Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`, `/file`, `/attest`, `/trace`, `/quit`)
@@ -9,7 +9,7 @@
   - `decflow ask <prompt> [-i <file|dir|-|text>]... [--model M] [--provider gemini|openai|anthropic] [--url URL] [--json]`
   - `decflow init <adk|acp|llm|hooks|dag> [-o path.toml]`
 - Core Harness Commands:
-  - `decflow status --json` | `decflow doctor [--live] --json` | `decflow schema`
+  - `decflow status --json` | `decflow doctor [--live] --json` | `decflow schema [cascade|dag|router|domain]` (JSON Schema of a pack) | `decflow check --pack <toml|json>` (finds mistakes without calling a model)
   - `decflow decide [-i ...] --question <q> --options <json> [--vcr off|read|record|auto]`
   - `decflow cascade --pack <toml|json> [-i ...] [--attest k=v] [--frontier-model M] [--frontier-provider P] [--vcr ...]`
   - `decflow dag --pack <toml|json> [-i ...] [--attest k=v] [--vcr ...]`

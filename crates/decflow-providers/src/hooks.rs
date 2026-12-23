@@ -3,8 +3,8 @@ use crate::llm::MultiFrontierProvider;
 use crate::process::run_command_with_timeout;
 use decflow_core::{
     Image,
-    matches_outcome_predicate, parse_pack, run_cascade, CascadePack, CascadeResult, EvidenceItem, EvidenceTrust,
-    HookBackend, HookContext, HookEventKind, HookHandler, HookSpec, HookVerdict, ProvenanceLedger,
+    matches_outcome_predicate, parse_node_pack, run_cascade, CascadePack, CascadeResult, EvidenceItem, EvidenceTrust,
+    HookBackend, HookContext, HookEventKind, HookFailMode, HookHandler, HookSpec, HookVerdict, NodeRef, ProvenanceLedger,
     ProviderError,
 };
 use serde_json::Value;
@@ -90,7 +90,7 @@ impl HookHandler for CompositeHookHandler {
             return custom_fn(hook, ctx);
         }
         match &hook.backend {
-            HookBackend::Allow => Ok(HookVerdict::allow(&hook.id)),
+            HookBackend::Allow {} => Ok(HookVerdict::allow(&hook.id)),
             HookBackend::Deny { reason } => Ok(HookVerdict::deny(
                 &hook.id,
                 reason.clone().unwrap_or_else(|| "denied by hook".into()),
@@ -190,14 +190,13 @@ impl HookHandler for CompositeHookHandler {
                         "decision_pack hook requires a configured provider".into(),
                     ));
                 };
-                let ppath = self.resolve_path(pack);
-                let raw = fs::read_to_string(&ppath).map_err(|e| {
-                    ProviderError::Tool(hook.id.clone(), format!("reading hook pack {}: {e}", ppath.display()))
-                })?;
-                let ext = ppath.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-                let cpack: CascadePack = parse_pack(&raw, ext).map_err(|e| {
-                    ProviderError::Protocol(format!("invalid hook CascadePack {}: {e}", ppath.display()))
-                })?;
+                let conditions = [&pass_if_all[..], deny_if_any, escalate_if_any].concat();
+                let cpack = match load_guard(&self.resolve_path(pack), &conditions) {
+                    Ok(p) => p,
+                    // A broken guard must not open the gate.
+                    Err(e) if hook.on_error == HookFailMode::Defer => return Ok(HookVerdict::deny(&hook.id, e)),
+                    Err(e) => return Err(ProviderError::Protocol(e)),
+                };
                 let mut ledger = build_decision_hook_ledger(ctx);
                 let res = run_cascade(&cpack, &mut ledger, provider.as_ref(), provider.as_ref())?;
                 Ok(decision_pack_verdict(
@@ -211,6 +210,19 @@ impl HookHandler for CompositeHookHandler {
             }
         }
     }
+}
+
+/// Read the pack of a `decision_pack` hook: a cascade with every check that the hook's `conditions` name.
+pub fn load_guard(path: &Path, conditions: &[String]) -> Result<CascadePack, String> {
+    let bad = |e: String| format!("invalid hook pack {}: {e}", path.display());
+    let raw = fs::read_to_string(path).map_err(|e| bad(e.to_string()))?;
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("toml");
+    let NodeRef::Cascade(pack) = parse_node_pack(&raw, ext).map_err(bad)? else {
+        return Err(bad("not a cascade pack".into()));
+    };
+    let keys: Vec<String> = conditions.iter().map(|c| c.split('=').next().unwrap_or(c).trim().into()).collect();
+    pack.only(&keys).map_err(bad)?;
+    Ok(pack)
 }
 
 /// Turn a hook pack's result into a verdict. A check without an answer cannot satisfy any
@@ -317,9 +329,9 @@ fn build_decision_hook_ledger(ctx: &HookContext) -> ProvenanceLedger {
 mod tests {
     use super::*;
     use decflow_core::{
-        ApiUsage, DecisionAnswer, DecisionProvider, DecisionRequest, DecisionResponse,
+        parse_pack, ApiUsage, DecisionAnswer, DecisionProvider, DecisionRequest, DecisionResponse,
         FrontierProvider, FrontierRequest, FrontierResponse, HookAction, HookEventKind,
-        HookFailMode, ToolTransport,
+        ToolTransport,
     };
 
     /// Fast tier: `clear` is a sure yes, everything else is uncertain. Frontier: a fixed reply.
@@ -365,6 +377,15 @@ mod tests {
         }
         assert_eq!(verdict(r#"{"safe":"yes"}"#, &["safe"], &[]), HookAction::Allow);
         assert_eq!(verdict(r#"{"safe":"no"}"#, &["safe"], &[]), HookAction::Defer);
+    }
+
+    #[test]
+    fn a_broken_guard_denies_even_when_told_to_defer() {
+        let hook = "id='g'\non=['pre_tool_call']\non_error='defer'\nbackend={type='decision_pack', pack='missing.toml'}";
+        let env = ProvenanceLedger::new().delegate_envelope("d1", "readonly", &BTreeMap::new());
+        let ctx = HookContext::new(HookEventKind::PreToolCall, Some("t".into()), None, false, None, Value::Null, env);
+        let verdict = CompositeHookHandler::new().invoke(&parse_pack(hook, "toml").unwrap(), &ctx).unwrap();
+        assert_eq!(verdict.action, HookAction::Deny);
     }
 
     #[test]

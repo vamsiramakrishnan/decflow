@@ -3,11 +3,11 @@ use crate::config_cli::{
     interactive_hooks, interactive_mcp, interactive_model, interactive_profile, load_resolved,
 };
 use crate::inline_ui::{print_status_banner, read_prompt_line};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use decflow_core::{
-    build_pack_from_registries, parse_pack, run_router_ctx, ConfigOverrides, EvidenceItem,
-    FrontierProvider, FrontierRequest, HookChain, HookContext, HookPolicyPack, HookSpec,
-    HookVerdict, Image, Input, NodeLoader, ProvenanceLedger, RouterPack, RuntimeContext, SessionRecorder,
+    build_pack_from_registries, run_router_ctx, ConfigOverrides, EvidenceItem,
+    FrontierProvider, FrontierRequest, HookChain, HookContext, HookSpec,
+    HookVerdict, Image, Input, NodeLoader, NodeRef, ProvenanceLedger, RouterPack, RuntimeContext, SessionRecorder,
 };
 use decflow_providers::{
     CompositeExecutor, CompositeHookHandler, HostRpcCallback, JsonlSessionStore,
@@ -222,12 +222,10 @@ pub fn exec_chat(
     let mut history: Vec<String> = Vec::new();
 
     let (cfg_store, _, initial_res) = load_resolved(&flags)?;
-    let explicit_pack: Option<RouterPack> = if let Some(pp) = pack_path {
-        let raw = fs::read_to_string(pp).with_context(|| format!("reading pack {}", pp.display()))?;
-        let ext = pp.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-        Some(parse_pack(&raw, ext).map_err(|e| anyhow!(e))?)
-    } else {
-        None
+    let explicit_pack = match pack_path.map(crate::load_pack).transpose()? {
+        Some(NodeRef::Router(p)) => Some(p),
+        Some(_) => bail!("chat needs a router pack"),
+        None => None,
     };
 
     // Interactive TTY callback for `host_rpc` hooks inside the shell.
@@ -417,10 +415,11 @@ pub fn exec_chat(
             .map(|p| p.to_path_buf())
             .or_else(|| resolved.hooks_file.value.as_ref().map(PathBuf::from));
         if let Some(hp) = &active_hooks_path {
-            if let Ok(raw) = fs::read_to_string(hp) {
-                let ext = hp.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-                if let Ok(pol) = parse_pack::<HookPolicyPack>(&raw, ext) {
-                    hook_specs.extend(pol.hooks);
+            match crate::load_hooks_file(hp) {
+                Ok(hooks) => hook_specs.extend(hooks),
+                Err(e) => {
+                    println!("\n[hooks error, nothing was run: {e:#}]\n");
+                    continue;
                 }
             }
         }

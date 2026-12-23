@@ -78,15 +78,7 @@ pub fn run_cascade(
     frontier_provider: &dyn FrontierProvider,
 ) -> Result<CascadeResult, ProviderError> {
     let cfg = &pack.config;
-    for ch in &pack.checks {
-        ch.validate().map_err(ProviderError::Protocol)?;
-    }
-    if let Some(k) = cfg.min_confidence.keys().find(|k| !pack.checks.iter().any(|c| c.key() == k.as_str())) {
-        return Err(ProviderError::Protocol(format!("min_confidence names '{k}', which is not a check in '{}'", pack.name)));
-    }
-    if let Some(k) = cfg.escalation_policy.keys().find(|k| !pack.checks.iter().any(|c| c.key() == k.as_str())) {
-        return Err(ProviderError::Protocol(format!("escalation_policy names '{k}', which is not a check in '{}'", pack.name)));
-    }
+    pack.validate().map_err(|e| ProviderError::Protocol(format!("pack '{}' {e}", pack.name)))?;
     let mut telemetry = Telemetry::default();
     let raw_ev_chars = ledger.total_evidence_chars();
     let bypassed = cfg.bypass_above_chars.map(|lim| raw_ev_chars > lim).unwrap_or(false);

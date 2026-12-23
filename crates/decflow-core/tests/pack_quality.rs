@@ -153,7 +153,7 @@ fn a_broken_pack_is_rejected_before_any_model_call() {
     }
     let overlap = CONSENT.replace("limited = false, cut = false", "cut = true");
     let typo = format!("[config.min_confidence]\nkk = 0.9\n{YES_NO}");
-    for (checks, why) in [(overlap.as_str(), "same facts"), (typo.as_str(), "not a check")] {
+    for (checks, why) in [(overlap.as_str(), "same facts"), (typo.as_str(), "refers to 'kk'")] {
         let pack: CascadePack = parse_pack(&format!("name='c'\n{checks}"), "toml").unwrap();
         let err = run_cascade(&pack, &mut ProvenanceLedger::new(), &Never, &Large::new("")).unwrap_err().to_string();
         assert!(err.contains(why), "{err}");
@@ -167,11 +167,49 @@ fn min_confidence_escalates_a_less_sure_answer() {
         assert_eq!(r.outcomes["k"].escalated, escalated, "min {min}");
     }
 }
+/// DAG nodes, each a yes/no check. `more` holds the node's other fields.
+fn node(id: &str, more: &str) -> String {
+    format!("[[nodes]]\nid='{id}'\n{more}\n[nodes.check]\nkind='noul'\nkey='{id}'\ninstructions='i'\n")
+}
 #[test]
-fn a_dag_applies_min_confidence_in_the_wave_that_has_the_check() {
-    let src = "name='d'\n[config.min_confidence]\nk2 = 1.1\n[[nodes]]\nid='a'\n[nodes.check]\nkind='noul'\nkey='k1'\ninstructions='i'\n[[nodes]]\nid='b'\ndepends_on=['a']\n[nodes.check]\nkind='noul'\nkey='k2'\ninstructions='i'\n";
-    let dag: DagPack = parse_pack(src, "toml").unwrap();
-    let fast = Fast::new(&[("k1", 1.0), ("k2", 1.0)], &[]);
-    let r = run_dag(&dag, &mut ProvenanceLedger::new(), &fast, &Large::new(r#"{"k2":"yes"}"#)).unwrap();
-    assert_eq!((r.outcomes["a"].escalated, r.outcomes["b"].escalated), (false, true));
+fn a_dag_applies_escalation_settings_in_the_wave_that_has_the_check() {
+    for setting in ["min_confidence]\nb = 1.1", "escalation_policy]\nb = {mode='always'}"] {
+        let src = format!("name='d'\n[config.{setting}\n") + &node("a", "") + &node("b", "depends_on=['a']");
+        let dag: DagPack = parse_pack(&src, "toml").unwrap();
+        let fast = Fast::new(&[("a", 1.0), ("b", 1.0)], &[]);
+        let r = run_dag(&dag, &mut ProvenanceLedger::new(), &fast, &Large::new(r#"{"b":"yes"}"#)).unwrap();
+        assert_eq!((r.outcomes["a"].escalated, r.outcomes["b"].escalated), (false, true), "{setting}");
+    }
+}
+#[test]
+fn dag_nodes_may_share_a_check() {
+    let shared = |id: &str, when: &str| node(id, &format!("when={{a='{when}'}}")).replace(&format!("key='{id}'"), "key='k'");
+    for (when, outcomes, skipped) in [("yes", 3, 0), ("no", 2, 1)] {
+        let dag: DagPack = parse_pack(&(String::from("name='d'\n") + &node("a", "") + &shared("b", "yes") + &shared("c", when)), "toml").unwrap();
+        let r = run_dag(&dag, &mut ProvenanceLedger::new(), &Fast::new(&[("a", 1.0), ("k", 1.0)], &[]), &Large::new("")).unwrap();
+        assert_eq!((r.outcomes.len(), r.skipped.len()), (outcomes, skipped), "c waits for {when}");
+    }
+}
+#[test]
+fn mistakes_in_a_pack_are_found_when_it_is_read() {
+    let dag = |top: &str| format!("name='d'\n{top}\n{}", node("a", ""));
+    for (pack, says) in [
+        (dag("titel='x'"), "unknown field `titel`"),
+        (dag("[config]\nmin_tensoin=1"), "unknown field `min_tensoin`"),
+        (dag("") + "treshold=0.9", "unknown field `treshold`"),
+        (dag("[config.min_confidence]\nb=0.9"), "refers to 'b'"),
+        (dag("") + &node("b", "depends_on=['c']"), "refers to 'c'"),
+        (dag("") + &node("b", "when={a='true'}"), r#"waits for a = 'true', but a is one of ["yes", "no"]"#),
+        (dag("") + &node("a", ""), "two entries named 'a'"),
+        (dag("") + &node("b", "depends_on=['c']") + &node("c", "depends_on=['b']"), r#"dependency cycle between ["b", "c"]"#),
+        (dag("") + &node("b", "").replace("key='b'\ninstructions='i'", "key='a'\ninstructions='j'"), "two questions at once with the same key 'a'"),
+        (format!("name='c'\n{CONSENT}unless = {{ cut = true }}"), "unknown field `unless`"),
+        ("name='r'\ngoal='g'\n[[tools]]\nid='t'\ndescription='d'\nkind='tool'\nrequires_tools=['u']".into(), "refers to 'u'"),
+        ("name='r'\ngoal='g'\n[[tools]]\nid='t'\ndescription='d'\nkind='tool'\nrequires_tools=['t']".into(), r#"dependency cycle between ["t"]"#),
+        ("name='m'\nroot_axes=['x']\naxes=[]".into(), "refers to 'x'"),
+        ("name='m'\nroot_axes=[]\naxes=[]\n[dependencies]\nx=[]".into(), "refers to 'x'"),
+    ] {
+        let error = parse_node_pack(&pack, "toml").err().unwrap_or_default();
+        assert!(error.contains(says), "{pack}\ngave: {error}");
+    }
 }

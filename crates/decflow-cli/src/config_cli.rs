@@ -1,8 +1,8 @@
 use crate::inline_ui::{inline_confirm, inline_input, inline_multi_select, inline_select};
 use anyhow::{anyhow, Result};
 use decflow_core::{
-    parse_pack, replay_router_with_hooks, resolve_config, A2aPeerRef, AcpHarnessRef, ConfigOverrides,
-    DecflowSettings, HookChain, HookPolicyPack, McpServerRef, ResolvedConfig, SessionStore,
+    replay_router_with_hooks, resolve_config, A2aPeerRef, AcpHarnessRef, ConfigOverrides,
+    DecflowSettings, HookChain, McpServerRef, ResolvedConfig, SessionStore,
 };
 use decflow_providers::{
     env_config_overrides, fetch_agent_card, list_mcp_tools, CompositeHookHandler, ConfigStore,
@@ -10,7 +10,6 @@ use decflow_providers::{
 };
 use serde_json::{json, Value};
 use std::env;
-use std::fs;
 use std::path::Path;
 
 pub fn current_workspace() -> String {
@@ -484,10 +483,7 @@ pub fn interactive_hooks(store: &ConfigStore, args: &str) -> Result<()> {
                 .hooks_file
                 .clone()
                 .ok_or_else(|| anyhow!("no hooks_file configured; run `/hooks set <policy.toml>` first"))?;
-            let raw = fs::read_to_string(&hp)?;
-            let ext = Path::new(&hp).extension().and_then(|e| e.to_str()).unwrap_or("toml");
-            let pol: HookPolicyPack = parse_pack(&raw, ext).map_err(|e| anyhow!(e))?;
-            let chain = HookChain::new(pol.hooks);
+            let chain = HookChain::new(crate::load_hooks_file(Path::new(&hp))?);
             let handler = CompositeHookHandler::new()
                 .with_base_dir(Path::new(&hp).parent().unwrap_or_else(|| Path::new(".")));
             let sstore = JsonlSessionStore::open(&sid).map_err(|e| anyhow!(e))?;

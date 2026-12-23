@@ -1,9 +1,11 @@
-use crate::dag::DagPack;
+use crate::dag::{compile_dag, DagPack};
 use crate::hooks::{HookChain, HookHandler};
 use crate::provider::{DecisionProvider, FrontierProvider, ProviderError, ToolExecutor};
 use crate::session::SessionRecorder;
 use crate::spec::{parse_pack, CascadePack, DomainPackSpec, RouterPack};
+use schemars::{schema_for, Schema};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// Unified typed subgraph reference for hierarchical recursion (`ToolKind::SelfRecurse`).
@@ -36,34 +38,49 @@ impl NodeRef {
             NodeRef::Dag(_) => "dag",
         }
     }
+
+    fn validate(&self) -> Result<(), String> {
+        match self {
+            NodeRef::Cascade(p) => p.validate(),
+            NodeRef::Router(p) => p.validate(),
+            NodeRef::Domain(p) => p.validate(),
+            NodeRef::Dag(p) => compile_dag(p).map(drop),
+        }
+    }
 }
 
-/// Auto-detect and parse any pack TOML/JSON into a `NodeRef`.
+/// JSON Schema of one pack kind, made from the types that read it.
+pub fn pack_schema(kind: &str) -> Option<Schema> {
+    Some(match kind {
+        "cascade" => schema_for!(CascadePack),
+        "dag" => schema_for!(DagPack),
+        "router" => schema_for!(RouterPack),
+        "domain" => schema_for!(DomainPackSpec),
+        _ => return None,
+    })
+}
+
+/// Auto-detect and parse any pack TOML/JSON into a `NodeRef`, and find mistakes in it.
 /// Supports explicit `pack_kind` tag OR structural inference (`tools` -> Router,
 /// `nodes` -> Dag, `checks` -> Cascade, `axes` -> Domain).
 pub fn parse_node_pack(content: &str, hint_ext: &str) -> Result<NodeRef, String> {
-    if let Ok(tagged) = parse_pack::<NodeRef>(content, hint_ext) {
-        return Ok(tagged);
-    }
-    let val: serde_json::Value = if hint_ext.eq_ignore_ascii_case("json")
-        || content.trim_start().starts_with('{')
-    {
-        serde_json::from_str(content).map_err(|e| format!("JSON parse error: {e}"))?
-    } else {
-        toml::from_str(content).map_err(|e| format!("TOML parse error: {e}"))?
-    };
-    let obj = val.as_object().ok_or_else(|| "pack root must be an object/table".to_string())?;
-    if obj.contains_key("tools") {
-        parse_pack::<RouterPack>(content, hint_ext).map(NodeRef::Router)
-    } else if obj.contains_key("nodes") {
-        parse_pack::<DagPack>(content, hint_ext).map(NodeRef::Dag)
-    } else if obj.contains_key("checks") {
-        parse_pack::<CascadePack>(content, hint_ext).map(NodeRef::Cascade)
-    } else if obj.contains_key("axes") {
-        parse_pack::<DomainPackSpec>(content, hint_ext).map(NodeRef::Domain)
+    let val: Value = parse_pack(content, hint_ext)?;
+    let has = |field| val.get(field).is_some();
+    let node: NodeRef = if has("pack_kind") {
+        parse_pack(content, hint_ext)
+    } else if has("tools") {
+        parse_pack(content, hint_ext).map(NodeRef::Router)
+    } else if has("nodes") {
+        parse_pack(content, hint_ext).map(NodeRef::Dag)
+    } else if has("checks") {
+        parse_pack(content, hint_ext).map(NodeRef::Cascade)
+    } else if has("axes") {
+        parse_pack(content, hint_ext).map(NodeRef::Domain)
     } else {
         Err("unable to infer pack kind (expected one of: tools, nodes, checks, axes)".into())
-    }
+    }?;
+    node.validate()?;
+    Ok(node)
 }
 
 /// Extension point for loading nested `NodeRef` subgraphs (from disk, memory, or bundled assets).

@@ -2,13 +2,14 @@ use crate::ledger::DelegateEnvelope;
 use crate::provider::ProviderError;
 use crate::spec::ToolTransport;
 use crate::telemetry::Telemetry;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// Lifecycle event points where user-defined hooks can dynamically inspect,
 /// permit, deny, escalate, rewrite, or audit operations across ALL transports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HookEventKind {
     /// Fired before dispatching any tool, coding agent, frontier leaf, or subgraph.
@@ -28,12 +29,13 @@ pub enum HookEventKind {
 }
 
 /// Fail mode when a hook errors or times out (fail-closed by default!).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HookFailMode {
     #[default]
     Deny,
     EscalateHuman,
+    /// Go on without the hook. If its `decision_pack` has a mistake in it, deny all the same.
     Defer,
 }
 
@@ -50,11 +52,11 @@ pub enum HookAction {
 
 /// Pluggable backend for a dynamically defined hook.
 /// No hardcoded security heuristics live in transports — policies live in config/hooks.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HookBackend {
     /// Always return `Allow` (e.g. explicit allowlist rule for matching tools).
-    Allow,
+    Allow {},
     /// Always return `Deny` with an explicit reason.
     Deny {
         #[serde(default)]
@@ -113,7 +115,8 @@ fn default_true() -> bool {
 }
 
 /// Declarative hook definition attachable in `RouterPack.hooks` or standalone `--hooks policy.toml`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct HookSpec {
     pub id: String,
     #[serde(default)]
@@ -169,6 +172,7 @@ impl HookSpec {
 /// Standalone reusable policy pack loadable via `decflow route --hooks policy.toml`
 /// or `decflow replay <sid> --hooks policy.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HookPolicyPack {
     pub name: String,
     #[serde(default)]
@@ -326,7 +330,7 @@ pub struct StaticHookHandler;
 impl HookHandler for StaticHookHandler {
     fn invoke(&self, hook: &HookSpec, _ctx: &HookContext) -> Result<HookVerdict, ProviderError> {
         match &hook.backend {
-            HookBackend::Allow => Ok(HookVerdict::allow(&hook.id)),
+            HookBackend::Allow {} => Ok(HookVerdict::allow(&hook.id)),
             HookBackend::Deny { reason } => Ok(HookVerdict::deny(
                 &hook.id,
                 reason.clone().unwrap_or_else(|| "denied by static hook".into()),
@@ -579,7 +583,7 @@ mod tests {
                 match_tools: vec![],
                 match_transports: vec![],
                 only_mutating: false,
-                backend: HookBackend::Allow,
+                backend: HookBackend::Allow {},
                 on_error: HookFailMode::Deny,
             },
             HookSpec {
@@ -589,7 +593,7 @@ mod tests {
                 match_tools: vec![],
                 match_transports: vec![],
                 only_mutating: false,
-                backend: HookBackend::Allow,
+                backend: HookBackend::Allow {},
                 on_error: HookFailMode::Deny,
             },
         ]);

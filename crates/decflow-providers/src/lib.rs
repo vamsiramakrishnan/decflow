@@ -20,7 +20,7 @@ pub use bash::run_bash_tool;
 pub use composite::{CompositeExecutor, TransportHandler};
 pub use config_store::{env_config_overrides, ConfigStore};
 pub use gemini::GeminiProvider;
-pub use hooks::{CompositeHookHandler, CustomHookFn, HostRpcCallback};
+pub use hooks::{load_guard, CompositeHookHandler, CustomHookFn, HostRpcCallback};
 pub use llm::{FrontierBackend, MultiFrontierProvider};
 pub use mcp::{list_mcp_tools, run_mcp_tool, run_mcp_tool_pooled};
 pub use pool::StdioMcpPool;

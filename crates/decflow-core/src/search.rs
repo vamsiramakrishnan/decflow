@@ -5,11 +5,12 @@
 //! put the untried tools in order. They never rule one out, so a wrong answer costs steps, not the goal.
 
 use crate::spec::RouterPack;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Who answers a question about a new state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Judge {
     #[default]
@@ -18,7 +19,8 @@ pub enum Judge {
 }
 
 /// `[search]` section of a router pack. Every tool then needs `undo`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SearchSpec {
     /// Key in a tool's `resolved` output: false if the tool did nothing. Missing means it worked.
     #[serde(default = "default_worked_key")]

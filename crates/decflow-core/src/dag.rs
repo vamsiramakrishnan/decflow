@@ -1,28 +1,34 @@
 use crate::cascade::{run_cascade, CheckOutcome};
 use crate::ledger::ProvenanceLedger;
 use crate::provider::{DecisionProvider, FrontierProvider, ProviderError};
-use crate::spec::{CascadeConfig, CascadePack, CheckSpec};
+use crate::spec::{check_names, waves, CascadeConfig, CascadePack, CheckSpec};
 use crate::telemetry::Telemetry;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One node inside a static compiled DAG workflow.
 /// Unlike `ToolRouter`, DAGs incur zero routing-call overhead and execute each
 /// topological wave in a single batched `gemini-decision-2` prefill call!
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DagNode {
     pub id: String,
     pub check: CheckSpec,
+    /// Nodes that must finish first.
     #[serde(default)]
     pub depends_on: Vec<String>,
-    /// Optional conditional branch guard: node runs only if every `dep_id -> value` matches.
+    /// Run only if these nodes (by id) got these labels, for example `has_pii = "yes"`. If one got
+    /// another label or was skipped, this node is skipped. If one has no answer, it is blocked.
+    /// `depends_on` need not repeat them.
     #[serde(default)]
     pub when: BTreeMap<String, String>,
 }
 
 /// Declarative static compiled DAG pack (TOML/JSON).
 /// Ideal for high-volume, well-understood classification/intake/compliance pipelines.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DagPack {
     pub name: String,
     #[serde(default)]
@@ -48,63 +54,28 @@ pub struct DagResult {
     pub telemetry: Telemetry,
 }
 
-/// Validate acyclicity and dependency existence, returning deterministic topological waves.
-pub fn compile_dag(pack: &DagPack) -> Result<Vec<Vec<String>>, ProviderError> {
-    let ids: BTreeSet<&str> = pack.nodes.iter().map(|n| n.id.as_str()).collect();
-    if ids.len() != pack.nodes.len() {
-        return Err(ProviderError::Protocol(format!(
-            "DAG '{}' contains duplicate node ids",
-            pack.name
-        )));
-    }
+/// Find mistakes in the pack, and return its nodes in the order they run. Each wave is one call.
+pub fn compile_dag(pack: &DagPack) -> Result<Vec<Vec<String>>, String> {
+    let bad = |e: String| format!("DAG '{}' {e}", pack.name);
+    let plan = waves(pack.nodes.iter().map(|n| (n.id.as_str(), n.depends_on.iter().chain(n.when.keys()).collect()))).map_err(bad)?;
+    pack.nodes.iter().try_for_each(|n| n.check.validate()).map_err(bad)?;
+    // Nodes may share a key if they ask the same question, or if they never run together.
+    let keys: BTreeSet<&str> = pack.nodes.iter().map(|n| n.check.key()).collect();
+    check_names(keys.into_iter(), pack.config.check_keys()).map_err(bad)?;
+    let labels: BTreeMap<&String, Vec<&str>> = pack.nodes.iter().map(|n| (&n.id, n.check.allowed_labels())).collect();
+    let mut asked = BTreeMap::new();
     for n in &pack.nodes {
-        for dep in &n.depends_on {
-            if !ids.contains(dep.as_str()) {
-                return Err(ProviderError::Protocol(format!(
-                    "DAG '{}' node '{}' depends on unknown node '{dep}'",
-                    pack.name, n.id
-                )));
-            }
+        let wave = plan.iter().position(|w| w.contains(&n.id));
+        if asked.insert((wave, n.check.key(), &n.when), &n.check).is_some_and(|other| *other != n.check) {
+            return Err(bad(format!("asks two questions at once with the same key '{}'", n.check.key())));
         }
-        for dep in n.when.keys() {
-            if !ids.contains(dep.as_str()) {
-                return Err(ProviderError::Protocol(format!(
-                    "DAG '{}' node '{}' guard references unknown node '{dep}'",
-                    pack.name, n.id
-                )));
+        for (id, want) in &n.when {
+            if !labels[id].iter().any(|l| l.eq_ignore_ascii_case(want)) {
+                return Err(bad(format!("node '{}' waits for {id} = '{want}', but {id} is one of {:?}", n.id, labels[id])));
             }
         }
     }
-
-    let mut remaining: BTreeSet<String> = pack.nodes.iter().map(|n| n.id.clone()).collect();
-    let mut done: BTreeSet<String> = BTreeSet::new();
-    let mut waves: Vec<Vec<String>> = Vec::new();
-
-    while !remaining.is_empty() {
-        let mut wave: Vec<String> = pack
-            .nodes
-            .iter()
-            .filter(|n| remaining.contains(&n.id))
-            .filter(|n| {
-                n.depends_on.iter().all(|d| done.contains(d))
-                    && n.when.keys().all(|d| done.contains(d))
-            })
-            .map(|n| n.id.clone())
-            .collect();
-        if wave.is_empty() {
-            return Err(ProviderError::Protocol(format!(
-                "DAG '{}' contains a dependency cycle involving {:?}",
-                pack.name, remaining
-            )));
-        }
-        wave.sort();
-        for id in &wave {
-            remaining.remove(id);
-            done.insert(id.clone());
-        }
-        waves.push(wave);
-    }
-    Ok(waves)
+    Ok(plan)
 }
 
 /// Execute a validated `DagPack`: each wave runs in 1 batched `SharedContextCascade` call
@@ -115,11 +86,7 @@ pub fn run_dag(
     decision_provider: &dyn DecisionProvider,
     frontier_provider: &dyn FrontierProvider,
 ) -> Result<DagResult, ProviderError> {
-    let plan = compile_dag(pack)?;
-    let has_check = |k: &str| pack.nodes.iter().any(|n| n.check.key() == k);
-    if let Some(k) = pack.config.min_confidence.keys().find(|k| !has_check(k)) {
-        return Err(ProviderError::Protocol(format!("min_confidence names '{k}', which is not a check in '{}'", pack.name)));
-    }
+    let plan = compile_dag(pack).map_err(ProviderError::Protocol)?;
     let by_id: BTreeMap<&str, &DagNode> = pack.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let mut outcomes: BTreeMap<String, CheckOutcome> = BTreeMap::new();
     let mut skipped: Vec<String> = Vec::new();
@@ -157,7 +124,9 @@ pub fn run_dag(
                 continue;
             }
             id_to_check_key.push((nid.clone(), node.check.key().to_string()));
-            checks.push(node.check.clone());
+            if !checks.contains(&node.check) {
+                checks.push(node.check.clone());
+            }
             run_ids.push(nid);
         }
 
@@ -166,6 +135,7 @@ pub fn run_dag(
         }
         let mut config = pack.config.clone();
         config.min_confidence.retain(|k, _| checks.iter().any(|c| c.key() == k));
+        config.escalation_policy.retain(|k, _| checks.iter().any(|c| c.key() == k));
         let sub_pack = CascadePack {
             name: format!("{}::wave_{}", pack.name, executed_waves.len()),
             description: pack.description.clone(),

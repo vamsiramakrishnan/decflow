@@ -460,6 +460,7 @@ fn run_router_tracked(
     resume_events: &[SessionEvent],
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Result<TrackedRun, ProviderError> {
+    pack.validate().map_err(|e| ProviderError::Protocol(format!("router '{}' {e}", pack.name)))?;
     let mut st = RunState {
         remaining_budget: pack.budget,
         given: ledger.evidence().len(),
@@ -1645,8 +1646,7 @@ fn node_effects(node: &NodeRef, allow_mutating: bool, loader: &dyn NodeLoader, d
     for t in router.tools.iter().filter(|t| allow_mutating || !t.mutating) {
         effects = effects.and(Effects { mutating: t.mutating, idempotent: t.idempotent && !t.mutating });
         if t.kind == ToolKind::SelfRecurse {
-            let nested = t.node_pack.as_deref().or(t.cascade_pack.as_deref());
-            effects = effects.and(match nested.map(|path| loader.load_node(path)) {
+            effects = effects.and(match t.called_pack().map(|path| loader.load_node(path)) {
                 Some(Ok(n)) if depth > 0 => node_effects(&n, allow_mutating, loader, depth - 1),
                 _ => Effects { mutating: true, idempotent: false },
             });
@@ -1665,9 +1665,7 @@ fn resolve_node(
         return Ok(None);
     }
     let path = tool
-        .node_pack
-        .as_deref()
-        .or(tool.cascade_pack.as_deref())
+        .called_pack()
         .ok_or_else(|| ProviderError::Tool(tool.id.clone(), "missing node_pack / cascade_pack path".into()))?;
     if ctx.depth >= pack.max_recurse_depth {
         return Err(ProviderError::Tool(
@@ -2094,6 +2092,7 @@ mod tests {
         );
         let pack = RouterPack {
             name: "test".into(),
+            description: String::new(),
             goal: "check cap".into(),
             decision_model: "gemini-decision-2".into(),
             frontier_model: "gemini-4-helium".into(),
@@ -2205,6 +2204,7 @@ mod tests {
         }
         let pack = RouterPack {
             name: "wave".into(),
+            description: String::new(),
             goal: "gather a and b".into(),
             decision_model: "gemini-decision-2".into(),
             frontier_model: "gemini-4-helium".into(),
@@ -2269,6 +2269,7 @@ mod tests {
         t.verify_exact_fit = true;
         let pack = RouterPack {
             name: "precond".into(),
+            description: String::new(),
             goal: "find me a train from Boston".into(),
             decision_model: "gemini-decision-2".into(),
             frontier_model: "gemini-4-helium".into(),

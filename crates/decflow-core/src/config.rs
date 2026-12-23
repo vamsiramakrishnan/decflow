@@ -514,8 +514,16 @@ pub fn build_pack_from_registries(
                 works_if: None,
     });
 
+    // Names that differ only in punctuation get the same id.
+    for i in 1..tools.len() {
+        while tools[..i].iter().any(|t| t.id == tools[i].id) {
+            tools[i].id += &format!("_{i}");
+        }
+    }
+
     RouterPack {
         name: "interactive_workspace".into(),
+        description: String::new(),
         goal: String::new(),
         decision_model: resolved.decision_model.value.clone(),
         frontier_model: resolved.frontier_model.value.clone(),
