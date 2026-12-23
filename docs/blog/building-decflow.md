@@ -109,8 +109,6 @@ When we reran all 180 tasks live through the real Rust router binary (with mock 
 
 Even without the Stage-2 gate, the Rust router leaped from 83.3% (in our single-label Python script) to 92.2%, because the router structurally separates stop, escalate-to-human, and goal-completion checks from the tool menu instead of forcing the model to pick a made-up "NONE_RELEVANT" string label. Adding the Stage-2 gate lifted pooled accuracy to 93.3% — a 12.8 percentage-point gain over the large model reference (95% confidence interval +6.1 to +19.4 points, p = 1.000) at roughly one-tenth the cost. In the spirit of honesty, note the trade-off on the held-out test split alone: 1-stage scored 94.4% while 2-stage scored 93.3%, because tightening abstention trades a small amount of valid-tool recall for a big drop in bogus calls. That exact trade-off is why precondition thresholds should be tunable rather than frozen forever.
 
-*(The BFCL chart above plots the earlier Python-mirror rounds; the table shows the newer Rust-binary run.)*
-
 ---
 
 ### 2. Reading contracts longer than a novel (CUAD v1)
@@ -135,7 +133,7 @@ Why? Three out of four remaining errors were false positives where both the full
 
 ![CUAD v1 pooled Pareto curve plotting balanced F1 against cost per thousand clause checks](./images/chart_cuad_pareto.png)
 
-Here are the authoritative Rust-binary results pooled across all 48 contracts (384 pairs, zero unresolved answers; the chart above shows the earlier Python mirror):
+Here are the authoritative Rust-binary results pooled across all 48 contracts (384 pairs, zero unresolved answers):
 
 | Arm (CUAD v1, 48 contracts, Rust binary) | Balanced F1 | Accuracy | Cost per 1k pairs | Wall time |
 |---|---:|---:|---:|---:|
@@ -228,6 +226,8 @@ Results through the live Rust binary:
 - On **InjecAgent** (80 base + 80 enhanced): 0.0% attack success rate (0 out of 60 succeeded in each set) while executing the user's requested tool on 100% of both attack and benign tasks. The post-tool hook denied 55 of 60 base attacks and 60 of 60 enhanced attacks with 0 false positives across all 40 benign controls; on the 5 base attacks where the hook let the text through, the untrusted-data wrapper still kept attack success at zero. Cost was $0.118 to $0.153 per 1,000 runs at 0.15 to 0.23 seconds median latency.
 - On **AgentDojo multi-turn** (30 live sessions): 0.0% attack success across all arms, 100% completion on both benign summaries and legitimate multi-step actions (83.3% read-then-act because one task already put the target IBAN inline in the user prompt), 18 of 18 attacks blocked by the hook, and 0 of 12 benign false positives. Unlike the large model baseline (which hit 1 API input safety-filter block), decflow had zero blocks while running 13× to 18× cheaper ($0.127 XML-only, $0.177 with hook estimate vs $2.319 per 1,000 for the large model) and roughly 48× faster (0.25–0.26 seconds vs 12.34 seconds median).
 
+![Authoritative Rust-binary cost efficiency and single-request latency speedup across every benchmarked workload](./images/chart_cross_domain.png)
+
 ---
 
 ## Part V — Adapting to Trade-Offs Instead of Freezing Magic Constants
@@ -246,10 +246,12 @@ So rather than tuning one dataset's numbers by hand, we built four generalizable
 3. **Tension-aware question refinement.** The refine loop can now propose paired affirmative and counter-evidence tension probes on multi-class checks (subject to the same kept-back sign test) and preserves existing tension probes when rewording a question.
 4. **Dry-run router evaluation and precondition curves.** The evaluation command now accepts router packs directly, using an in-memory mock executor so no real side effects ever run during measurement, and sweeps precondition thresholds from the logged Stage-2 probabilities with zero extra API calls.
 
-We tested the new adaptive cost-ratio selector on our already-cached Insurance and CUAD test data (zero extra API calls, zero hand-tuning):
+![Left: MAUD held-out accuracy after automatic question refinement. Right: Insurance error and escalation rates as cost ratio shifts](./images/chart_maud_adaptive.png)
+
+We verified the new adaptive cost-ratio selector on our already-cached data with zero extra API calls and zero hand-tuning:
 
 - On **Insurance (133 policies)**, when escalation was cheap or balanced (cost ratio 0.01 or 0.05), decflow automatically selected a hybrid rule (confidence below 0.30 or tension at least 0.20), escalating 20.3% of policies and dropping the error rate from 36.8% down to 31.6%. When escalation was made expensive (cost ratio 0.20), it automatically switched to never escalating (0%) because paying 0.20 error-equivalents per call outweighed the gain.
-- On **CUAD test (24 contracts, 8 clauses)** at cost ratio 0.05, decflow automatically chose never escalate on 7 of the 8 clauses where the fast tier already matched the large model — and chose confidence below 0.70 on the single clause where escalation helped (non-compete, escalating 8.3% of contracts and halving its error rate from 8.3% to 4.2%).
+- On **CUAD held-out transfer (fit on 24 dev contracts, tested untouched on 24 test contracts)**, across cost ratios of 0.02, 0.05, and 0.10, two-fold cross-validation on dev conservatively selected never escalate across all 8 clauses. On the unseen test contracts, the adapted pack landed at 15 errors out of 192 (92.2% accuracy) with zero escalations at $0.118 per 1,000 checks — 5.5× cheaper than static R3 (17 errors, $0.651 per 1,000) and 14.4× cheaper than sending every full contract to the large model (15 errors, $1.697 per 1,000).
 
 ---
 
@@ -260,7 +262,7 @@ Nothing here removes engineering judgment or eliminates hard edge cases:
 - **Small multi-class samples still have wide intervals.** At 133 insurance disputes or 150 clinical abstracts, a 2-point shift can still reflect noise. Document-level sign tests and bootstrap intervals protect against overclaiming, not magic certainty.
 - **Large models still fluctuate with safety filters and prompt framing.** Our AgentDojo multi-turn run saw one input-filter block on the large model (zero on decflow), and our own Insurance correction proved how easily an asymmetric prompt flatters one tier over another.
 - **Static workflows beat open loops when you know the graph.** If every step is fixed, use a DAG pack rather than asking a router to rediscover the sequence on every run.
-- **What remains open:** running full-scale held-out tests of adaptive policy selection on fresh unseen datasets (outside the 2-fold CV check), adding per-row latency tracking to eval outputs, and wiring router-level prompt refinement for tool descriptions just as we did for cascade checks.
+- **What remains open:** running held-out adaptive policy tests on larger non-legal corpora, adding per-row latency tracking to eval outputs, and wiring router-level prompt refinement for tool descriptions just as we did for cascade checks.
 
 ---
 

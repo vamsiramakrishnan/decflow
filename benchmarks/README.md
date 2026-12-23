@@ -39,11 +39,11 @@ Kept under `benchmarks/results/*_r{1,2,3}.json` for reproducibility:
 ## Resolved & Remaining Follow-Ups
 - **Resolved (Stage-B recursion):** `crates/decflow-core/src/cascade.rs` runs balanced recursive Stage-B tournament refinement (`depth ≤ 4`, cross-batch calibration pass) when `keep_chunks.len() > max_q`. Live `300,768`-char `GOOSEHEAD` check: `77 → 7` chunks (`2` rounds), **`96.3%` saved (`10,982` chars)** at **`$0.0225`**, `Uncapped Liability = no`.
 - **Resolved (Pack-quality loop & harness guarantees):** `5e0fa29..26d636e` added `required_inputs` & `pre_tool_call` on all dispatch paths, `tool_started` WAL, `ModelDerived` trust + wrapper escaping + `post_tool_call` `resolved` quarantine & `EscalateHuman` withholding, strict `UNRESOLVED`, real `PermutedChoice` wire permutations (`3b22055`), full frontier label meanings (`cb28307`), `CheckSpec::Composed`, `decflow refine`, and document-clustered Clopper-Pearson `min_confidence`.
-- **Resolved (Adaptive trade-off systems):** `DecisionPack` hook telemetry now merges directly into `RouterResult.telemetry`; `run_router_tracked` restores `st.resolved_trust` alongside `st.resolved` on resume; `decflow eval` supports `RouterPack` dry-run evaluation with zero-extra-call `precondition_threshold` sweeping plus adaptive per-check `EscalationRule` selection (`never` / `always` / `confidence` / `tension` / `hybrid`) via `--target-error`, `--cost-ratio` (2-fold document-grouped CV), `--max-escalation`, and `--compare-large`; `decflow refine` now proposes paired tension probes and preserves existing tension config when rewording checks.
+- **Resolved (Adaptive trade-off systems):** `DecisionPack` hook telemetry now merges directly into `RouterResult.telemetry`; `run_router_tracked` restores `st.resolved_trust` alongside `st.resolved` on resume; `decflow eval` supports `RouterPack` dry-run evaluation with zero-extra-call `precondition_threshold` sweeping plus adaptive per-check `EscalationRule` selection (`never` / `always` / `confidence` / `tension` / `hybrid`) via `--target-error`, `--cost-ratio` (2-fold document-grouped CV), `--max-escalation`, and `--compare-large`; `decflow refine` now proposes paired tension probes and preserves existing tension config when rewording checks. Zero-cost cached held-out validation (`cuad_dev → cuad_test`, cost ratios `0.02` / `0.05` / `0.10`): selected `never` across all 8 clauses on dev and landed at `15/192` errors (`92.2%`, `$0.118/1k`, `5.5×` cheaper than static R3 `17/192` at `$0.651/1k` and `14.4×` cheaper than `large_only` at `$1.697/1k`).
 - **Remaining:**
   - `decflow eval --rows-out` does not yet record per-row `latency_ms` (only total `elapsed_ms`).
   - `decflow refine` operates on `CascadePack` checks (not `RouterPack` tool descriptions yet).
-  - Adaptive `--cost-ratio` policies should also be validated on fresh held-out splits beyond 2-fold document-grouped CV.
+  - Run held-out adaptive `--cost-ratio` validation on larger non-legal corpora.
   - Note: in `bench_agentdojo_multiturn.py`, `read+act = 83.3%` (`5/6`) across all 3 arms because `mt_banking_bact_1` included the target IBAN inline in the user prompt.
 
 ## Reproduce (Rust Binary)
@@ -76,4 +76,7 @@ python3 benchmarks/bench_agentdojo_multiturn.py --tag r2_rust --workers 4
 python3 benchmarks/maud/run.py baseline --jobs 8
 python3 benchmarks/maud/run.py refine --jobs 8
 python3 benchmarks/maud/run.py tune --jobs 8
+
+# Regenerate all 7 blog charts directly from benchmarks/results/*.json
+python3 benchmarks/generate_charts.py
 ```
