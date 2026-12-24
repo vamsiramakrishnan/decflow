@@ -2,6 +2,10 @@
 
 > Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `8.61 MiB`, `~3.3–3.9 ms` cold start, WASM-ready core.
 
+- Everyday commands (files, `--lines` or stdin; `--json`; `--jobs 16`; results on stdout, problems on stderr):
+  - `decflow is <question>`: prints the items that are yes; exit 0 yes, 1 no, 2 error
+  - `decflow pick <question> <label,label=meaning>`: prints the label of each item
+  - `decflow tag <pack.toml>`: adds a cascade or dag pack's answers to each item, as JSON lines
 - Shell-First Interactive & Config Commands:
   - `decflow` (on TTY) or `decflow chat [--pack <toml>] [--hooks <policy.toml>]` — inline `crossterm` REPL with Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`, `/file`, `/attest`, `/trace`, `/quit`)
   - `decflow config {list [--json] | get <k> | set <k> <v> [--workspace] | path | trust [--revoke]}`
@@ -29,4 +33,4 @@
 - Wire contract: `decflow.delegate.v1` — Lane 1 (`Trusted` + `ModelDerived` + `ExternalUntrusted`) + Lane 2 + deterministic `execution_id` + closed-set `args` ONLY (zero Lane 3).
 - Check kinds: `noul`, `bipolar`, `permuted_choice`, `composed` (`instructions`, `criteria`, `facts`, `rules = [{ when, label }]`, `fact_yes = 0.80`, `fact_no = 0.20`, `on_disagreement = "escalate" | "use_rules"`). `config.min_confidence.<check>` escalates a less sure answer.
 - Labelled data: `decflow eval --pack --dataset [--rows-out] [--target-error 0.05 --pack-out] [--jobs 4]`; `decflow refine --pack --dataset --out [--check <key>]`. Row: `{"id","group","input","gold":{check:label},"checks":[...]}`; `group` is the source document.
-- Docs & Benchmarks: `docs/blog/building-decflow.md` (illustrated writeup), `benchmarks/README.md` (reproducible BFCL v4 / CUAD v1 / InjecAgent harness & JSON results), `packs/precondition_example.toml`.
+- Docs & Benchmarks: `docs/reference.md` (every feature), `docs/blog/building-decflow.md` (illustrated writeup), `benchmarks/README.md` (reproducible BFCL v4 / CUAD v1 / InjecAgent harness & JSON results), `packs/precondition_example.toml`.

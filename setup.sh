@@ -1,23 +1,29 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+# curl -fsSL https://raw.githubusercontent.com/vamsiramakrishnan/decflow/main/setup.sh | sh
+set -eu
+repo=https://github.com/vamsiramakrishnan/decflow
+dir="${DECFLOW_INSTALL_DIR:-$HOME/.local/bin}"
 
-# Install decflow into ~/.local/bin (override with DECFLOW_INSTALL_DIR).
-INSTALL_DIR="${DECFLOW_INSTALL_DIR:-$HOME/.local/bin}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "$(uname -sm)" in
+  "Linux x86_64") target=x86_64-unknown-linux-gnu ;;
+  "Linux aarch64") target=aarch64-unknown-linux-gnu ;;
+  "Darwin x86_64") target=x86_64-apple-darwin ;;
+  "Darwin arm64") target=aarch64-apple-darwin ;;
+  *) target=none ;;
+esac
 
-mkdir -p "$INSTALL_DIR"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+for file in "decflow-$target" "decflow-$target.sha256"; do
+  curl -fsSLO "$repo/releases/latest/download/$file" || {
+    echo "No ready-made decflow for $(uname -sm). Build it with: cargo install --git $repo decflow-cli" >&2
+    exit 1
+  }
+done
+if command -v sha256sum >/dev/null; then sha256sum -c "decflow-$target.sha256"; else shasum -a 256 -c "decflow-$target.sha256"; fi >&2
 
-if [[ -f "$SCRIPT_DIR/target/release/decflow" ]]; then
-  BIN="$SCRIPT_DIR/target/release/decflow"
-elif command -v cargo >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/Cargo.toml" ]]; then
-  echo "Building release binary via cargo..."
-  (cd "$SCRIPT_DIR" && cargo build --release --bin decflow)
-  BIN="$SCRIPT_DIR/target/release/decflow"
-else
-  echo "Error: build decflow first with 'cargo build --release --bin decflow'." >&2
-  exit 1
-fi
-
-install -m 0755 "$BIN" "$INSTALL_DIR/decflow"
-echo "Installed decflow -> $INSTALL_DIR/decflow"
-"$INSTALL_DIR/decflow" status --json
+mkdir -p "$dir"
+install -m 755 "decflow-$target" "$dir/decflow"
+echo "Installed $("$dir/decflow" --version) in $dir"
+case ":$PATH:" in *":$dir:"*) ;; *) echo "Add it to your PATH: export PATH=\"$dir:\$PATH\"" ;; esac

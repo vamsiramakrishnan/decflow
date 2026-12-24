@@ -1,6 +1,7 @@
 mod config_cli;
 mod dataset;
 mod eval_cli;
+mod filter_cli;
 mod human_cli;
 mod refine_cli;
 mod inline_ui;
@@ -28,11 +29,24 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+const HELP: &str = "Examples:
+  git diff | decflow is \"changes how people log in\" && echo needs review
+  decflow is \"asks for a refund\" --lines tickets.txt
+  decflow pick \"what is this?\" invoice,receipt,letter scans/*.png
+  decflow tag triage.toml --lines tickets.jsonl > labelled.jsonl
+
+More commands, each with its own --help:
+  packs      cascade, dag, route, run, init, refine, calibrate, decide
+  sessions   sessions, replay
+  tools      mcp, a2a, acp, serve
+  settings   config, profile, status";
+
 #[derive(Parser)]
 #[command(
     name = "decflow",
     version,
-    about = "Tiny, shell-first, modular, multi-LLM, durable decision-model harness"
+    about = "Ask a question about any text or picture. Get a label back, not an essay.",
+    after_help = HELP
 )]
 struct Cli {
     /// Named profile override (e.g. ~/.decflow/profiles/<name>.toml).
@@ -44,22 +58,46 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Yes or no? With files or --lines, prints the ones that are yes.
+    Is {
+        question: String,
+        #[command(flatten)]
+        items: filter_cli::Items,
+    },
+    /// Which of these labels?
+    Pick {
+        question: String,
+        /// Comma-separated: `bug,feature`, or with meanings: `bug=something is broken,feature=a new wish`.
+        labels: String,
+        #[command(flatten)]
+        items: filter_cli::Items,
+    },
+    /// Add a pack's answers to every item, as JSON lines.
+    Tag {
+        /// A cascade or dag pack.
+        pack: PathBuf,
+        #[command(flatten)]
+        items: filter_cli::Items,
+    },
     /// Manage layered configuration (~/.decflow/settings.json, .decflow.toml, env, flags).
+    #[command(hide = true)]
     Config {
         #[command(subcommand)]
         sub: ConfigCmd,
     },
     /// Manage reusable named profiles under ~/.decflow/profiles/.
+    #[command(hide = true)]
     Profile {
         #[command(subcommand)]
         sub: ProfileCmd,
     },
     /// Manage reusable target ACP coding harnesses (fx acp, gemini --acp, claude-agent-acp, ...).
+    #[command(hide = true)]
     Acp {
         #[command(subcommand)]
         sub: AcpCmd,
     },
-    /// Zero-pack direct prompt against ANY LLM backend (Gemini, OpenAI/Ollama/vLLM, Anthropic Claude).
+    /// Send a prompt to a large model and print what it writes.
     Ask {
         prompt: String,
         #[arg(long = "input", short = 'i')]
@@ -81,7 +119,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Interactive shell-first REPL (`/config`, `/model`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/file`).
+    /// Interactive shell, to try packs and change settings.
     Chat {
         #[arg(long)]
         pack: Option<PathBuf>,
@@ -101,12 +139,14 @@ enum Cmd {
         session: Option<String>,
     },
     /// Scaffold starter TOML templates (`adk`, `acp`, `llm`, `hooks`, `dag`).
+    #[command(hide = true)]
     Init {
         template: String,
         #[arg(long, short = 'o')]
         out: Option<PathBuf>,
     },
     /// One-shot closed-set decision returning calibrated conf, margin, norm_entropy, and cost.
+    #[command(hide = true)]
     Decide {
         #[arg(long = "input", short = 'i')]
         inputs: Vec<String>,
@@ -126,6 +166,7 @@ enum Cmd {
         json: bool,
     },
     /// Run a declarative CascadePack (TOML/JSON) with 1 batched fast call + optional sliced frontier call.
+    #[command(hide = true)]
     Cascade {
         #[arg(long)]
         pack: PathBuf,
@@ -153,6 +194,7 @@ enum Cmd {
         verbose: bool,
     },
     /// Run a static compiled DagPack (TOML/JSON) with conditional branching and zero router overhead.
+    #[command(hide = true)]
     Dag {
         #[arg(long)]
         pack: PathBuf,
@@ -180,6 +222,7 @@ enum Cmd {
         verbose: bool,
     },
     /// Run a declarative RouterPack (TOML/JSON) with dynamic hooks, slots, parallel waves, multi-LLM, and resume.
+    #[command(hide = true)]
     Route {
         #[arg(long)]
         pack: PathBuf,
@@ -217,6 +260,7 @@ enum Cmd {
         verbose: bool,
     },
     /// Zero-network replay (or shadow-mode `--hooks` policy simulation) over a saved session log.
+    #[command(hide = true)]
     Replay {
         session_id: String,
         #[arg(long, default_value = "replayed")]
@@ -224,7 +268,7 @@ enum Cmd {
         #[arg(long)]
         hooks: Option<PathBuf>,
     },
-    /// Evaluate a CascadePack, DagPack, or RouterPack (dry-run) against a labeled JSONL dataset.
+    /// Score a pack against labelled examples.
     Eval {
         #[arg(long)]
         pack: PathBuf,
@@ -273,6 +317,7 @@ enum Cmd {
     /// Repair the questions a cascade pack gets wrong, using labelled data. The large model
     /// proposes changes from half of the documents. A change is kept only if it makes clearly
     /// fewer mistakes on the other half. Writes a new pack for you to review.
+    #[command(hide = true)]
     Refine {
         #[arg(long)]
         pack: PathBuf,
@@ -306,6 +351,7 @@ enum Cmd {
         progress: bool,
     },
     /// Sweep binary thresholds on scored JSONL data to compute risk-coverage & EV gate thresholds.
+    #[command(hide = true)]
     Calibrate {
         #[arg(long)]
         dataset: PathBuf,
@@ -313,16 +359,19 @@ enum Cmd {
         steps: usize,
     },
     /// Inspect, register, and manage local stdio or remote Streamable HTTP MCP servers.
+    #[command(hide = true)]
     Mcp {
         #[command(subcommand)]
         sub: McpCmd,
     },
     /// Inspect, register, and manage remote Agent2Agent (A2A v1.0 / ADK) peers.
+    #[command(hide = true)]
     A2a {
         #[command(subcommand)]
         sub: A2aCmd,
     },
     /// Run a declarative recursive DomainPackSpec (TOML/JSON) with schema expansion & VoI gating.
+    #[command(hide = true)]
     Run {
         #[arg(long)]
         pack: PathBuf,
@@ -336,6 +385,7 @@ enum Cmd {
         verbose: bool,
     },
     /// Run as a stdio JSON-RPC 2.0 server with bidirectional `decflow/hook` and `config/*` RPCs.
+    #[command(hide = true)]
     Serve {
         #[arg(long)]
         hooks: Option<PathBuf>,
@@ -345,16 +395,18 @@ enum Cmd {
         vcr_dir: Option<PathBuf>,
     },
     /// Inspect durable append-only sessions under ~/.decflow/sessions/.
+    #[command(hide = true)]
     Sessions {
         #[command(subcommand)]
         sub: SessionsCmd,
     },
     /// Fast zero-network runtime status probe.
+    #[command(hide = true)]
     Status {
         #[arg(long)]
         json: bool,
     },
-    /// Health checks for credentials, config trust, sessions dir, and optional live API ping.
+    /// Check keys and settings; --live also calls the model.
     Doctor {
         #[arg(long)]
         live: bool,
@@ -366,7 +418,7 @@ enum Cmd {
         #[arg(long)]
         pack: PathBuf,
     },
-    /// Print machine-readable wire/hook/config contracts, or the JSON Schema of one pack kind.
+    /// Print the JSON Schema of a pack kind, or of the wire formats.
     Schema {
         #[arg(value_parser = ["cascade", "dag", "router", "domain"])]
         pack: Option<String>,
@@ -905,6 +957,9 @@ fn main() -> Result<()> {
     };
 
     match cmd {
+        Cmd::Is { question, items } => filter_cli::exit(filter_cli::Verb::Is(question), items, global_profile),
+        Cmd::Pick { question, labels, items } => filter_cli::exit(filter_cli::Verb::Pick(question, labels), items, global_profile),
+        Cmd::Tag { pack, items } => filter_cli::exit(filter_cli::Verb::Tag(pack), items, global_profile),
         Cmd::Config { sub } => {
             let (store, mut settings, res) = config_cli::load_resolved(&ConfigOverrides { active_profile: global_profile, ..Default::default() })?;
             let ws = config_cli::current_workspace();

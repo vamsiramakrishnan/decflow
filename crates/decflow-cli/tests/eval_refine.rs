@@ -1,5 +1,5 @@
-//! Runs the real binary against a small local stand-in for the Gemini API, to test `eval` and
-//! `refine` end to end. The stand-in follows fixed rules. It says nothing about model quality.
+//! Runs the real binary against a small local stand-in for the Gemini API, to test `eval`,
+//! `refine`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -103,16 +103,18 @@ impl Lab {
     fn write(&self, name: &str, text: &str) {
         fs::write(self.path(name), text).unwrap();
     }
-    fn run(&self, args: &[&str]) -> (bool, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_decflow"))
-            .args(args)
+    fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_decflow"));
+        cmd.args(args)
             .current_dir(&self.dir)
             .env("HOME", &self.dir)
             .env("GEMINI_API_KEY", "test")
             .env("GEMINI_BASE_URL", &self.url)
-            .env("DECFLOW_HTTP_MAX_RETRIES", "0")
-            .output()
-            .unwrap();
+            .env("DECFLOW_HTTP_MAX_RETRIES", "0");
+        cmd
+    }
+    fn run(&self, args: &[&str]) -> (bool, String) {
+        let out = self.command(args).output().unwrap();
         let text = if out.status.success() { out.stdout } else { out.stderr };
         (out.status.success(), String::from_utf8(text).unwrap())
     }
@@ -200,4 +202,40 @@ fn bad_input_is_explained() {
     let (ok, text) = lab.run(&["eval", "--pack", "pack.toml", "--dataset", "data.jsonl", "--pack-out", "x.toml"]);
     assert!(!ok && text.contains("--target-error"), "{text}");
     assert!(!Path::new(&lab.path("x.toml")).exists());
+}
+
+#[test]
+fn filters_keep_order_and_exit_like_grep() {
+    let lab = Lab::new("filters", json!({}));
+    let (limited, general) = ("limited, only for clauses (a)", "given in general");
+    lab.write("mixed.txt", &format!("{limited}\n\n{general}\n{limited}\n").repeat(40));
+    lab.write("general.txt", general);
+    lab.write("records.jsonl", &format!("{}\n{}\n", json!({"id": 7, "body": limited}), json!({"id": 8, "body": general})));
+    let run = |args: &[&str]| {
+        let out = lab.command(args).output().unwrap();
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap())
+    };
+    let is = "Is the promise limited?";
+    assert_eq!(run(&["is", is, "-l", "mixed.txt"]), (0, format!("{limited}\n").repeat(80)));
+    assert_eq!(run(&["is", is, "-l", "general.txt"]), (1, String::new()));
+    assert_eq!(run(&["is", is, "general.txt", "mixed.txt"]), (0, "mixed.txt\n".into()));
+    assert_eq!(run(&["is", is, "missing.txt"]).0, 2);
+    let records = |key: &str| (0, format!("{}\n{}\n", json!({"id": 7, "body": limited, key: "some"}), json!({"id": 8, "body": general, key: "all"})));
+    let pick = ["pick", "What does the promise cover?", "some=named covenants, all", "-l", "records.jsonl"];
+    assert_eq!(run(&[&pick[..], &["--json"]].concat()), records("answer"));
+    assert!(run(&pick).1.starts_with("some\t{"));
+    lab.write("promise.toml", &PACK.replace("Which covenants need consent?", "What does the promise cover?"));
+    assert_eq!(run(&["tag", "promise.toml", "-l", "records.jsonl"]), records("scope"));
+}
+
+#[test]
+fn a_filter_stops_early_when_nothing_works() {
+    let lab = Lab::new("filter_fails", json!({}));
+    lab.write("many.txt", &"x\n".repeat(1000));
+    let args = ["is", "q", "-l", "-j", "2", "many.txt"];
+    let out = lab.command(&args).env("GEMINI_BASE_URL", "http://127.0.0.1:1").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(String::from_utf8(out.stderr).unwrap().lines().count(), 6);
+    let out = lab.command(&args).env_remove("GEMINI_API_KEY").env_remove("GOOGLE_API_KEY").output().unwrap();
+    assert!(String::from_utf8(out.stderr).unwrap().contains("GEMINI_API_KEY"));
 }
