@@ -76,12 +76,11 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
     let mut telemetry = Telemetry::default();
 
     for ev in events {
+        let text = |key: &str| ev.payload.get(key).and_then(|v| v.as_str());
+        let number = |key: &str| ev.payload.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
         match ev.kind.as_str() {
             "router_step" => {
-                let p_done = ev.payload.get("p_goal_done").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let chosen = ev.payload.get("chosen_tool").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let conf = ev.payload.get("conf").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let stop_reason = ev.payload.get("stop_reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let stop_reason = text("stop_reason").map(str::to_string);
                 let step = ev.payload.get("step").and_then(|v| v.as_u64()).unwrap_or(steps.len() as u64) as usize;
                 let wave_tools = ev
                     .payload
@@ -97,22 +96,22 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 }
                 steps.push(RouterStep {
                     step,
-                    p_goal_done: p_done,
-                    chosen_tool: chosen,
-                    conf,
+                    p_goal_done: number("p_goal_done"),
+                    chosen_tool: text("chosen_tool").unwrap_or("").to_string(),
+                    conf: number("conf"),
                     stop_reason,
                     wave_tools,
                 });
             }
             "tool_completed" => {
-                if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                if let Some(tid) = text("tool") {
                     tool_path.push(tid.to_string());
                     telemetry.tool_calls += 1;
                     if ev.payload.get("is_agent").and_then(|v| v.as_bool()).unwrap_or(false) {
                         telemetry.agent_calls += 1;
                     }
                     let withheld = ev.payload.get("withheld").is_some_and(|v| !v.is_null());
-                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()).filter(|_| !withheld) {
+                    if let Some(src) = text("source").filter(|_| !withheld) {
                         evidence_sources.push(src.to_string());
                     }
                 }
@@ -124,13 +123,13 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
             }
             "self_recurse_completed" => {
                 escalated.extend(output_escalations(ev));
-                if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                if let Some(tid) = text("tool") {
                     tool_path.push(tid.to_string());
                     telemetry.tool_calls += 1;
                     if let Some(sum) = ev.payload.get("summary") {
                         resolved.insert(tid.to_string(), sum.clone());
                     }
-                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()) {
+                    if let Some(src) = text("source") {
                         evidence_sources.push(src.to_string());
                     }
                 }
@@ -143,13 +142,13 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 }
             }
             "frontier_completed" => {
-                if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                if let Some(tid) = text("tool") {
                     tool_path.push(tid.to_string());
                     telemetry.tool_calls += 1;
                     if let Some(txt) = ev.payload.get("text") {
                         resolved.insert(tid.to_string(), txt.clone());
                     }
-                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()) {
+                    if let Some(src) = text("source") {
                         evidence_sources.push(src.to_string());
                     }
                 }
@@ -158,20 +157,10 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 }
             }
             "resume_escalated" => {
-                let field = |k: &str| ev.payload.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                let field = |key| text(key).unwrap_or("");
                 escalated.push(format!("{}:interrupted({})", field("tool"), field("execution_id")));
             }
-            "hook_denied" | "hook_escalated" => {
-                if ev.kind == "hook_escalated" {
-                    escalated.push(
-                        ev.payload
-                            .get("tool")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(pack_name)
-                            .to_string(),
-                    );
-                }
-            }
+            "hook_escalated" => escalated.push(text("tool").unwrap_or(pack_name).to_string()),
             _ => {}
         }
     }
@@ -420,20 +409,14 @@ pub fn run_router_with_resume(
     run_router_ctx(pack, input_id, ledger, resume_events, &mut ctx)
 }
 
-/// Full modular, hook-aware, slot-extracting, parallel-wave `ToolRouter` over `RuntimeContext`.
+/// Run a `RouterPack` over `RuntimeContext`.
 ///
-/// Architectural guarantees:
-/// 1. Strict 3-lane provenance (`DelegateEnvelope` never carries Lane 3).
-/// 2. Append-only prefix-stable prompt layout (immutable Lane 1 first, dynamic state last)
-///    for maximum Gemini prefix caching (`cached_tokens`).
-/// 3. Closed-set typed `slots` extracted inside the SAME batched `gemini-decision-2` call.
-/// 4. Dynamic fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`,
-///    `post_tool_call`, `pre_stop`, `on_step`) across ALL transports.
-/// 5. Deterministic `execution_id = sha256(session, step, tool, args)`, logged in `tool_started`
-///    before the tool runs. Resume re-runs an interrupted idempotent tool under the same id and
-///    escalates an interrupted non-idempotent tool instead of running it again.
-/// 6. Optional speculative parallel read-only `VoI` waves (`idempotent && !mutating`).
-/// 7. Unified recursive `NodeRef` subgraphs (`Cascade | Router | Domain | Dag`) with cycle detection.
+/// Guarantees:
+/// - `DelegateEnvelope` never carries Lane 3.
+/// - The prompt is prefix-stable (Lane 1 first, changing state last), so Gemini can cache it.
+/// - `execution_id = sha256(session, step, tool, args)` is logged in `tool_started` before the
+///   tool runs. Resume re-runs an interrupted idempotent tool under the same id and escalates
+///   an interrupted non-idempotent one instead of running it again.
 pub fn run_router_ctx(
     pack: &RouterPack,
     input_id: &str,
@@ -472,7 +455,7 @@ fn run_router_tracked(
     }
     let mut steps: Vec<RouterStep> = Vec::new();
 
-    // Fast-forward durable events on --resume (never re-runs completed tools!).
+    // Fast-forward durable events on --resume (never re-runs completed tools).
     for (i, ev) in resume_events.iter().enumerate() {
         let escalations = output_escalations(ev);
         if !escalations.is_empty() {
@@ -671,7 +654,7 @@ fn run_router_tracked(
             st.history[recent..].join(", ")
         };
 
-        // Single-prefill coalesced batch: __goal_done__ + __next_tool__ + closed-set parameter slots!
+        // Single-prefill coalesced batch: __goal_done__ + __next_tool__ + closed-set parameter slots.
         let mut questions = BTreeMap::new();
         questions.insert(
             "__goal_done__".to_string(),
@@ -794,7 +777,7 @@ fn run_router_tracked(
             }
         }
 
-        // Optional speculative parallel read-only VoI wave!
+        // Optional speculative parallel read-only VoI wave.
         let mut selected: Vec<&ToolSpec> = Vec::new();
         if stop_reason.is_none() {
             if let Some(primary) = legal.iter().copied().find(|t| t.id == chosen_id) {

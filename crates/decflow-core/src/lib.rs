@@ -21,7 +21,7 @@ pub mod telemetry;
 
 pub use cascade::{run_cascade, CascadeResult, CheckOutcome, UNRESOLVED};
 pub use chunker::{
-    chunk_evidence_items, chunk_evidence_items_overlap, group_chunks_balanced,
+    chunk_evidence_items_overlap, group_chunks_balanced,
     select_neighbor_window, split_chunks, split_chunks_with_overlap,
 };
 pub use config::{
@@ -51,7 +51,7 @@ pub use ledger::{
     UNABLE_TO_DETERMINE,
 };
 pub use math::{
-    binary_normalized_entropy, normalized_entropy, permute_criteria, resolve_bipolar, top_margin,
+    binary_normalized_entropy, normalized_entropy, permute_criteria, resolve_bipolar, round4, top_margin,
     BipolarOutcome,
 };
 pub use provider::{

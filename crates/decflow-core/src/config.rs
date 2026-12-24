@@ -211,6 +211,17 @@ pub struct ResolvedConfig {
     pub warnings: Vec<String>,
 }
 
+/// The first layer that is set, in precedence order, and where it came from.
+fn layered<T>(layers: [Option<T>; 5], default: T) -> (T, ConfigSource) {
+    use ConfigSource::*;
+    let sources = [Flag, Env, WorkspaceOverride, UserProfile, RepoDefaults];
+    layers
+        .into_iter()
+        .zip(sources)
+        .find_map(|(v, source)| v.map(|v| (v, source)))
+        .unwrap_or((default, BuiltinDefault))
+}
+
 /// Pure 6-layer deterministic config resolver (`Flag > Env > Workspace > User > Repo > Default`).
 pub fn resolve_config(
     workspace: &str,
@@ -223,22 +234,14 @@ pub fn resolve_config(
     let trusted = user.trusted_workspaces.iter().any(|p| p == workspace);
     let mut warnings = Vec::new();
 
-    let pick_str = |f: &Option<String>, e: &Option<String>, w: Option<&Option<String>>, u: &Option<String>, r: Option<&Option<String>>, def: &str| {
-        if let Some(v) = f { return SourcedValue { value: v.clone(), source: ConfigSource::Flag }; }
-        if let Some(v) = e { return SourcedValue { value: v.clone(), source: ConfigSource::Env }; }
-        if let Some(Some(v)) = w { return SourcedValue { value: v.clone(), source: ConfigSource::WorkspaceOverride }; }
-        if let Some(v) = u { return SourcedValue { value: v.clone(), source: ConfigSource::UserProfile }; }
-        if let Some(Some(v)) = r { return SourcedValue { value: v.clone(), source: ConfigSource::RepoDefaults }; }
-        SourcedValue { value: def.to_string(), source: ConfigSource::BuiltinDefault }
+    let pick = |f: &Option<String>, e: &Option<String>, w: Option<&Option<String>>, u: &Option<String>, r: Option<&Option<String>>| {
+        let layers = [f.as_ref(), e.as_ref(), w.and_then(Option::as_ref), u.as_ref(), r.and_then(Option::as_ref)];
+        let (value, source) = layered(layers.map(|v| v.map(|v| Some(v.clone()))), None);
+        SourcedValue { value, source }
     };
-
-    let pick_opt = |f: &Option<String>, e: &Option<String>, w: Option<&Option<String>>, u: &Option<String>, r: Option<&Option<String>>| {
-        if let Some(v) = f { return SourcedValue { value: Some(v.clone()), source: ConfigSource::Flag }; }
-        if let Some(v) = e { return SourcedValue { value: Some(v.clone()), source: ConfigSource::Env }; }
-        if let Some(Some(v)) = w { return SourcedValue { value: Some(v.clone()), source: ConfigSource::WorkspaceOverride }; }
-        if let Some(v) = u { return SourcedValue { value: Some(v.clone()), source: ConfigSource::UserProfile }; }
-        if let Some(Some(v)) = r { return SourcedValue { value: Some(v.clone()), source: ConfigSource::RepoDefaults }; }
-        SourcedValue { value: None, source: ConfigSource::BuiltinDefault }
+    let pick_or = |f: &Option<String>, e: &Option<String>, w: Option<&Option<String>>, u: &Option<String>, r: Option<&Option<String>>, def: &str| {
+        let SourcedValue { value, source } = pick(f, e, w, u, r);
+        SourcedValue { value: value.unwrap_or_else(|| def.to_string()), source }
     };
 
     // Repo privileged fields require explicit workspace trust.
@@ -262,51 +265,33 @@ pub fn resolve_config(
         None => None,
     };
 
-    let allow_mutating = if let Some(v) = flags.allow_mutating {
-        SourcedValue { value: v, source: ConfigSource::Flag }
-    } else if let Some(v) = env.allow_mutating {
-        SourcedValue { value: v, source: ConfigSource::Env }
-    } else if let Some(v) = ws.and_then(|x| x.allow_mutating) {
-        SourcedValue { value: v, source: ConfigSource::WorkspaceOverride }
-    } else if let Some(v) = user.allow_mutating {
-        SourcedValue { value: v, source: ConfigSource::UserProfile }
-    } else if let Some(v) = repo_allow_mut {
-        SourcedValue { value: v, source: ConfigSource::RepoDefaults }
-    } else {
-        SourcedValue { value: false, source: ConfigSource::BuiltinDefault }
+    let (value, source) = layered(
+        [flags.allow_mutating, env.allow_mutating, ws.and_then(|x| x.allow_mutating), user.allow_mutating, repo_allow_mut],
+        false,
+    );
+    let allow_mutating = SourcedValue { value, source };
+    let slice = |u: Option<usize>, r: Option<usize>, def: usize| {
+        let (value, source) = layered([None, None, None, u, r], def);
+        SourcedValue { value, source }
     };
-
-    let slice_min_chars = if let Some(v) = user.slice_min_chars {
-        SourcedValue { value: v, source: ConfigSource::UserProfile }
-    } else if let Some(v) = repo.and_then(|r| r.slice_min_chars) {
-        SourcedValue { value: v, source: ConfigSource::RepoDefaults }
-    } else {
-        SourcedValue { value: 16_000, source: ConfigSource::BuiltinDefault }
-    };
-
-    let slice_neighbor_window = if let Some(v) = user.slice_neighbor_window {
-        SourcedValue { value: v, source: ConfigSource::UserProfile }
-    } else if let Some(v) = repo.and_then(|r| r.slice_neighbor_window) {
-        SourcedValue { value: v, source: ConfigSource::RepoDefaults }
-    } else {
-        SourcedValue { value: 1, source: ConfigSource::BuiltinDefault }
-    };
+    let slice_min_chars = slice(user.slice_min_chars, repo.and_then(|r| r.slice_min_chars), 16_000);
+    let slice_neighbor_window = slice(user.slice_neighbor_window, repo.and_then(|r| r.slice_neighbor_window), 1);
 
     ResolvedConfig {
         workspace: workspace.to_string(),
         workspace_trusted: trusted,
-        active_profile: pick_opt(&flags.active_profile, &env.active_profile, ws.map(|x| &x.active_profile), &user.active_profile, None),
-        decision_model: pick_str(&flags.decision_model, &env.decision_model, ws.map(|x| &x.decision_model), &user.decision_model, None, "gemini-decision-2"),
-        frontier_provider: pick_str(&flags.frontier_provider, &env.frontier_provider, ws.map(|x| &x.frontier_provider), &user.frontier_provider, None, "gemini"),
-        frontier_model: pick_str(&flags.frontier_model, &env.frontier_model, ws.map(|x| &x.frontier_model), &user.frontier_model, None, "gemini-4-helium"),
-        frontier_url: pick_opt(&flags.frontier_url, &env.frontier_url, ws.map(|x| &x.frontier_url), &user.frontier_url, None),
-        frontier_auth_env: pick_opt(&flags.frontier_auth_env, &env.frontier_auth_env, ws.map(|x| &x.frontier_auth_env), &user.frontier_auth_env, None),
-        thinking_level: pick_str(&flags.thinking_level, &env.thinking_level, ws.map(|x| &x.thinking_level), &user.thinking_level, repo.map(|r| &r.thinking_level), "low"),
+        active_profile: pick(&flags.active_profile, &env.active_profile, ws.map(|x| &x.active_profile), &user.active_profile, None),
+        decision_model: pick_or(&flags.decision_model, &env.decision_model, ws.map(|x| &x.decision_model), &user.decision_model, None, "gemini-decision-2"),
+        frontier_provider: pick_or(&flags.frontier_provider, &env.frontier_provider, ws.map(|x| &x.frontier_provider), &user.frontier_provider, None, "gemini"),
+        frontier_model: pick_or(&flags.frontier_model, &env.frontier_model, ws.map(|x| &x.frontier_model), &user.frontier_model, None, "gemini-4-helium"),
+        frontier_url: pick(&flags.frontier_url, &env.frontier_url, ws.map(|x| &x.frontier_url), &user.frontier_url, None),
+        frontier_auth_env: pick(&flags.frontier_auth_env, &env.frontier_auth_env, ws.map(|x| &x.frontier_auth_env), &user.frontier_auth_env, None),
+        thinking_level: pick_or(&flags.thinking_level, &env.thinking_level, ws.map(|x| &x.thinking_level), &user.thinking_level, repo.map(|r| &r.thinking_level), "low"),
         allow_mutating,
         slice_min_chars,
         slice_neighbor_window,
-        hooks_file: pick_opt(&flags.hooks_file, &env.hooks_file, ws.map(|x| &x.hooks_file), &user.hooks_file, Some(&repo_hooks)),
-        default_pack: pick_opt(&flags.default_pack, &env.default_pack, ws.map(|x| &x.default_pack), &user.default_pack, repo.map(|r| &r.default_pack)),
+        hooks_file: pick(&flags.hooks_file, &env.hooks_file, ws.map(|x| &x.hooks_file), &user.hooks_file, Some(&repo_hooks)),
+        default_pack: pick(&flags.default_pack, &env.default_pack, ws.map(|x| &x.default_pack), &user.default_pack, repo.map(|r| &r.default_pack)),
         warnings,
     }
 }
@@ -347,171 +332,69 @@ pub fn build_pack_from_registries(
             srv.tools.clone()
         };
         for tname in names {
-            let idem = srv.idempotent_tools.iter().any(|x| x == &tname);
+            let description = if srv.description.is_empty() {
+                format!("MCP tool '{tname}' on server '{}'", srv.name)
+            } else {
+                format!("{} (MCP {}:{tname})", srv.description, srv.name)
+            };
+            let id = format!("mcp_{}_{}", sanitize_id(&srv.name), sanitize_id(&tname));
             tools.push(ToolSpec {
-                id: format!("mcp_{}_{}", sanitize_id(&srv.name), sanitize_id(&tname)),
-                description: if srv.description.is_empty() {
-                    format!("MCP tool '{tname}' on server '{}'", srv.name)
-                } else {
-                    format!("{} (MCP {}:{tname})", srv.description, srv.name)
-                },
-                kind: ToolKind::Tool,
-                transport: ToolTransport::Mcp,
-                cost: 1.5,
-                mutating: false,
-                idempotent: idem,
-                repeatable: false,
+                idempotent: srv.idempotent_tools.iter().any(|x| x == &tname),
                 cmd: srv.cmd.clone(),
-                command: None,
                 url: srv.url.clone(),
                 mcp_tool: Some(tname),
-                mcp_args: None,
                 mcp_mode: Some(srv.mode.clone()),
-                slots: BTreeMap::new(),
-                cwd: None,
                 auth_env: srv.auth_env.clone(),
-                prompt: None,
                 timeout_s: Some(60),
-                cascade_pack: None,
-                node_pack: None,
-                requires_tools: vec![],
-                min_prior_tools: 0,
-                thinking_level: None,
-                model: None,
-                llm_provider: None,
-                a2a_mode: None,
-                a2a_context_id: None,
-                required_inputs: vec![],
-                verify_exact_fit: false,
-                precondition_threshold: None,
-                undo: None,
-                works_if: None,
+                ..tool(id, description, ToolKind::Tool, ToolTransport::Mcp, 1.5)
             });
         }
     }
 
     for peer in &agents.a2a_peers {
+        let description = if peer.description.is_empty() {
+            format!("Delegate to remote A2A peer '{}' ({})", peer.name, peer.url)
+        } else {
+            peer.description.clone()
+        };
+        let id = format!("a2a_{}", sanitize_id(&peer.name));
         tools.push(ToolSpec {
-            id: format!("a2a_{}", sanitize_id(&peer.name)),
-            description: if peer.description.is_empty() {
-                format!("Delegate to remote A2A peer '{}' ({})", peer.name, peer.url)
-            } else {
-                peer.description.clone()
-            },
-            kind: ToolKind::CodingAgent,
-            transport: ToolTransport::A2a,
-            cost: 3.0,
-            mutating: false,
-            idempotent: true,
-            repeatable: false,
-            cmd: vec![],
-            command: None,
             url: Some(peer.url.clone()),
-            mcp_tool: None,
-            mcp_args: None,
-            mcp_mode: None,
-            slots: BTreeMap::new(),
-            cwd: None,
             auth_env: peer.auth_env.clone(),
-            prompt: None,
             timeout_s: Some(60),
-            cascade_pack: None,
-            node_pack: None,
-            requires_tools: vec![],
-            min_prior_tools: 0,
-            thinking_level: None,
-            model: None,
-            llm_provider: None,
             a2a_mode: Some(peer.mode.clone()),
             a2a_context_id: peer.context_id.clone(),
-            required_inputs: vec![],
-            verify_exact_fit: false,
-            precondition_threshold: None,
-                undo: None,
-                works_if: None,
+            ..tool(id, description, ToolKind::CodingAgent, ToolTransport::A2a, 3.0)
         });
     }
 
     for acp in &agents.acp_harnesses {
+        let description = if acp.description.is_empty() {
+            format!("Invoke ACP coding harness '{}' ({:?})", acp.name, acp.cmd)
+        } else {
+            acp.description.clone()
+        };
+        let id = format!("acp_{}", sanitize_id(&acp.name));
         tools.push(ToolSpec {
-            id: format!("acp_{}", sanitize_id(&acp.name)),
-            description: if acp.description.is_empty() {
-                format!("Invoke ACP coding harness '{}' ({:?})", acp.name, acp.cmd)
-            } else {
-                acp.description.clone()
-            },
-            kind: ToolKind::CodingAgent,
-            transport: ToolTransport::Acp,
-            cost: 3.0,
-            mutating: false,
-            idempotent: true,
-            repeatable: false,
             cmd: acp.cmd.clone(),
-            command: None,
-            url: None,
-            mcp_tool: None,
-            mcp_args: None,
-            mcp_mode: None,
-            slots: BTreeMap::new(),
             cwd: acp.cwd.clone(),
-            auth_env: None,
-            prompt: None,
             timeout_s: acp.timeout_s.or(Some(120)),
-            cascade_pack: None,
-            node_pack: None,
-            requires_tools: vec![],
-            min_prior_tools: 0,
-            thinking_level: None,
-            model: None,
-            llm_provider: None,
-            a2a_mode: None,
-            a2a_context_id: None,
-            required_inputs: vec![],
-            verify_exact_fit: false,
-            precondition_threshold: None,
-                undo: None,
-                works_if: None,
+            ..tool(id, description, ToolKind::CodingAgent, ToolTransport::Acp, 3.0)
         });
     }
 
     // Always keep a frontier synthesis option available in the synthesized pack.
+    let description = format!(
+        "Answer directly using configured LLM ({}/{})",
+        resolved.frontier_provider.value, resolved.frontier_model.value
+    );
     tools.push(ToolSpec {
-        id: "frontier_answer".into(),
-        description: format!(
-            "Answer directly using configured LLM ({}/{})",
-            resolved.frontier_provider.value, resolved.frontier_model.value
-        ),
-        kind: ToolKind::FrontierLlm,
-        transport: ToolTransport::Subprocess,
-        cost: 2.0,
-        mutating: false,
-        idempotent: true,
-        repeatable: false,
-        cmd: vec![],
-        command: None,
         url: resolved.frontier_url.value.clone(),
-        mcp_tool: None,
-        mcp_args: None,
-        mcp_mode: None,
-        slots: BTreeMap::new(),
-        cwd: None,
         auth_env: resolved.frontier_auth_env.value.clone(),
-        prompt: None,
-        timeout_s: None,
-        cascade_pack: None,
-        node_pack: None,
-        requires_tools: vec![],
-        min_prior_tools: 0,
         thinking_level: Some(resolved.thinking_level.value.clone()),
         model: Some(resolved.frontier_model.value.clone()),
         llm_provider: Some(resolved.frontier_provider.value.clone()),
-        a2a_mode: None,
-        a2a_context_id: None,
-        required_inputs: vec![],
-        verify_exact_fit: false,
-        precondition_threshold: None,
-                undo: None,
-                works_if: None,
+        ..tool("frontier_answer".into(), description, ToolKind::FrontierLlm, ToolTransport::Subprocess, 2.0)
     });
 
     // Names that differ only in punctuation get the same id.
@@ -544,6 +427,45 @@ pub fn build_pack_from_registries(
         evidence_window: None,
         search: None,
         tools,
+    }
+}
+
+/// A read-only, idempotent tool with every other field unset.
+fn tool(id: String, description: String, kind: ToolKind, transport: ToolTransport, cost: f64) -> ToolSpec {
+    ToolSpec {
+        id,
+        description,
+        kind,
+        transport,
+        cost,
+        mutating: false,
+        idempotent: true,
+        repeatable: false,
+        cmd: vec![],
+        command: None,
+        url: None,
+        mcp_tool: None,
+        mcp_args: None,
+        mcp_mode: None,
+        slots: BTreeMap::new(),
+        cwd: None,
+        auth_env: None,
+        prompt: None,
+        timeout_s: None,
+        cascade_pack: None,
+        node_pack: None,
+        requires_tools: vec![],
+        min_prior_tools: 0,
+        thinking_level: None,
+        model: None,
+        llm_provider: None,
+        a2a_mode: None,
+        a2a_context_id: None,
+        required_inputs: vec![],
+        verify_exact_fit: false,
+        precondition_threshold: None,
+        undo: None,
+        works_if: None,
     }
 }
 

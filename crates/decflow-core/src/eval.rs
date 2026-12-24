@@ -1,3 +1,4 @@
+use crate::math::round4;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -376,17 +377,6 @@ pub fn choose_tension_threshold(
 ) -> TensionChoice {
     let alpha = alpha / TENSION_LEVELS.len() as f64;
     let needed = (alpha.ln() / (1.0 - target.clamp(1e-6, 1.0 - 1e-6)).ln()).ceil() as usize;
-    let have_tension = decisions.iter().any(|d| d.tension.is_some());
-    if !have_tension || decisions.is_empty() {
-        return TensionChoice {
-            max_tension: None,
-            automatic_share: 0.0,
-            documents: decisions.iter().map(|d| &d.group).collect::<std::collections::BTreeSet<_>>().len(),
-            documents_with_errors: 0,
-            error_upper_bound: 1.0,
-            documents_needed: needed,
-        };
-    }
     for level in TENSION_LEVELS {
         let accepted: Vec<&TradeoffDecision> = decisions
             .iter()
@@ -496,19 +486,20 @@ pub fn choose_escalation_policy(
     alpha: f64,
 ) -> PolicyChoice {
     use crate::spec::EscalationRule;
+    let choice = |rule, objective: &str, expected_error: f64, escalation: f64| PolicyChoice {
+        rule,
+        objective: objective.into(),
+        automatic_share: round4(1.0 - escalation),
+        escalation_rate: round4(escalation),
+        expected_error_rate: round4(expected_error),
+        expected_loss: None,
+        cv_loss: None,
+        error_upper_bound: None,
+    };
     let all_refs: Vec<&TradeoffDecision> = decisions.iter().collect();
     let has_tension = decisions.iter().any(|d| d.tension.is_some());
     if decisions.is_empty() {
-        return PolicyChoice {
-            rule: EscalationRule::Always,
-            objective: "empty".into(),
-            automatic_share: 0.0,
-            escalation_rate: 1.0,
-            expected_error_rate: 0.0,
-            expected_loss: None,
-            cv_loss: None,
-            error_upper_bound: Some(1.0),
-        };
+        return PolicyChoice { error_upper_bound: Some(1.0), ..choice(EscalationRule::Always, "empty", 0.0, 1.0) };
     }
 
     if let Some(cr) = cost_ratio {
@@ -552,26 +543,16 @@ pub fn choose_escalation_policy(
         };
 
         let chosen = pick_best(&all_refs).clone();
-        let (_err_rate, _esc_rate, loss) = eval_rule_on(&chosen, &all_refs, cr);
+        let (_, _, loss) = eval_rule_on(&chosen, &all_refs, cr);
         // Require CV-checked improvement over Never only when folds exist; otherwise use in-sample loss.
         let (_, _, never_loss) = eval_rule_on(&EscalationRule::Never, &all_refs, cr);
-        let final_rule = if cv_loss.is_some_and(|cv| cv > never_loss + 1e-9) {
-            EscalationRule::Never
-        } else if loss > never_loss + 1e-9 {
-            EscalationRule::Never
-        } else {
-            chosen
-        };
+        let worse_than_never = cv_loss.is_some_and(|cv| cv > never_loss + 1e-9) || loss > never_loss + 1e-9;
+        let final_rule = if worse_than_never { EscalationRule::Never } else { chosen };
         let (ferr, fesc, floss) = eval_rule_on(&final_rule, &all_refs, cr);
         return PolicyChoice {
-            rule: final_rule,
-            objective: "cost_ratio_cv".into(),
-            automatic_share: round4(1.0 - fesc),
-            escalation_rate: round4(fesc),
-            expected_error_rate: round4(ferr),
             expected_loss: Some(round4(floss)),
             cv_loss,
-            error_upper_bound: None,
+            ..choice(final_rule, "cost_ratio_cv", ferr, fesc)
         };
     }
 
@@ -591,17 +572,9 @@ pub fn choose_escalation_policy(
                 }
             }
         }
-        let (rule, err, esc) = best.unwrap_or((EscalationRule::Never, eval_rule_on(&EscalationRule::Never, &all_refs, 0.0).0, 0.0));
-        return PolicyChoice {
-            rule,
-            objective: "max_escalation".into(),
-            automatic_share: round4(1.0 - esc),
-            escalation_rate: round4(esc),
-            expected_error_rate: round4(err),
-            expected_loss: None,
-            cv_loss: None,
-            error_upper_bound: None,
-        };
+        // `never` escalates nothing, so it always fits the budget.
+        let (rule, err, esc) = best.expect("a rule within budget");
+        return choice(rule, "max_escalation", err, esc);
     }
 
     if let Some(target) = target_error {
@@ -642,28 +615,14 @@ pub fn choose_escalation_policy(
         };
         let (err, esc, _) = eval_rule_on(&winner.0, &all_refs, 0.0);
         return PolicyChoice {
-            rule: winner.0,
-            objective: "target_error".into(),
             automatic_share: round4(winner.1),
-            escalation_rate: round4(esc),
-            expected_error_rate: round4(err),
-            expected_loss: None,
-            cv_loss: None,
             error_upper_bound: Some(round4(winner.2)),
+            ..choice(winner.0, "target_error", err, esc)
         };
     }
 
     let (err, _, _) = eval_rule_on(&EscalationRule::Never, &all_refs, 0.0);
-    PolicyChoice {
-        rule: EscalationRule::Never,
-        objective: "default".into(),
-        automatic_share: 1.0,
-        escalation_rate: 0.0,
-        expected_error_rate: round4(err),
-        expected_loss: None,
-        cv_loss: None,
-        error_upper_bound: None,
-    }
+    choice(EscalationRule::Never, "default", err, 0.0)
 }
 
 /// One point on a ToolRouter precondition-threshold trade-off curve.
@@ -738,10 +697,6 @@ pub fn sign_test_p(better: usize, worse: usize) -> f64 {
         }
     }
     p.min(1.0)
-}
-
-fn round4(x: f64) -> f64 {
-    (x * 10000.0).round() / 10000.0
 }
 
 #[cfg(test)]

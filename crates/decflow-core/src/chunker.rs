@@ -92,24 +92,6 @@ pub fn split_chunks(text: &str, max_chunk_chars: usize) -> Vec<String> {
     chunks
 }
 
-/// Tag each chunk with its Lane 1 source (skipping synthetic header lines).
-pub fn chunk_evidence_items(items: &[EvidenceItem], max_chunk_chars: usize) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for item in items {
-        let tag = if item.timestamp.is_empty() {
-            item.source.clone()
-        } else {
-            format!("{} ({})", item.source, item.timestamp)
-        };
-        for part in split_chunks(&item.text, max_chunk_chars) {
-            if !part.trim().is_empty() {
-                out.push((tag.clone(), part));
-            }
-        }
-    }
-    out
-}
-
 /// Select seed chunks clearing `threshold` (capped at `max_seeds`, or top 2 if none clear),
 /// then expand each seed by `±window` adjacent chunks to preserve definitions and carve-outs.
 pub fn select_neighbor_window(
