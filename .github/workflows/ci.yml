@@ -29,6 +29,7 @@ jobs:
     permissions:
       contents: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           # The oldest Ubuntu, so that the binary also runs on older systems.

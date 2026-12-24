@@ -23,15 +23,16 @@ answers everything: it works, but without the speed and price of the small one.
 
 ## Three commands
 
-**`is`** is grep by meaning. It prints what matches and exits 0 for yes, 1 for no, 2 for an error.
+**`is`** is grep by meaning. It prints the items that match, or `yes` or `no` for a single piped text, and exits 0 for
+yes, 1 for no, 2 for an error.
 
 ```sh
 decflow is "asks for a refund" --lines tickets.txt
 tail -f app.log | decflow is "a customer would notice this" --lines
-decflow is "shows a person" photos/*.jpg | xargs -I{} mv {} people/
+decflow is "shows a person" photos/*.jpg > people.txt
 ```
 
-**`pick`** chooses one label. Give a label a meaning when its name is not enough.
+**`pick`** chooses one label and prints it, then a tab and the item. Give a label a meaning when its name is not enough.
 
 ```sh
 decflow pick "What is this?" invoice,receipt,letter scans/*.png
@@ -62,6 +63,7 @@ decflow tag triage.toml --lines tickets.jsonl
 ```
 
 All three take files, `--lines` or stdin, judge 16 items at a time, keep the order, and print JSON lines with `--json`.
+An item that fails is reported on stderr and left out, and the exit code is 2.
 
 ## Make a pack better
 
@@ -83,7 +85,7 @@ Not for writing, arithmetic, or anything whose answer you cannot list beforehand
 ## For coding agents
 
 Results go to stdout, problems to stderr. [SKILL.md](SKILL.md) is the skill, `decflow schema cascade` prints the format
-of a pack, `decflow doctor` checks the setup.
+of a pack, `decflow doctor` checks the Gemini key and the settings.
 
 ## Embed and extend
 

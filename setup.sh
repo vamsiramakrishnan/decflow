@@ -25,5 +25,6 @@ if command -v sha256sum >/dev/null; then sha256sum -c "decflow-$target.sha256"; 
 
 mkdir -p "$dir"
 install -m 755 "decflow-$target" "$dir/decflow"
-echo "Installed $("$dir/decflow" --version) in $dir"
+version=$("$dir/decflow" --version)
+echo "Installed $version in $dir"
 case ":$PATH:" in *":$dir:"*) ;; *) echo "Add it to your PATH: export PATH=\"$dir:\$PATH\"" ;; esac

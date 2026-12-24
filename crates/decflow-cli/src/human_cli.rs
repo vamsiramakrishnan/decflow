@@ -63,26 +63,10 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
         if is_path {
             let p = Path::new(target);
             if p.is_file() {
-                let mime = p.extension().and_then(|e| e.to_str()).and_then(Image::mime_for_extension);
-                let (text, images) = match mime {
-                    Some(mime) => {
-                        let bytes = fs::read(p).with_context(|| format!("reading file {}", p.display()))?;
-                        ("(picture)".to_string(), vec![Image::from_bytes(mime, &bytes)])
-                    }
-                    None => {
-                        let text = fs::read_to_string(p)
-                            .with_context(|| format!("reading file {}", p.display()))?;
-                        (text, Vec::new())
-                    }
-                };
                 if idx == 0 {
                     primary_id = p.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_string();
                 }
-                let src = format!(
-                    "file:{}",
-                    p.file_name().and_then(|s| s.to_str()).unwrap_or(target)
-                );
-                items.push(EvidenceItem::new(src, text).with_images(images));
+                items.push(read_file(p)?);
             } else if p.is_dir() {
                 if idx == 0 {
                     primary_id = p.file_name().and_then(|s| s.to_str()).unwrap_or("dir").to_string();
@@ -97,6 +81,16 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
         }
     }
     Ok((primary_id, items))
+}
+
+/// A text file or, going by its extension, a picture.
+pub fn read_file(p: &Path) -> Result<EvidenceItem> {
+    let bytes = fs::read(p).with_context(|| format!("reading file {}", p.display()))?;
+    let source = format!("file:{}", p.file_name().and_then(|s| s.to_str()).unwrap_or("file"));
+    Ok(match p.extension().and_then(|e| e.to_str()).and_then(Image::mime_for_extension) {
+        Some(mime) => EvidenceItem::new(source, "(picture)").with_images(vec![Image::from_bytes(mime, &bytes)]),
+        None => EvidenceItem::new(source, String::from_utf8(bytes).with_context(|| format!("{} is not text", p.display()))?),
+    })
 }
 
 fn collect_dir_evidence(root: &Path, dir: &Path, out: &mut Vec<EvidenceItem>) -> Result<()> {

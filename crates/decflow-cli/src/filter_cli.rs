@@ -1,22 +1,25 @@
 //! `is`, `pick` and `tag`: decisions as Unix filters.
 use crate::config_cli::load_resolved;
 use crate::dataset::run_node;
-use crate::human_cli::load_inputs;
-use anyhow::{anyhow, bail, Result};
+use crate::human_cli::read_file;
+use anyhow::{anyhow, bail, Context, Error, Result};
 use clap::Args;
-use decflow_core::{CascadeConfig, CascadePack, CheckSpec, ConfigOverrides, EvidenceItem, NodeRef, ProvenanceLedger, Telemetry};
+use decflow_core::{CascadeConfig, CascadePack, CheckSpec, ConfigOverrides, EvidenceItem, NodeRef, ProvenanceLedger, ProviderError, Telemetry};
 use decflow_providers::{GeminiProvider, MultiFrontierProvider};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
-use std::path::PathBuf;
-use std::sync::{mpsc, Mutex};
+use std::io::{self, BufRead, BufReader, ErrorKind, IsTerminal, Read, Write};
+use std::iter::{from_fn, once};
+use std::path::{Path, PathBuf};
+use std::process;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::Mutex;
 use std::thread;
 
 /// The key of the only check in an `is` or `pick` pack.
 const ANSWER: &str = "answer";
-/// Failures in a row after which the run stops, so a wrong key does not fail every item in turn.
+/// Failed model calls in a row after which the run stops, so a wrong key does not fail every item in turn.
 const MAX_FAILURES: usize = 5;
 const NO_MODEL: &str = "no model to ask. Set GEMINI_API_KEY, or name another model, for example:
   export DECFLOW_MODEL=ollama/llama3.3
@@ -24,7 +27,7 @@ const NO_MODEL: &str = "no model to ask. Set GEMINI_API_KEY, or name another mod
 
 #[derive(Args)]
 pub struct Items {
-    /// Text files or pictures, each judged on its own. Without any, stdin is one item.
+    /// Text files or pictures, each judged on its own. Without any, stdin is one item and only its answer is printed.
     files: Vec<PathBuf>,
     /// Judge every line on its own.
     #[arg(long, short)]
@@ -48,84 +51,87 @@ struct Item {
     is_file: bool,
 }
 
-type Answers = BTreeMap<String, String>;
-type Judged = (usize, Item, Result<(Answers, Telemetry)>);
+struct Job {
+    verb: Verb,
+    node: NodeRef,
+    json: bool,
+    /// One piped text: print its answer alone.
+    single: bool,
+    provider: MultiFrontierProvider,
+}
+
+struct Judged {
+    line: Option<String>,
+    matched: bool,
+    cost: Telemetry,
+}
 
 /// Run and exit as grep does: 0 if something was yes (or answered), 1 if nothing was, 2 if anything failed.
 pub fn exit(verb: Verb, items: Items, profile: Option<String>) -> ! {
-    let code = run(verb, items, profile).unwrap_or_else(|e| {
-        eprintln!("decflow: {e:#}");
-        2
-    });
-    std::process::exit(code)
-}
-
-fn run(verb: Verb, items: Items, profile: Option<String>) -> Result<i32> {
-    let node = build_pack(&verb, profile)?;
+    let node = build_pack(&verb, profile).unwrap_or_else(|e| fail(e));
     let single = items.files.is_empty() && !items.lines;
-    let queue = Mutex::new(open(items.files, items.lines)?.enumerate());
-    let provider = MultiFrontierProvider::from_env();
-    let (send, receive) = mpsc::channel::<Judged>();
-
+    if items.files.is_empty() && io::stdin().is_terminal() {
+        fail(anyhow!("nothing to judge: name some files, or pipe text in"));
+    }
+    let job = Job { verb, node, json: items.json, single, provider: MultiFrontierProvider::from_env() };
+    let queue = Mutex::new(open(items.files, items.lines).enumerate());
+    let (send, receive) = mpsc::channel();
     thread::scope(|s| {
         for _ in 0..items.jobs.max(1) {
-            let (send, queue, node, provider) = (send.clone(), &queue, &node, &provider);
+            let (send, queue, job) = (send.clone(), &queue, &job);
             s.spawn(move || loop {
                 let Some((n, item)) = queue.lock().ok().and_then(|mut q| q.next()) else { return };
-                let judged = judge(node, &item, provider);
-                if send.send((n, item, judged)).is_err() {
+                let judged = item.and_then(|i| job.judge(&i).with_context(|| format!("item {} ({:.60})", n + 1, i.text)));
+                if send.send((n, judged)).is_err() {
                     return;
                 }
             });
         }
         drop(send);
+        // Not after the scope: a worker may still be waiting for the next line of a quiet stream.
+        process::exit(print(receive, single).unwrap_or_else(|e| fail(e)))
+    })
+}
 
-        let mut out = io::stdout().lock();
-        let (mut waiting, mut next) = (BTreeMap::new(), 0);
-        let (mut yes, mut failed, mut in_a_row) = (0, 0, 0);
-        let mut spent = Telemetry::default();
-        for (n, item, judged) in receive {
-            waiting.insert(n, (item, judged));
-            while let Some((item, judged)) = waiting.remove(&next) {
-                next += 1;
-                let answers = match judged {
-                    Ok((answers, telemetry)) => {
-                        spent.merge(&telemetry);
-                        answers
+fn fail(e: Error) -> ! {
+    eprintln!("decflow: {e:#}");
+    process::exit(2)
+}
+
+fn print(judged: Receiver<(usize, Result<Judged>)>, single: bool) -> Result<i32> {
+    let mut out = io::stdout().lock();
+    let (mut waiting, mut next) = (BTreeMap::new(), 0);
+    let (mut matched, mut failed, mut in_a_row) = (0, 0, 0);
+    let mut spent = Telemetry::default();
+    for (n, judged) in judged {
+        waiting.insert(n, judged);
+        while let Some(judged) = waiting.remove(&next) {
+            next += 1;
+            match judged {
+                Ok(j) => {
+                    in_a_row = 0;
+                    matched += usize::from(j.matched);
+                    spent.merge(&j.cost);
+                    match j.line.map_or(Ok(()), |line| writeln!(out, "{line}")) {
+                        Err(e) if e.kind() == ErrorKind::BrokenPipe => return Ok(if failed > 0 { 2 } else { 0 }),
+                        written => written.context("writing the output")?,
                     }
-                    Err(e) => {
-                        let name = if item.is_file { item.text } else { format!("item {next}") };
-                        eprintln!("decflow: {name}: {e:#}");
-                        failed += 1;
-                        in_a_row += 1;
-                        if in_a_row == MAX_FAILURES {
-                            bail!("stopped after {MAX_FAILURES} failures in a row");
-                        }
-                        continue;
+                }
+                Err(e) => {
+                    eprintln!("decflow: {e:#}");
+                    failed += 1;
+                    in_a_row += usize::from(e.is::<ProviderError>());
+                    if in_a_row == MAX_FAILURES {
+                        bail!("stopped after {MAX_FAILURES} failures in a row");
                     }
-                };
-                in_a_row = 0;
-                let answer = answers.get(ANSWER).cloned().unwrap_or_default();
-                let no = matches!(verb, Verb::Is(_)) && answer == "no";
-                yes += usize::from(!no);
-                let line = match &verb {
-                    _ if items.json => with_answers(&item, answers),
-                    Verb::Tag(_) => with_answers(&item, answers),
-                    _ if single => answer,
-                    Verb::Is(_) if no => continue,
-                    Verb::Is(_) => item.text,
-                    Verb::Pick(..) => format!("{answer}\t{}", item.text),
-                };
-                if writeln!(out, "{line}").is_err() {
-                    return Ok(0);
                 }
             }
         }
-        if !single && io::stderr().is_terminal() {
-            eprintln!("{next} items, {yes} matched, {failed} failed, about ${:.4}", spent.est_usd);
-        }
-        Ok(if failed > 0 { 2 } else { i32::from(yes == 0) })
-    })
+    }
+    if !single && io::stderr().is_terminal() {
+        eprintln!("{next} items, {matched} matched, {failed} failed, about ${:.4}", spent.est_usd);
+    }
+    Ok(if failed > 0 { 2 } else { i32::from(matched == 0) })
 }
 
 fn build_pack(verb: &Verb, profile: Option<String>) -> Result<NodeRef> {
@@ -138,7 +144,7 @@ fn build_pack(verb: &Verb, profile: Option<String>) -> Result<NodeRef> {
         Verb::Pick(question, labels) => one_check(CheckSpec::PermutedChoice {
             key: ANSWER.into(),
             instructions: question.clone(),
-            criteria: labels.split(',').map(|l| l.split_once('=').unwrap_or((l, l))).map(|(l, m)| (l.trim().into(), m.trim().into())).collect(),
+            criteria: parse_labels(labels)?,
             n_orders: 3,
             seed: 42,
             tension_pos_instructions: None,
@@ -170,6 +176,18 @@ fn build_pack(verb: &Verb, profile: Option<String>) -> Result<NodeRef> {
     Ok(node)
 }
 
+fn parse_labels(labels: &str) -> Result<BTreeMap<String, String>> {
+    let mut criteria = BTreeMap::new();
+    for part in labels.split(',') {
+        let (label, meaning) = part.split_once('=').unwrap_or((part, part));
+        let label = label.trim();
+        if label.is_empty() || criteria.insert(label.to_string(), meaning.trim().to_string()).is_some() {
+            bail!("the label '{label}' is empty or given twice. Commas separate labels, so a meaning cannot hold one");
+        }
+    }
+    Ok(criteria)
+}
+
 fn one_check(check: CheckSpec) -> NodeRef {
     NodeRef::Cascade(CascadePack { name: "filter".into(), description: String::new(), config: CascadeConfig::default(), checks: vec![check] })
 }
@@ -185,56 +203,73 @@ fn use_settings(config: &mut CascadeConfig, active_profile: Option<String>) -> R
     Ok(())
 }
 
-fn open(files: Vec<PathBuf>, lines: bool) -> Result<Box<dyn Iterator<Item = Item> + Send>> {
-    if let Some(f) = files.iter().find(|f| !f.is_file()) {
-        bail!("{}: no such file", f.display());
+fn open(files: Vec<PathBuf>, lines: bool) -> Box<dyn Iterator<Item = Result<Item>> + Send> {
+    let file = |f: PathBuf| Ok(Item { text: f.display().to_string(), is_file: true });
+    match (files.is_empty(), lines) {
+        (false, false) => Box::new(files.into_iter().map(file)),
+        (false, true) => Box::new(files.into_iter().flat_map(|f| match File::open(&f) {
+            Ok(open) => read_lines(open, f.display().to_string()),
+            Err(e) => Box::new(once(Err(e).with_context(|| f.display().to_string()))),
+        })),
+        (true, true) => read_lines(io::stdin(), "stdin".into()),
+        (true, false) => Box::new(once(io::read_to_string(io::stdin()).context("stdin").map(|text| Item { text, is_file: false }))),
     }
-    if files.is_empty() && io::stdin().is_terminal() {
-        bail!("nothing to judge: name some files, or pipe text in");
-    }
-    if !files.is_empty() && !lines {
-        return Ok(Box::new(files.into_iter().map(|f| Item { text: f.display().to_string(), is_file: true })));
-    }
-    if !lines {
-        let mut text = String::new();
-        io::stdin().read_to_string(&mut text)?;
-        if text.trim().is_empty() {
-            bail!("nothing to judge: stdin is empty");
+}
+
+/// The lines that are not blank. Reading stops at the first error, which is the last thing returned.
+fn read_lines(source: impl Read + Send + 'static, name: String) -> Box<dyn Iterator<Item = Result<Item>> + Send> {
+    let mut lines = BufReader::new(source).split(b'\n');
+    let mut broken = false;
+    let lines = from_fn(move || if broken { None } else { lines.next().inspect(|l| broken = l.is_err()) });
+    Box::new(lines.map(move |l| l.with_context(|| name.clone())).filter_map(|l| match l {
+        Ok(l) => {
+            let text = String::from_utf8_lossy(&l).trim_start_matches('\u{feff}').trim_end_matches('\r').to_string();
+            (!text.trim().is_empty()).then_some(Ok(Item { text, is_file: false }))
         }
-        return Ok(Box::new(std::iter::once(Item { text, is_file: false })));
+        Err(e) => Some(Err(e)),
+    }))
+}
+
+impl Job {
+    fn judge(&self, item: &Item) -> Result<Judged> {
+        let evidence = if item.is_file { read_file(Path::new(&item.text))? } else { EvidenceItem::new("item", item.text.as_str()) };
+        if evidence.text.trim().is_empty() {
+            bail!("nothing in it to judge");
+        }
+        let mut ledger = ProvenanceLedger::new();
+        ledger.add_evidence(evidence);
+        let (outcomes, cost) = run_node(&self.node, &mut ledger, &self.provider)?;
+        let mut answers = BTreeMap::new();
+        for (key, o) in outcomes {
+            let Some(answer) = o.answer() else {
+                bail!("no valid answer to '{key}': {}", o.unresolved_reason.unwrap_or_default());
+            };
+            answers.insert(key, answer.to_string());
+        }
+        let answer = answers.get(ANSWER).cloned().unwrap_or_default();
+        let matched = !matches!(self.verb, Verb::Is(_)) || answer == "yes";
+        let line = match self.verb {
+            _ if self.json => Some(with_answers(item, answers)?),
+            Verb::Tag(_) => Some(with_answers(item, answers)?),
+            _ if self.single => Some(answer),
+            Verb::Is(_) => matched.then(|| item.text.clone()),
+            Verb::Pick(..) => Some(format!("{answer}\t{}", item.text)),
+        };
+        Ok(Judged { line, matched, cost })
     }
-    let sources: Vec<Box<dyn Read + Send>> = if files.is_empty() {
-        vec![Box::new(io::stdin())]
-    } else {
-        files.iter().map(|f| Ok(Box::new(File::open(f)?) as Box<dyn Read + Send>)).collect::<io::Result<_>>()?
+}
+
+/// The item as JSON with its answers added. A line that is already a JSON object is kept as it was written.
+fn with_answers(item: &Item, answers: BTreeMap<String, String>) -> Result<String> {
+    let name = if item.is_file { "file" } else { "text" };
+    let (written, fields) = match serde_json::from_str::<Map<String, Value>>(&item.text) {
+        Ok(fields) => (item.text.trim().to_string(), fields),
+        Err(_) => (json!({ name: item.text }).to_string(), Map::from_iter([(name.to_string(), Value::Null)])),
     };
-    let lines = sources.into_iter().flat_map(|s| BufReader::new(s).split(b'\n')).map_while(Result::ok);
-    let text = lines.map(|l| String::from_utf8_lossy(&l).trim_end_matches('\r').to_string());
-    Ok(Box::new(text.filter(|t| !t.trim().is_empty()).map(|text| Item { text, is_file: false })))
-}
-
-fn judge(node: &NodeRef, item: &Item, provider: &MultiFrontierProvider) -> Result<(Answers, Telemetry)> {
-    let mut ledger = ProvenanceLedger::new();
-    if item.is_file {
-        for evidence in load_inputs(std::slice::from_ref(&item.text))?.1 {
-            ledger.add_evidence(evidence);
-        }
-    } else {
-        ledger.add_evidence(EvidenceItem::new("item", item.text.as_str()));
+    if let Some(key) = answers.keys().find(|k| fields.contains_key(*k)) {
+        bail!("it already has a field '{key}'");
     }
-    let (outcomes, telemetry) = run_node(node, &mut ledger, provider)?;
-    let answers = outcomes.into_iter().map(|(key, o)| match o.answer() {
-        Some(a) => Ok((key, a.to_string())),
-        None => Err(anyhow!("the model gave no valid answer to '{key}'")),
-    });
-    Ok((answers.collect::<Result<_>>()?, telemetry))
-}
-
-/// The item as JSON with its answers added. A line that is already a JSON object keeps its fields.
-fn with_answers(item: &Item, answers: Answers) -> String {
-    let mut record = serde_json::from_str::<Map<String, Value>>(&item.text).unwrap_or_else(|_| {
-        Map::from_iter([(if item.is_file { "file" } else { "text" }.to_string(), json!(item.text))])
-    });
-    record.extend(answers.into_iter().map(|(k, a)| (k, json!(a))));
-    Value::Object(record).to_string()
+    let comma = if fields.is_empty() || answers.is_empty() { "" } else { "," };
+    let answers = json!(answers).to_string();
+    Ok(format!("{}{comma}{}", &written[..written.len() - 1], &answers[1..]))
 }

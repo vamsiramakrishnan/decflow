@@ -64,7 +64,7 @@ enum Cmd {
         #[command(flatten)]
         items: filter_cli::Items,
     },
-    /// Which of these labels?
+    /// Which of these labels? With files or --lines, prints the label, a tab and the item.
     Pick {
         question: String,
         /// Comma-separated: `bug,feature`, or with meanings: `bug=something is broken,feature=a new wish`.
@@ -72,7 +72,7 @@ enum Cmd {
         #[command(flatten)]
         items: filter_cli::Items,
     },
-    /// Add a pack's answers to every item, as JSON lines.
+    /// Add a pack's answers to every item, as JSON lines. An item that fails is reported on stderr and left out.
     Tag {
         /// A cascade or dag pack.
         pack: PathBuf,

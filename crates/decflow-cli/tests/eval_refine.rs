@@ -239,3 +239,44 @@ fn a_filter_stops_early_when_nothing_works() {
     let out = lab.command(&args).env_remove("GEMINI_API_KEY").env_remove("GOOGLE_API_KEY").output().unwrap();
     assert!(String::from_utf8(out.stderr).unwrap().contains("GEMINI_API_KEY"));
 }
+
+#[test]
+fn a_filter_reports_a_bad_item_and_goes_on() {
+    let lab = Lab::new("filter_bad_items", json!({}));
+    let limited = "limited, only for clauses (a)";
+    fs::write(lab.path("binary"), [0xff, 0xfe]).unwrap();
+    lab.write("empty", "");
+    lab.write("good", limited);
+    lab.write("taken.jsonl", &json!({"answer": "keep me", "text": limited}).to_string());
+    let big = format!("{{\"id\":123456789012345678901234, \"text\":\"{limited}\"}}");
+    lab.write("big.jsonl", &format!("\u{feff}{big}\r\n"));
+    let run = |args: &[&str]| {
+        let out = lab.command(&[&["is", "Is the promise limited?"], args].concat()).output().unwrap();
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let (code, out, err) = run(&["binary", "empty", ".", "limited, only for clauses", "binary", "binary", "good"]);
+    assert_eq!((code, out.as_str(), err.lines().count()), (2, "good\n", 6), "{err}");
+    let (code, out, err) = run(&["-l", "--json", "taken.jsonl", "nowhere", "big.jsonl"]);
+    assert_eq!((code, out), (2, format!("{},\"answer\":\"yes\"}}\n", big.strip_suffix('}').unwrap())));
+    assert!(err.contains("already has a field 'answer'") && err.contains("nowhere"), "{err}");
+    for labels in ["a,,b", "a=x,a=y"] {
+        assert_eq!(lab.command(&["pick", "q", labels, "good"]).output().unwrap().status.code(), Some(2));
+    }
+}
+
+#[test]
+fn a_filter_does_not_wait_for_a_quiet_stream_once_it_is_done() {
+    let lab = Lab::new("filter_quiet", json!({}));
+    let mut child = lab
+        .command(&["is", "q", "-l"])
+        .env("GEMINI_BASE_URL", "http://127.0.0.1:1")
+        .stdin(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(&b"x\n".repeat(5)).unwrap();
+    // `stdin` stays open: the test would hang here if decflow waited for more.
+    assert_eq!(child.wait().unwrap().code(), Some(2));
+    drop(stdin);
+}
