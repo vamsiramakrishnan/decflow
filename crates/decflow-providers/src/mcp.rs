@@ -122,15 +122,10 @@ fn mcp_http_rpc(
     auth_env: Option<&str>,
     timeout: Duration,
 ) -> Result<Value, ProviderError> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(timeout)
-        .timeout_write(Duration::from_secs(30))
-        .build();
-
     let post = |payload: Value, session_id: Option<&str>| -> Result<(Value, Option<String>), ProviderError> {
-        let mut req = agent
+        let mut req = crate::http::agent()
             .post(url)
+            .timeout(timeout)
             .set("Content-Type", "application/json")
             .set("Accept", "application/json, text/event-stream");
         if let Some(var) = auth_env {

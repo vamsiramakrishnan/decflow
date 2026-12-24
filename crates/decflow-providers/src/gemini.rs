@@ -5,7 +5,6 @@ use decflow_core::{
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::env;
-use std::time::Duration;
 
 const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com";
 
@@ -16,7 +15,6 @@ const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com";
 pub struct GeminiProvider {
     api_key: String,
     base_url: String,
-    agent: ureq::Agent,
 }
 
 impl GeminiProvider {
@@ -34,21 +32,15 @@ impl GeminiProvider {
     }
 
     pub fn new(api_key: impl Into<String>, base_url: impl Into<String>) -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout_read(Duration::from_secs(120))
-            .timeout_write(Duration::from_secs(30))
-            .build();
         Self {
             api_key: api_key.into(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            agent,
         }
     }
 
     fn post_json(&self, path: &str, body: &Value) -> Result<Value, ProviderError> {
         let url = format!("{}{path}", self.base_url);
-        let request = self.agent.post(&url).set("x-goog-api-key", &self.api_key);
+        let request = crate::http::agent().post(&url).set("x-goog-api-key", &self.api_key);
         crate::http::post_json(request, body, path)
     }
 }

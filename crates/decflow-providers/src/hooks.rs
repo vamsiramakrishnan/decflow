@@ -137,12 +137,7 @@ impl HookHandler for CompositeHookHandler {
             }
             HookBackend::Http { url, auth_env, timeout_s } => {
                 let timeout = Duration::from_secs(timeout_s.unwrap_or(15));
-                let agent = ureq::AgentBuilder::new()
-                    .timeout_connect(Duration::from_secs(5))
-                    .timeout_read(timeout)
-                    .timeout_write(Duration::from_secs(10))
-                    .build();
-                let mut req = agent.post(url).set("Content-Type", "application/json");
+                let mut req = crate::http::agent().post(url).timeout(timeout).set("Content-Type", "application/json");
                 if let Some(var) = auth_env {
                     let tok = env::var(var)
                         .map_err(|_| ProviderError::Auth(format!("hook auth env '{var}' not set")))?;

@@ -1,11 +1,26 @@
 use decflow_core::ProviderError;
 use serde_json::Value;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_MAX_RETRIES: u32 = 4;
 const BASE_DELAY: Duration = Duration::from_secs(1);
 const MAX_DELAY: Duration = Duration::from_secs(60);
+
+/// The crate's one connection pool. ureq 2 keeps a single idle connection per host unless told
+/// otherwise, so parallel workers would keep redoing TCP and TLS handshakes. The overall
+/// deadline is needed because ureq 2 drops the read timeout on a reused connection.
+pub(crate) fn agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout(Duration::from_secs(180))
+            .max_idle_connections_per_host(64)
+            .build()
+    })
+}
 
 /// Statuses that mean "try again later" rather than "this request is wrong".
 fn is_retryable(status: u16) -> bool {
