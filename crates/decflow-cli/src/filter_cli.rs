@@ -28,20 +28,21 @@ const NO_MODEL: &str = "no model to ask. Set GEMINI_API_KEY, or name another mod
 #[derive(Args)]
 pub struct Items {
     /// Text files or pictures, each judged on its own. Without any, stdin is one item and only its answer is printed.
-    files: Vec<PathBuf>,
+    pub files: Vec<PathBuf>,
     /// Judge every line on its own.
     #[arg(long, short)]
     lines: bool,
     /// Print every item as a line of JSON with its answer.
     #[arg(long)]
-    json: bool,
+    pub json: bool,
     /// Items to judge at the same time.
     #[arg(long, short, default_value_t = 16)]
     jobs: usize,
 }
 
 pub enum Verb {
-    Is(String),
+    /// A question, and whether the items that are not a yes are wanted.
+    Is(String, bool),
     Pick(String, String),
     Tag(PathBuf),
 }
@@ -95,7 +96,7 @@ pub fn exit(verb: Verb, items: Items, profile: Option<String>) -> ! {
 
 /// The same for a caller that holds its items already: a line of JSON, or what went wrong, for each.
 pub fn answer_all(question: String, labels: Option<String>, texts: Vec<String>, files: Vec<String>) -> Result<String> {
-    let verb = labels.map_or(Verb::Is(question.clone()), |l| Verb::Pick(question, l));
+    let verb = labels.map_or(Verb::Is(question.clone(), false), |l| Verb::Pick(question, l));
     let node = build_pack(&verb, None)?;
     let job = Job { verb, node, json: true, single: false, provider: MultiFrontierProvider::from_env() };
     let items = texts.into_iter().map(|text| Item { text, is_file: false });
@@ -112,6 +113,13 @@ pub fn answer_all(question: String, labels: Option<String>, texts: Vec<String>, 
         });
     }
     Ok(lines.join("\n"))
+}
+
+/// Which of `options`, a map from name to meaning, fits the text.
+pub fn pick_one(question: String, options: BTreeMap<String, String>, text: &str, profile: Option<String>) -> Result<String> {
+    let node = set_models(one_choice(question, options), true, profile)?;
+    let job = Job { verb: Verb::Pick(String::new(), String::new()), node, json: false, single: true, provider: MultiFrontierProvider::from_env() };
+    Ok(job.judge(&Item { text: text.into(), is_file: false })?.line.unwrap_or_default())
 }
 
 fn fail(e: Error) -> ! {
@@ -156,32 +164,27 @@ fn print(judged: Receiver<(usize, Result<Judged>)>, single: bool) -> Result<i32>
 }
 
 fn build_pack(verb: &Verb, profile: Option<String>) -> Result<NodeRef> {
-    let mut node = match verb {
-        Verb::Is(question) => one_check(CheckSpec::Noul {
+    let node = match verb {
+        Verb::Is(question, _) => one_check(CheckSpec::Noul {
             key: ANSWER.into(),
             instructions: question.clone(),
             threshold: 0.5,
         }),
-        Verb::Pick(question, labels) => one_check(CheckSpec::PermutedChoice {
-            key: ANSWER.into(),
-            instructions: question.clone(),
-            criteria: parse_labels(labels)?,
-            n_orders: 3,
-            seed: 42,
-            tension_pos_instructions: None,
-            tension_neg_instructions: None,
-            tension_threshold: None,
-            tension_only: true,
-        }),
+        Verb::Pick(question, labels) => one_choice(question.clone(), parse_labels(labels)?),
         Verb::Tag(pack) => crate::load_pack(pack)?,
     };
+    set_models(node, !matches!(verb, Verb::Tag(_)), profile)
+}
+
+/// A pack from a file names its models. One made here takes them from the settings.
+fn set_models(mut node: NodeRef, from_settings: bool, profile: Option<String>) -> Result<NodeRef> {
     let config = match &mut node {
         NodeRef::Cascade(p) => &mut p.config,
         NodeRef::Dag(p) => &mut p.config,
         _ => bail!("tag needs a cascade or dag pack"),
     };
     let no_fast_model = GeminiProvider::from_env().is_err();
-    if no_fast_model || !matches!(verb, Verb::Tag(_)) {
+    if no_fast_model || from_settings {
         use_settings(config, profile)?;
     }
     if no_fast_model {
@@ -195,6 +198,20 @@ fn build_pack(verb: &Verb, profile: Option<String>) -> Result<NodeRef> {
         p.validate().map_err(|e| anyhow!(e))?;
     }
     Ok(node)
+}
+
+fn one_choice(instructions: String, criteria: BTreeMap<String, String>) -> NodeRef {
+    one_check(CheckSpec::PermutedChoice {
+        key: ANSWER.into(),
+        instructions,
+        criteria,
+        n_orders: 3,
+        seed: 42,
+        tension_pos_instructions: None,
+        tension_neg_instructions: None,
+        tension_threshold: None,
+        tension_only: true,
+    })
 }
 
 fn parse_labels(labels: &str) -> Result<BTreeMap<String, String>> {
@@ -268,12 +285,15 @@ impl Job {
             answers.insert(key, answer.to_string());
         }
         let answer = answers.get(ANSWER).cloned().unwrap_or_default();
-        let matched = !matches!(self.verb, Verb::Is(_)) || answer == "yes";
+        let matched = match self.verb {
+            Verb::Is(_, not) => (answer == "yes") != not,
+            _ => true,
+        };
         let line = match self.verb {
             _ if self.json => Some(with_answers(item, answers)?),
             Verb::Tag(_) => Some(with_answers(item, answers)?),
             _ if self.single => Some(answer),
-            Verb::Is(_) => matched.then(|| item.text.clone()),
+            Verb::Is(..) => matched.then(|| item.text.clone()),
             Verb::Pick(..) => Some(format!("{answer}\t{}", item.text)),
         };
         Ok(Judged { line, matched, cost })

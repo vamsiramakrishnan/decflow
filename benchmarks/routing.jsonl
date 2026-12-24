@@ -1,0 +1,80 @@
+{"request": "Please route each enquiry to the appropriate group and indicate whether the matter may now be considered closed.", "gold": "support_triage"}
+{"request": "any of these site photos show someone without a hard hat?", "gold": "one_question"}
+{"request": "what's the total across all these petrol receipts", "gold": "writing"}
+{"request": "Each call recording: what language is it in, and was it resolved?", "gold": "questions"}
+{"request": "Lebensläufe: Wie viele Jahre Berufserfahrung, und gab es schon Führungsverantwortung?", "gold": "cv_screen"}
+{"request": "helpdesk mail dump: urgency + right team", "gold": "support_triage"}
+{"request": "rate each photo of the flats as good, fair or poor condition", "gold": "questions"}
+{"request": "分类这些员工反馈：薪酬、管理、工作环境还是其他。", "gold": "questions"}
+{"request": "So I've got a heap of supplier mails and honestly I only care about the ones announcing a price rise, can you dig those out?", "gold": "one_question"}
+{"request": "i got 40 scanned delivery slips, make me a list of the tracking numbers", "gold": "writing"}
+{"request": "urgent or not, and positive/neutral/negative tone, for every customer message", "gold": "questions"}
+{"request": "morning! for all these customer emails can you work out who needs to handle it and whether it's on fire", "gold": "support_triage"}
+{"request": "whats the topic of each reader letter - housing, transport, schools or other", "gold": "questions"}
+{"request": "Go through the complaints inbox and tell me which ones are time sensitive and which ones we're done with and can shut.", "gold": "support_triage"}
+{"request": "for each applicant how long have they worked and have they ever managed people", "gold": "cv_screen"}
+{"request": "incident vids: severity low med high, and was anyone hurt", "gold": "questions"}
+{"request": "for each support mail: which team should take it, and is the writer threatening to leave?", "gold": "questions"}
+{"request": "Classify the expenditure on every vendor invoice and mark questionable ones.", "gold": "invoice_check"}
+{"request": "remove anything from my inbox pile thats just a newsletter", "gold": "one_question"}
+{"request": "filter the press releases down to ones quoting a named person", "gold": "one_question"}
+{"request": "Sort these manuscripts into fiction, memoir or academic", "gold": "questions"}
+{"request": "Invoices: tag the expense type and say which currency each one is in (EUR, GBP, USD or other).", "gold": "questions"}
+{"request": "patient forms — flag the ones with no date of birth filled in", "gold": "one_question"}
+{"request": "grade these lab report scans A to F and mark if a graph is included", "gold": "questions"}
+{"request": "boil these articles down to one page for my director", "gold": "writing"}
+{"request": "find the leases that mention pets", "gold": "one_question"}
+{"request": "Write a polite reply to each complaint saying we're looking into it.", "gold": "writing"}
+{"request": "Can you transcribe the oral history tapes for me? No rush at all.", "gold": "writing"}
+{"request": "cv pile - years of experience + do they speak french", "gold": "questions"}
+{"request": "whistleblower interview clips: does anyone mention the warehouse fire", "gold": "one_question"}
+{"request": "draft meeting minutes from the board recording", "gold": "writing"}
+{"request": "Could you tell me for every resume whether there's leadership experience and whether they're willing to relocate? Ta.", "gold": "questions"}
+{"request": "contractor invoices for the building: whats each one for expense-wise and has the due date gone by", "gold": "invoice_check"}
+{"request": "Screening the ward manager applications: licensed to nurse? led a team before?", "gold": "cv_screen"}
+{"request": "these supplier bills - what spend category, and are any past due?", "gold": "invoice_check"}
+{"request": "pull the client name and renewal date out of every contract", "gold": "writing"}
+{"request": "we're hiring a charge nurse so for every resume pls note if theres a licence and any leadership background", "gold": "cv_screen"}
+{"request": "CVs attached. Experience in years, any supervisory roles, RN registration yes/no. thx", "gold": "cv_screen"}
+{"request": "for each CV list the candidate's previous employers and draft a rejection note", "gold": "writing"}
+{"request": "Classez chaque courrier : réclamation, demande d'information ou résiliation.", "gold": "questions"}
+{"request": "do these nurses hold a valid-looking nursing licence, and how many yrs have they done", "gold": "cv_screen"}
+{"request": "nursing applicants: licence present? and which shift do they prefer, day night or either", "gold": "questions"}
+{"request": "any scan where the tenant hasn't intialled page 3", "gold": "one_question"}
+{"request": "Hi, month end panic here. Could you check every bill for being overdue, what kind of expense it is, and whether anything about it smells wrong?", "gold": "invoice_check"}
+{"request": "closable or not? also which dept each one belongs to", "gold": "support_triage"}
+{"request": "Hey, could you go through my scanned receipts and pull out just the ones that are from a restaurant? Thanks so much!", "gold": "one_question"}
+{"request": "Pour chaque mail client : quelle équipe doit répondre, et est-ce urgent ?", "gold": "support_triage"}
+{"request": "how many days between admission and discharge for each file", "gold": "writing"}
+{"request": "these bills: overdue yes/no, and has a PO number yes/no", "gold": "questions"}
+{"request": "resumes: what university did each person go to, just write it next to their name", "gold": "writing"}
+{"request": "Whats the sum of VAT on the invoices from november, by supplier?", "gold": "writing"}
+{"request": "can u draft an answer to every customer mail, in german", "gold": "writing"}
+{"request": "score each sales call 1-5 on how likely they are to buy", "gold": "questions"}
+{"request": "support inbox: write me a two sentence gist of what each customer wants", "gold": "writing"}
+{"request": "summarise each of these depositions in five lines", "gold": "writing"}
+{"request": "Zeig mir nur die Lieferscheine, auf denen Ware als fehlend vermerkt ist.", "gold": "one_question"}
+{"request": "invoces: overdue?? dodgy??", "gold": "invoice_check"}
+{"request": "My shop gets lots of product photos from suppliers, can you tag each as clothing, homeware or food, and also note if the background is plain?", "gold": "questions"}
+{"request": "turn the whiteboard photos into typed notes", "gold": "writing"}
+{"request": "drop log lines that arent from the payment service", "gold": "one_question"}
+{"request": "for each invoice I want the cost type and a heads up if something looks off", "gold": "invoice_check"}
+{"request": "for the museum loan requests, say what kind of institution is asking (university, museum, private) and whether insurance is mentioned", "gold": "questions"}
+{"request": "keep only the papers with a control group", "gold": "one_question"}
+{"request": "label every log line info / warn / security", "gold": "questions"}
+{"request": "i need the vidoes where the fire exit is blocked, can u find them", "gold": "one_question"}
+{"request": "caption every exhibit photo, max 20 words", "gold": "writing"}
+{"request": "from these invoices grab the supplier's bank details and VAT number", "gold": "writing"}
+{"request": "Among these student essays, which ones go over the word limit?", "gold": "one_question"}
+{"request": "which recordings does the caller ask for a refund", "gold": "one_question"}
+{"request": "tickets - can we close it, and is it a bug, a billing thing or a feature request", "gold": "questions"}
+{"request": "for evry mesage from users, wich team answers it, is it urgnt, can we close", "gold": "support_triage"}
+{"request": "contracts w/ auto renewal clause??", "gold": "one_question"}
+{"request": "explain what this error in the logs actually means, in normal words", "gold": "writing"}
+{"request": "¿Cuáles de estas fotos muestran humedad en las paredes?", "gold": "one_question"}
+{"request": "anything fishy in the invoices, and which are late", "gold": "invoice_check"}
+{"request": "Is the object visibly damaged? Check each condition photo.", "gold": "one_question"}
+{"request": "Show me every delivery note that has a signature on it", "gold": "one_question"}
+{"request": "give feedback paragraph for each student essay, kind but honest", "gold": "writing"}
+{"request": "keep the prospect emails that ask for a demo", "gold": "one_question"}
+{"request": "translate the tenant letters into english pls", "gold": "writing"}

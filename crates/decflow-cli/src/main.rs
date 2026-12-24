@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const HELP: &str = "Examples:
+  decflow \"which of these need an answer today?\" mail/*.txt
   git diff | decflow is \"changes how people log in\" && echo needs review
   decflow is \"asks for a refund\" --lines tickets.txt
   decflow pick \"what is this?\" invoice,receipt,letter scans/*.png
@@ -60,9 +61,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Say what you want. A decision picks the command: is, tag with a saved or a new pack, or ask.
+    Do {
+        request: String,
+        #[command(flatten)]
+        items: filter_cli::Items,
+    },
     /// Yes or no? With files or --lines, prints the ones that are yes.
     Is {
         question: String,
+        /// Print the ones that are not a yes.
+        #[arg(long, short = 'v')]
+        not: bool,
         #[command(flatten)]
         items: filter_cli::Items,
     },
@@ -811,7 +821,12 @@ fn show(value: &impl serde::Serialize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let mut args: Vec<_> = env::args_os().collect();
+    // `decflow "what I want" files` is short for `decflow do "what I want" files`.
+    if args.get(1).is_some_and(|a| a.to_string_lossy().contains(' ')) {
+        args.insert(1, "do".into());
+    }
+    let cli = Cli::parse_from(args);
     let global_profile = cli.profile;
 
     let Some(cmd) = cli.cmd else {
@@ -825,7 +840,8 @@ fn main() -> Result<()> {
 
     match cmd {
         Cmd::Draft { request, samples } => draft_cli::run(&request, &samples, global_profile)?,
-        Cmd::Is { question, items } => filter_cli::exit(filter_cli::Verb::Is(question), items, global_profile),
+        Cmd::Do { request, items } => draft_cli::run_request(request, items, global_profile)?,
+        Cmd::Is { question, not, items } => filter_cli::exit(filter_cli::Verb::Is(question, not), items, global_profile),
         Cmd::Pick { question, labels, items } => filter_cli::exit(filter_cli::Verb::Pick(question, labels), items, global_profile),
         Cmd::Tag { pack, items } => filter_cli::exit(filter_cli::Verb::Tag(pack), items, global_profile),
         Cmd::Config { sub } => {

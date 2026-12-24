@@ -53,17 +53,20 @@ footer { margin-top: 96px; padding-block: 24px; border-top: 1px solid var(--line
 <pre id="command"></pre>
 <p><small>These are decflow's own answers, copied from a real run.</small></p>
 
-<h2>You do not have to know the labels</h2>
-<p>Say what you want in your own words. A large model turns that into a short list of questions, once. A small, fast one then answers them about every item.</p>
-<pre>$ decflow draft "who should answer our support mail, how urgent is it, are they
-  about to leave us? and write a friendly reply" > triage.toml
-<span class="soft"># Left out "write a friendly reply" because it has no fixed set of answers.</span>
-team       = billing, tech, sales, other
-urgency    = high, medium, low
-churn_risk = yes, no
+<h2>Say what you want. It picks the way.</h2>
+<p>Before it looks at your pile, decflow makes a decision about your request: which of its own commands fits. The same small model does both.</p>
+<pre>$ decflow "hide the thank-you notes" --lines mail.txt
+<span class="soft">→ is --not</span>
 
-$ decflow tag triage.toml --lines tickets.jsonl</pre>
-<p>The file is plain text: read it, change a sentence, keep it with your work. A request with no fixed answers, such as "write a press release", is turned down with the reason.</p>
+$ decflow "who should answer, how urgent, are they leaving us?" --lines mail.txt
+<span class="soft">→ tag .decflow/packs/customer_message_triage.toml   (new: read it, correct it, it will be used again)</span>
+
+$ decflow "triage today's mail: who answers, how urgent?" --lines today.txt
+<span class="soft">→ tag .decflow/packs/customer_message_triage.toml</span>
+
+$ decflow "write a friendly reply" mail/17.txt
+<span class="soft">→ ask</span></pre>
+<p>When no saved list of questions fits, a large model writes one, once. It is a short text file that you can read and correct, and it becomes a new route for the next request. Another model, which had not seen how decflow chooses, wrote 80 office requests to test it. All 80 went the right way.</p>
 
 <h2>How well it works</h2>
 <p>For each pile we wrote one sentence, such as "What does each caller want?", with the names of the labels. No examples, no tuning. decflow drafted its question from that and labelled public data. Next to it, the large model answering the same question on its own.</p>
@@ -114,7 +117,7 @@ duckdb -c "copy (from 'out.jsonl') to 'out.csv'"</pre></dd>
 <pre>export GEMINI_API_KEY=...          <span class="soft"># from aistudio.google.com/apikey</span>
 echo "You billed me twice" | decflow is "Does the writer want money back?"</pre>
 <p>Without a Gemini key, any OpenAI, Anthropic or local Ollama model can answer, more slowly. <a href="https://github.com/vamsiramakrishnan/decflow#readme">More in the README.</a></p>
-<p>Leave to other tools: writing, adding up, comparing items with each other, and Word or Excel files that you have not saved as PDF.</p>
+<p>Writing goes to the large model. Leave to other tools: adding up, comparing items with each other, and Word or Excel files that you have not saved as PDF.</p>
 </main>
 <footer><p>Apache-2.0. <a href="blog/building-decflow.html">How it was built</a></p></footer>
 

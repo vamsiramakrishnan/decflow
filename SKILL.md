@@ -8,6 +8,7 @@ description: Sort, filter or label text and pictures by meaning with `decflow is
 Ask a question about text, PDFs, pictures, sound or video, get a label. Reach for these first:
 
 ```sh
+decflow "which of these need an answer today?" mail/*.txt      # picks one of the commands below by itself, and says which
 git diff | decflow is "changes how people log in"            # yes or no; exit 0 yes, 1 no, 2 error
 decflow draft "which team, how urgent?" sample.txt > triage.toml    # a pack from plain words, for tag
 decflow is "asks for a refund" --lines tickets.txt           # prints the lines that are yes

@@ -1,5 +1,5 @@
 //! Runs the real binary against a small local stand-in for the Gemini API, to test `eval`,
-//! `refine`, `draft`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
+//! `refine`, `do`, `draft`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -24,6 +24,10 @@ fn answer(path: &str, body: &Value, proposals: &Value) -> Value {
                 let asks_right = q["instructions"].as_str().unwrap().contains("promise");
                 let a = if q["type"] == "noul" {
                     json!({"type": "noul", "noul": if asks_right && limited { 0.97 } else { 0.03 }, "confidence": 0.9})
+                } else if let Some(options) = q["criteria"].as_object().filter(|o| o.contains_key("questions")) {
+                    let saved = options.keys().find(|k| k.ends_with(".toml"));
+                    let route = if input.contains("hide") { "drop" } else { saved.map_or("questions", String::as_str) };
+                    json!({"type": "choice", "choice": route, "confidence": 0.9, "probabilities": {route: 0.95}})
                 } else {
                     let label = if asks_right && limited { "some" } else { "all" };
                     json!({"type": "choice", "choice": label, "confidence": 0.9, "probabilities": {label: 0.95}})
@@ -319,4 +323,26 @@ fn an_mcp_client_gets_a_label_for_each_text_and_file() {
     let lines: Vec<&str> = replies[2]["result"]["content"][0]["text"].as_str().unwrap().lines().collect();
     assert_eq!(lines[..3], [r#"{"text":"only for clauses","answer":"yes"}"#, r#"{"text":"no","answer":"no"}"#, r#"{"file":"scan.pdf","answer":"no"}"#]);
     assert!(lines[3].contains("error"));
+}
+
+#[test]
+fn a_request_finds_its_command_and_a_drafted_pack_is_used_again() {
+    let lab = Lab::new("do", json!({}));
+    let (limited, general) = ("limited, only for clauses (a)", "given in general");
+    lab.write("two.txt", &format!("{limited}\n{general}\n"));
+    let run = |request: &str| {
+        let out = lab.command(&[request, "-l", "two.txt"]).output().unwrap();
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let (first, told) = run("sort these clauses");
+    assert!(first.lines().count() == 2 && told.contains(".decflow/packs/p.toml   (new"), "{first}{told}");
+    let calls = lab.calls.load(Ordering::SeqCst);
+    let (second, told) = run("sort these clauses");
+    assert!(second == first && told.contains("packs/p.toml") && !told.contains("new"), "{told}");
+    assert_eq!(lab.calls.load(Ordering::SeqCst) - calls, 4, "two for the route, one for each line, none to a large model");
+    let foreign = format!("{PACK}[config]\nfrontier_url = \"http://127.0.0.1:1\"\n");
+    fs::write(lab.path(".decflow/packs/p.toml"), foreign).unwrap();
+    assert!(run("sort these clauses").1.contains("skipped .decflow/packs/p.toml"));
+    assert_eq!(run("hide the ones with a limited promise").0, format!("{general}\n"));
+    assert_eq!(lab.run(&["is", "Is the promise limited?", "-v", "-l", "two.txt"]).1, format!("{general}\n"));
 }

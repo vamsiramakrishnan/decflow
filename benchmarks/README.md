@@ -28,6 +28,14 @@ One plain sentence per set, no examples, no tuning. `decflow draft` wrote the pa
 
 **Open requests.** `open_requests.py` gives `draft` twenty requests as people would say them. Ten should become questions, five only in part, five not at all. Eighteen came out as expected. "Are these invoices ok to pay?" came out in part, since it noted that it cannot check the sums. "Tag these user interviews by what people struggle with" was refused because it names no labels; the instructions to the model now cover that, and the results file is from before that change. This shows that requests are sorted sensibly, not that the questions are the best ones.
 
+## Choosing the Command
+
+`decflow do` lets the decision model pick the command in one or two decisions: what kind of request is this, and does a saved pack already answer it? `python3 benchmarks/routing.py` runs 80 requests for made-up office workers (`routing.jsonl`) with three saved packs present. A language model wrote them, with what each one needs, without seeing how decflow chooses. Eight ask for something close to a saved pack that it does not hold.
+
+All 80 took the right route: 20 single questions, 20 writing tasks, 20 that need a new pack, 20 that a saved pack covers.
+
+An earlier set of 80 shaped the design. It scored 78 with one decision instead of two, though that version often drafted a new pack where a saved one would do. The final version scores 79 on it. The requests are clear ones: expect more mistakes on vague requests, and with many similar packs.
+
 ## Authoritative Rust-Binary Results (`bb5f914`, `./target/release/decflow`)
 
 Every row below runs directly through `./target/release/decflow eval` or `./target/release/decflow route` (zero Python LLM/decision calls). For `eval` suites, `large_only` sets `bypass_above_chars = 0` inside the same Rust binary so both arms share identical full question text and label meanings (`cb28307`). Every `eval` arm had **`0` unresolved answers**.

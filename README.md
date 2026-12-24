@@ -26,19 +26,29 @@ answers everything: it works, but without the speed and price of the small one.
 ## Say what you want
 
 ```sh
-decflow draft "who should answer our support mail, how urgent is it, are they about to leave us?" > triage.toml
-decflow tag triage.toml --lines tickets.jsonl
-{"id":1,"body":"Charged twice!","churn_risk":"no","team":"billing","urgency":"high"}
+decflow "which of these need an answer today?" mail/*.txt
+decflow "who should answer, how urgent is it, are they about to leave us?" --lines tickets.jsonl
+decflow "write a friendly reply" mail/17.txt
 ```
 
-A large model turns the request into a short list of questions, once. The small one answers them about every item. The file
-is plain text to read and correct. What has no fixed set of answers is left out, and it says so. Give `draft` a few typical
-files after the request and the questions will fit them better.
+decflow chooses its own command. The small model reads the request and picks a route, and the choice is printed so that you
+can check it or type it yourself next time:
+
+| The request | What runs |
+|---|---|
+| one yes-or-no question, or items to keep or leave out | `is` |
+| labels, ratings, several questions | `tag` with a pack in `.decflow/packs` that covers it |
+| the same, and no pack covers it | `draft`: a large model writes the pack once, then `tag` |
+| something to write, sum up or work out | `ask`, a large model |
+
+Every drafted pack becomes a route, so the next request like it needs no large model to set it up. Packs are plain text: read
+and correct them. It chose right for [80 of 80 requests](benchmarks/README.md#choosing-the-command) written by another
+model that had not seen how it chooses.
 
 ## Or ask directly
 
 **`is`** is grep by meaning. It prints the items that match, or `yes` or `no` for a single piped text, and exits 0 for
-yes, 1 for no, 2 for an error.
+yes, 1 for no, 2 for an error. `-v` prints the ones that are not a yes.
 
 ```sh
 decflow is "asks for a refund" --lines tickets.txt
@@ -53,7 +63,8 @@ decflow pick "What is this?" invoice,receipt,letter scans/*.png
 decflow pick "Who should answer?" "billing=money or invoices,support=something is broken,sales" < mail.txt
 ```
 
-**`tag`** answers all the questions of a pack, the file that `draft` writes. You can write one by hand too:
+**`tag`** answers all the questions of a pack and adds them to each record. `decflow draft "..." > triage.toml` writes a pack
+from a request, or write one yourself:
 
 ```toml
 name = "triage"

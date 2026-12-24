@@ -4,6 +4,7 @@
 
 - Everyday commands (files, `--lines` or stdin; `--json`; `--jobs 16`; results on stdout, problems on stderr):
   - Files may be text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm
+  - `decflow "<request>"` (short for `decflow do`): the decision model picks `is`, `tag` with a pack from `.decflow/packs`, a new pack, or `ask`; the choice is printed on stderr
   - `decflow draft <request in plain words> [samples]`: prints a pack for `tag`; refuses what has no fixed set of answers
   - `decflow serve`: also an MCP server with one tool, `label`
   - `decflow is <question>`: prints the items that are yes; exit 0 yes, 1 no, 2 error
