@@ -19,22 +19,50 @@ use std::time::Instant;
 /// Overall chance that a chosen threshold does not meet its error target.
 const ALPHA: f64 = 0.05;
 
+#[derive(clap::Args)]
 pub struct EvalArgs {
+    #[arg(long)]
     pub pack: PathBuf,
+    #[arg(long)]
     pub dataset: PathBuf,
-    pub vcr_mode: VcrMode,
-    pub vcr_dir: PathBuf,
-    pub resamples: usize,
+    #[arg(long)]
     pub frontier_provider: Option<String>,
+    #[arg(long)]
     pub frontier_url: Option<String>,
+    #[arg(long)]
     pub frontier_auth_env: Option<String>,
+    #[arg(long, default_value = "auto", value_parser = ["off", "read", "record", "auto"])]
+    pub vcr: String,
+    #[arg(long)]
+    pub vcr_dir: Option<PathBuf>,
+    #[arg(long, default_value_t = 1000)]
+    pub resamples: usize,
+    /// Rows to run at the same time.
+    #[arg(long, default_value_t = 4)]
     pub jobs: usize,
+    /// Write one JSON line per labelled decision, with the answer, route and scores.
+    #[arg(long)]
     pub rows_out: Option<PathBuf>,
+    /// Choose, for each check, the confidence below which it must be escalated so that
+    /// automatic answers stay under this error rate (for example 0.05).
+    #[arg(long)]
     pub target_error: Option<f64>,
+    /// Relative cost of one frontier escalation divided by the cost of one error (e.g. 0.05).
+    /// Enables adaptive cross-validated escalation policy selection (`never` / `confidence` /
+    /// `tension` / `hybrid` / `always`).
+    #[arg(long)]
     pub cost_ratio: Option<f64>,
+    /// Maximum fraction of decisions allowed to escalate (0..1) when adapting escalation policy.
+    #[arg(long)]
     pub max_escalation: Option<f64>,
+    /// Also run a full large-model-only pass (`bypass_above_chars = 0`) so cost-ratio policy
+    /// adaptation measures actual frontier accuracy rather than assuming the frontier is right.
+    #[arg(long)]
     pub compare_large: bool,
+    /// Write the pack with adapted thresholds or escalation policies filled in.
+    #[arg(long)]
     pub pack_out: Option<PathBuf>,
+    #[arg(long)]
     pub progress: bool,
 }
 
@@ -65,9 +93,16 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
             bail!("--max-escalation must be between 0 and 1, for example 0.25");
         }
     }
+    let inner = MultiFrontierProvider::from_env().with_defaults(
+        args.frontier_provider.clone(),
+        args.frontier_url.clone(),
+        args.frontier_auth_env.clone(),
+    );
+    let provider = crate::open_vcr(inner, &args.vcr, &args.vcr_dir);
+    let vcr_mode = VcrMode::parse(&args.vcr);
     let adapting = args.target_error.is_some() || args.cost_ratio.is_some() || args.max_escalation.is_some();
     if let NodeRef::Router(rpack) = node {
-        return exec_router_eval(rpack, &rows, args, adapting);
+        return exec_router_eval(rpack, &rows, args, &provider);
     }
     if adapting {
         // Old thresholds/policies would hide the decisions the new ones are chosen from.
@@ -83,17 +118,11 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
     if args.pack_out.is_some() && !(adapting && matches!(node, NodeRef::Cascade(_))) {
         bail!("--pack-out needs --target-error, --cost-ratio, or --max-escalation (or a router pack)");
     }
-    let inner = MultiFrontierProvider::from_env().with_defaults(
-        args.frontier_provider.clone(),
-        args.frontier_url.clone(),
-        args.frontier_auth_env.clone(),
-    );
-    let provider = VcrProvider::new(inner, args.vcr_dir.clone(), args.vcr_mode);
     let t0 = Instant::now();
     let run = run_rows(&node, &rows, &provider, args.jobs, args.progress)?;
 
     let mut telemetry = run.telemetry.clone();
-    let mut frontier_labels = frontier_labels(&rows);
+    let mut frontier_labels = labels_by_check(&rows, |r| &r.frontier);
     if args.compare_large {
         if let NodeRef::Cascade(ref cpack) = node {
             let mut large: CascadePack = cpack.clone();
@@ -116,7 +145,7 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
     for d in &run.decisions {
         by_check.entry(&d.check).or_default().push(d);
     }
-    let baselines = baseline_labels(&rows);
+    let baselines = labels_by_check(&rows, |r| &r.baseline);
     let mut thresholds: BTreeMap<String, ThresholdChoice> = BTreeMap::new();
     let mut policies: BTreeMap<String, PolicyChoice> = BTreeMap::new();
     let mut per_check = BTreeMap::new();
@@ -192,7 +221,7 @@ pub fn exec_eval(args: EvalArgs) -> Result<Value> {
         "rows": rows.len(),
         "escalated_rows": escalated_rows.len(),
         "elapsed_ms": t0.elapsed().as_millis(),
-        "vcr_mode": args.vcr_mode,
+        "vcr_mode": vcr_mode,
         "telemetry": telemetry.rounded(),
         "totals": routes(&all),
         "questions_by_errors": questions_by_errors,
@@ -231,13 +260,12 @@ impl decflow_core::NodeLoader for DryRunNodeLoader {
     }
 }
 
-fn exec_router_eval(mut pack: RouterPack, rows: &[Row], args: EvalArgs, _adapting: bool) -> Result<Value> {
-    let inner = MultiFrontierProvider::from_env().with_defaults(
-        args.frontier_provider.clone(),
-        args.frontier_url.clone(),
-        args.frontier_auth_env.clone(),
-    );
-    let provider = VcrProvider::new(inner, args.vcr_dir.clone(), args.vcr_mode);
+fn exec_router_eval(
+    mut pack: RouterPack,
+    rows: &[Row],
+    args: EvalArgs,
+    provider: &VcrProvider<MultiFrontierProvider>,
+) -> Result<Value> {
     let hook_base = args.pack.parent().unwrap_or_else(|| Path::new("."));
     let hook_handler = CompositeHookHandler::new()
         .with_base_dir(hook_base)
@@ -275,8 +303,8 @@ fn exec_router_eval(mut pack: RouterPack, rows: &[Row], args: EvalArgs, _adaptin
             .map_err(|e| anyhow!(e))?;
         let res = {
             let mut ctx = RuntimeContext {
-                decision: &provider,
-                frontier: &provider,
+                decision: provider,
+                frontier: provider,
                 executor: &exec,
                 hooks: &hooks,
                 hook_handler: &hook_handler,
@@ -343,7 +371,7 @@ fn exec_router_eval(mut pack: RouterPack, rows: &[Row], args: EvalArgs, _adaptin
         "pack_kind": "router",
         "rows": rows.len(),
         "elapsed_ms": t0.elapsed().as_millis(),
-        "vcr_mode": args.vcr_mode,
+        "vcr_mode": VcrMode::parse(&args.vcr),
         "telemetry": telemetry.rounded(),
         "overall_accuracy": (ok as f64 / n * 10000.0).round() / 10000.0,
         "valid_tool_accuracy": if v_n > 0 { (v_ok as f64 / v_n as f64 * 10000.0).round() / 10000.0 } else { 0.0 },
@@ -353,10 +381,13 @@ fn exec_router_eval(mut pack: RouterPack, rows: &[Row], args: EvalArgs, _adaptin
     }))
 }
 
-fn frontier_labels(rows: &[Row]) -> BTreeMap<(String, String), String> {
+type Labels = BTreeMap<(String, String), String>;
+
+/// One of a dataset's extra label sets, by (row id, check).
+fn labels_by_check(rows: &[Row], of: fn(&Row) -> &BTreeMap<String, String>) -> Labels {
     rows.iter()
         .enumerate()
-        .flat_map(|(i, r)| r.frontier.iter().map(move |(k, v)| ((r.id_or(i), k.clone()), v.clone())))
+        .flat_map(|(i, r)| of(r).iter().map(move |(k, v)| ((r.id_or(i), k.clone()), v.clone())))
         .collect()
 }
 
@@ -387,18 +418,8 @@ fn routes(decisions: &[&Decision]) -> Value {
     })
 }
 
-type Baselines = BTreeMap<(String, String), String>;
-
-/// Baseline labels by (row id, check).
-fn baseline_labels(rows: &[Row]) -> Baselines {
-    rows.iter()
-        .enumerate()
-        .flat_map(|(i, r)| r.baseline.iter().map(move |(k, v)| ((r.id_or(i), k.clone()), v.clone())))
-        .collect()
-}
-
 /// Report for one check, and its number of errors.
-fn check_report(decisions: &[&Decision], baselines: &Baselines, resamples: usize) -> (Value, usize) {
+fn check_report(decisions: &[&Decision], baselines: &Labels, resamples: usize) -> (Value, usize) {
     let golds: Vec<String> = decisions.iter().map(|d| d.gold.clone()).collect();
     let preds: Vec<String> = decisions.iter().map(|d| d.final_value.clone()).collect();
     // An unresolved check counts as a wrong answer, but it is not a class to score.

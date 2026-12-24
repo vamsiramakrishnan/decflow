@@ -4,7 +4,7 @@ use crate::chunker::{
 use crate::facts::{apply_rules, Facts, RuleOutcome};
 use crate::input::Input;
 use crate::ledger::{lane1_heading, safe_source_label, wrap_by_trust, EvidenceItem, EvidenceTrust, ProvenanceLedger};
-use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, top_margin};
+use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, round4, top_margin};
 use crate::provider::{
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, FrontierProvider,
     FrontierRequest, ProviderError,
@@ -64,13 +64,7 @@ pub struct CascadeResult {
     pub trace: Vec<serde_json::Value>,
 }
 
-/// Execute a declarative `CascadePack` in **1 batched fast call** + **at most 1 frontier call**.
-///
-/// Embodies all empirically validated defaults:
-/// - `slice_min_chars = 16000` (keep full context for medium documents!)
-/// - `slice_neighbor_window = 1` (preserve adjacent definitions/carve-outs on `>16k` docs!)
-/// - `thinking_level = "low"` (slashes reasoning tokens without hurting structured F1!)
-/// - Optional `bypass_above_chars` to skip the fast gate altogether on extreme inputs.
+/// Run a `CascadePack` with one batched fast call and at most one frontier call.
 pub fn run_cascade(
     pack: &CascadePack,
     ledger: &mut ProvenanceLedger,
@@ -85,10 +79,7 @@ pub fn run_cascade(
 
     let mut outcomes: BTreeMap<String, CheckOutcome> = BTreeMap::new();
     let mut flagged: Vec<String> = Vec::new();
-    let mut check_map: BTreeMap<&str, &CheckSpec> = BTreeMap::new();
-    for ch in &pack.checks {
-        check_map.insert(ch.key(), ch);
-    }
+    let check_map: BTreeMap<&str, &CheckSpec> = pack.checks.iter().map(|ch| (ch.key(), ch)).collect();
 
     if bypassed {
         for ch in &pack.checks {
@@ -669,7 +660,7 @@ fn slice_evidence(
         .collect();
 
     // Stage A: Use fine chunks directly when within budget, else group into balanced
-    // FULL-TEXT sections (zero character truncation!).
+    // full-text sections, with nothing truncated.
     let groups: Vec<(Vec<usize>, String)> = if chunks.len() <= max_q {
         chunks
             .iter()
@@ -801,7 +792,7 @@ fn slice_evidence(
 
     // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
     // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
-    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs!).
+    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs).
     let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
     if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
         let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
@@ -957,9 +948,6 @@ fn refine_chunks_recursive(
         final_seeds = next_set;
     }
 
-    if final_seeds.is_empty() {
-        return Ok((BTreeSet::new(), rounds));
-    }
     let mut expanded = BTreeSet::new();
     for s in final_seeds {
         let lo = s.saturating_sub(cfg.slice_neighbor_window);
@@ -1112,10 +1100,6 @@ pub fn extract_json_object(raw: &str) -> Option<serde_json::Map<String, serde_js
     serde_json::from_str::<serde_json::Value>(slice)
         .ok()
         .and_then(|v| v.as_object().cloned())
-}
-
-fn round4(x: f64) -> f64 {
-    (x * 10000.0).round() / 10000.0
 }
 
 #[cfg(test)]

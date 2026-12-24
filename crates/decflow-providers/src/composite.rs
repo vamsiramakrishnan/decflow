@@ -1,7 +1,7 @@
 use crate::a2a::run_a2a_tool;
-use crate::acp::run_acp_tool_with_context;
+use crate::acp::run_acp_tool;
 use crate::bash::run_bash_tool;
-use crate::mcp::run_mcp_tool_pooled;
+use crate::mcp::run_mcp_tool;
 use crate::pool::StdioMcpPool;
 use crate::subprocess::SubprocessExecutor;
 use decflow_core::{
@@ -23,112 +23,23 @@ pub trait TransportHandler: Send + Sync {
     ) -> Result<ToolOutput, ProviderError>;
 }
 
-struct SubprocessHandler;
-impl TransportHandler for SubprocessHandler {
-    fn call(
-        &self,
-        tool: &ToolSpec,
-        envelope: &DelegateEnvelope,
-        _ctx: &ExecutionContext<'_>,
-    ) -> Result<ToolOutput, ProviderError> {
-        SubprocessExecutor.execute(tool, envelope)
-    }
-}
-
-struct BashHandler;
-impl TransportHandler for BashHandler {
-    fn call(
-        &self,
-        tool: &ToolSpec,
-        envelope: &DelegateEnvelope,
-        _ctx: &ExecutionContext<'_>,
-    ) -> Result<ToolOutput, ProviderError> {
-        run_bash_tool(tool, envelope)
-    }
-}
-
-struct McpHandler {
-    pool: StdioMcpPool,
-}
-impl TransportHandler for McpHandler {
-    fn call(
-        &self,
-        tool: &ToolSpec,
-        envelope: &DelegateEnvelope,
-        _ctx: &ExecutionContext<'_>,
-    ) -> Result<ToolOutput, ProviderError> {
-        run_mcp_tool_pooled(tool, envelope, Some(&self.pool))
-    }
-}
-
-struct AcpHandler;
-impl TransportHandler for AcpHandler {
-    fn call(
-        &self,
-        tool: &ToolSpec,
-        envelope: &DelegateEnvelope,
-        ctx: &ExecutionContext<'_>,
-    ) -> Result<ToolOutput, ProviderError> {
-        run_acp_tool_with_context(tool, envelope, ctx)
-    }
-}
-
-struct A2aHandler;
-impl TransportHandler for A2aHandler {
-    fn call(
-        &self,
-        tool: &ToolSpec,
-        envelope: &DelegateEnvelope,
-        _ctx: &ExecutionContext<'_>,
-    ) -> Result<ToolOutput, ProviderError> {
-        run_a2a_tool(tool, envelope)
-    }
-}
-
-fn transport_key(t: &ToolTransport) -> &'static str {
-    match t {
-        ToolTransport::Subprocess => "subprocess",
-        ToolTransport::Bash => "bash",
-        ToolTransport::Mcp => "mcp",
-        ToolTransport::Acp => "acp",
-        ToolTransport::A2a => "a2a",
-    }
-}
-
-/// Extensible `ToolExecutor` backed by a `HashMap<String, Arc<dyn TransportHandler>>` registry,
-/// a warm `StdioMcpPool`, and `std::thread::scope` parallel read-only wave execution!
-#[derive(Clone)]
+/// Runs each tool over its transport. `register` replaces one transport with your own handler.
+/// Read-only waves run in parallel.
+#[derive(Clone, Default)]
 pub struct CompositeExecutor {
-    handlers: HashMap<String, Arc<dyn TransportHandler>>,
+    custom: HashMap<String, Arc<dyn TransportHandler>>,
     pool: StdioMcpPool,
-}
-
-impl Default for CompositeExecutor {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl CompositeExecutor {
     pub fn new() -> Self {
-        let pool = StdioMcpPool::new();
-        let mut handlers: HashMap<String, Arc<dyn TransportHandler>> = HashMap::new();
-        handlers.insert("subprocess".into(), Arc::new(SubprocessHandler));
-        handlers.insert("bash".into(), Arc::new(BashHandler));
-        handlers.insert("mcp".into(), Arc::new(McpHandler { pool: pool.clone() }));
-        handlers.insert("acp".into(), Arc::new(AcpHandler));
-        handlers.insert("a2a".into(), Arc::new(A2aHandler));
-        Self { handlers, pool }
+        Self::default()
     }
 
-    /// Replace or register a custom transport handler cleanly without modifying core dispatch.
+    /// Use `handler` for the transport named `key` ("subprocess", "bash", "mcp", "acp" or "a2a").
     pub fn register(mut self, key: impl Into<String>, handler: Arc<dyn TransportHandler>) -> Self {
-        self.handlers.insert(key.into(), handler);
+        self.custom.insert(key.into(), handler);
         self
-    }
-
-    pub fn mcp_pool(&self) -> &StdioMcpPool {
-        &self.pool
     }
 }
 
@@ -166,48 +77,38 @@ impl ToolExecutor for CompositeExecutor {
                 "blocked: mutating tool requires allow_mutating=true".into(),
             ));
         }
-        let key = transport_key(&tool.transport);
-        let handler = self.handlers.get(key).ok_or_else(|| {
-            ProviderError::Tool(tool.id.clone(), format!("no transport handler registered for '{key}'"))
-        })?;
-        handler.call(tool, envelope, ctx)
+        let key = match tool.transport {
+            ToolTransport::Subprocess => "subprocess",
+            ToolTransport::Bash => "bash",
+            ToolTransport::Mcp => "mcp",
+            ToolTransport::Acp => "acp",
+            ToolTransport::A2a => "a2a",
+        };
+        if let Some(handler) = self.custom.get(key) {
+            return handler.call(tool, envelope, ctx);
+        }
+        match tool.transport {
+            ToolTransport::Subprocess => SubprocessExecutor.execute(tool, envelope),
+            ToolTransport::Bash => run_bash_tool(tool, envelope),
+            ToolTransport::Mcp => run_mcp_tool(tool, envelope, &self.pool),
+            ToolTransport::Acp => run_acp_tool(tool, envelope, ctx),
+            ToolTransport::A2a => run_a2a_tool(tool, envelope),
+        }
     }
 
-    /// Execute independent read-only wave tools concurrently using `std::thread::scope`!
     fn execute_batch(
         &self,
         items: &[(&ToolSpec, &DelegateEnvelope, String)],
         ctx_base: &ExecutionContext<'_>,
     ) -> Vec<Result<ToolOutput, ProviderError>> {
+        let run = |(tool, envelope, execution_id): &(&ToolSpec, &DelegateEnvelope, String)| {
+            self.execute_with_context(tool, envelope, &ExecutionContext { execution_id, ..*ctx_base })
+        };
         if items.len() <= 1 {
-            return items
-                .iter()
-                .map(|(t, e, eid)| {
-                    let c = ExecutionContext {
-                        allow_mutating: ctx_base.allow_mutating,
-                        execution_id: eid,
-                        hooks: ctx_base.hooks,
-                        hook_handler: ctx_base.hook_handler,
-                    };
-                    self.execute_with_context(t, e, &c)
-                })
-                .collect();
+            return items.iter().map(run).collect();
         }
         thread::scope(|s| {
-            let handles: Vec<_> = items
-                .iter()
-                .map(|(tool, env, exec_id)| {
-                    s.spawn(move || {
-                        let c = ExecutionContext {
-                            allow_mutating: ctx_base.allow_mutating,
-                            execution_id: exec_id,
-                            hooks: ctx_base.hooks,
-                            hook_handler: ctx_base.hook_handler,
-                        };
-                        self.execute_with_context(tool, env, &c)
-                    })
-                })
-                .collect();
+            let handles: Vec<_> = items.iter().map(|item| s.spawn(move || run(item))).collect();
             handles
                 .into_iter()
                 .map(|h| {

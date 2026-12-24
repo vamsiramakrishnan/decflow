@@ -8,10 +8,10 @@ mod inline_ui;
 mod serve;
 
 use anyhow::{anyhow, bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use decflow_core::{
     binary_normalized_entropy, normalized_entropy, pack_schema, parse_node_pack, parse_pack,
-    replay_router, replay_router_with_hooks, run_cascade, run_dag, run_domain_pack, run_router_ctx,
+    replay_router, replay_router_with_hooks, resolve_config, round4, run_cascade, run_dag, run_domain_pack, run_router_ctx,
     top_margin, A2aPeerRef, AcpHarnessRef, AxisSpec, ConfigOverrides, DecisionAnswer,
     DecisionProvider, DecisionQuestion, DecisionRequest, HookBackend, HookChain, HookPolicyPack, HookSpec,
     McpServerRef, NodeLoader, NodeRef, ProvenanceLedger, ProviderError, RuntimeContext,
@@ -112,10 +112,8 @@ enum Cmd {
         auth_env: Option<String>,
         #[arg(long)]
         thinking_level: Option<String>,
-        #[arg(long, default_value = "off")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
+        #[command(flatten)]
+        vcr: Vcr,
         #[arg(long)]
         json: bool,
     },
@@ -158,107 +156,20 @@ enum Cmd {
         model: Option<String>,
         #[arg(long)]
         session: Option<String>,
-        #[arg(long, default_value = "off")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
+        #[command(flatten)]
+        vcr: Vcr,
         #[arg(long)]
         json: bool,
     },
     /// Run a declarative CascadePack (TOML/JSON) with 1 batched fast call + optional sliced frontier call.
     #[command(hide = true)]
-    Cascade {
-        #[arg(long)]
-        pack: PathBuf,
-        #[arg(long = "input", short = 'i')]
-        inputs: Vec<String>,
-        #[arg(long = "attest")]
-        attest: Vec<String>,
-        #[arg(long)]
-        frontier_model: Option<String>,
-        #[arg(long)]
-        frontier_provider: Option<String>,
-        #[arg(long)]
-        frontier_url: Option<String>,
-        #[arg(long)]
-        frontier_auth_env: Option<String>,
-        #[arg(long)]
-        session: Option<String>,
-        #[arg(long, default_value = "off")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
-        #[arg(long)]
-        progress: bool,
-        #[arg(long)]
-        verbose: bool,
-    },
+    Cascade(StaticArgs),
     /// Run a static compiled DagPack (TOML/JSON) with conditional branching and zero router overhead.
     #[command(hide = true)]
-    Dag {
-        #[arg(long)]
-        pack: PathBuf,
-        #[arg(long = "input", short = 'i')]
-        inputs: Vec<String>,
-        #[arg(long = "attest")]
-        attest: Vec<String>,
-        #[arg(long)]
-        frontier_model: Option<String>,
-        #[arg(long)]
-        frontier_provider: Option<String>,
-        #[arg(long)]
-        frontier_url: Option<String>,
-        #[arg(long)]
-        frontier_auth_env: Option<String>,
-        #[arg(long)]
-        session: Option<String>,
-        #[arg(long, default_value = "off")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
-        #[arg(long)]
-        progress: bool,
-        #[arg(long)]
-        verbose: bool,
-    },
+    Dag(StaticArgs),
     /// Run a declarative RouterPack (TOML/JSON) with dynamic hooks, slots, parallel waves, multi-LLM, and resume.
     #[command(hide = true)]
-    Route {
-        #[arg(long)]
-        pack: PathBuf,
-        #[arg(long = "input", short = 'i')]
-        inputs: Vec<String>,
-        #[arg(long = "attest")]
-        attest: Vec<String>,
-        #[arg(long)]
-        goal: Option<String>,
-        #[arg(long)]
-        frontier_model: Option<String>,
-        #[arg(long)]
-        frontier_provider: Option<String>,
-        #[arg(long)]
-        frontier_url: Option<String>,
-        #[arg(long)]
-        frontier_auth_env: Option<String>,
-        #[arg(long)]
-        decision_model: Option<String>,
-        #[arg(long)]
-        allow_mutating: bool,
-        #[arg(long)]
-        hooks: Option<PathBuf>,
-        #[arg(long)]
-        session: Option<String>,
-        #[arg(long)]
-        resume: Option<String>,
-        #[arg(long, default_value = "off")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
-        #[arg(long)]
-        progress: bool,
-        #[arg(long)]
-        verbose: bool,
-    },
+    Route(RouteArgs),
     /// Zero-network replay (or shadow-mode `--hooks` policy simulation) over a saved session log.
     #[command(hide = true)]
     Replay {
@@ -269,87 +180,12 @@ enum Cmd {
         hooks: Option<PathBuf>,
     },
     /// Score a pack against labelled examples.
-    Eval {
-        #[arg(long)]
-        pack: PathBuf,
-        #[arg(long)]
-        dataset: PathBuf,
-        #[arg(long)]
-        frontier_provider: Option<String>,
-        #[arg(long)]
-        frontier_url: Option<String>,
-        #[arg(long)]
-        frontier_auth_env: Option<String>,
-        #[arg(long, default_value = "auto")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
-        #[arg(long, default_value_t = 1000)]
-        resamples: usize,
-        /// Rows to run at the same time.
-        #[arg(long, default_value_t = 4)]
-        jobs: usize,
-        /// Write one JSON line per labelled decision, with the answer, route and scores.
-        #[arg(long)]
-        rows_out: Option<PathBuf>,
-        /// Choose, for each check, the confidence below which it must be escalated so that
-        /// automatic answers stay under this error rate (for example 0.05).
-        #[arg(long)]
-        target_error: Option<f64>,
-        /// Relative cost of one frontier escalation divided by the cost of one error (e.g. 0.05).
-        /// Enables adaptive cross-validated escalation policy selection (`never` / `confidence` /
-        /// `tension` / `hybrid` / `always`).
-        #[arg(long)]
-        cost_ratio: Option<f64>,
-        /// Maximum fraction of decisions allowed to escalate (0..1) when adapting escalation policy.
-        #[arg(long)]
-        max_escalation: Option<f64>,
-        /// Also run a full large-model-only pass (`bypass_above_chars = 0`) so cost-ratio policy
-        /// adaptation measures actual frontier accuracy rather than assuming the frontier is right.
-        #[arg(long)]
-        compare_large: bool,
-        /// Write the pack with adapted thresholds or escalation policies filled in.
-        #[arg(long)]
-        pack_out: Option<PathBuf>,
-        #[arg(long)]
-        progress: bool,
-    },
+    Eval(eval_cli::EvalArgs),
     /// Repair the questions a cascade pack gets wrong, using labelled data. The large model
     /// proposes changes from half of the documents. A change is kept only if it makes clearly
     /// fewer mistakes on the other half. Writes a new pack for you to review.
     #[command(hide = true)]
-    Refine {
-        #[arg(long)]
-        pack: PathBuf,
-        /// Labelled JSONL, as for `eval`. Keep your final test data out of it.
-        #[arg(long)]
-        dataset: PathBuf,
-        /// Where to write the new pack.
-        #[arg(long)]
-        out: PathBuf,
-        /// Check to work on. Repeat for several. Default: the ones with the most errors.
-        #[arg(long = "check")]
-        checks: Vec<String>,
-        #[arg(long, default_value_t = 3)]
-        max_checks: usize,
-        /// Proposals to ask for, for each check.
-        #[arg(long, default_value_t = 3)]
-        candidates: usize,
-        /// Model that writes the proposals. Default: the pack's frontier model.
-        #[arg(long)]
-        model: Option<String>,
-        /// Thinking level for writing proposals. The pack's own level is not changed.
-        #[arg(long, default_value = "high")]
-        thinking: String,
-        #[arg(long, default_value = "auto")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
-        #[arg(long, default_value_t = 4)]
-        jobs: usize,
-        #[arg(long)]
-        progress: bool,
-    },
+    Refine(refine_cli::RefineArgs),
     /// Sweep binary thresholds on scored JSONL data to compute risk-coverage & EV gate thresholds.
     #[command(hide = true)]
     Calibrate {
@@ -373,12 +209,8 @@ enum Cmd {
     /// Run a declarative recursive DomainPackSpec (TOML/JSON) with schema expansion & VoI gating.
     #[command(hide = true)]
     Run {
-        #[arg(long)]
-        pack: PathBuf,
-        #[arg(long = "input", short = 'i')]
-        inputs: Vec<String>,
-        #[arg(long = "attest")]
-        attest: Vec<String>,
+        #[command(flatten)]
+        input: PackInput,
         #[arg(long)]
         session: Option<String>,
         #[arg(long)]
@@ -389,10 +221,8 @@ enum Cmd {
     Serve {
         #[arg(long)]
         hooks: Option<PathBuf>,
-        #[arg(long, default_value = "off")]
-        vcr: String,
-        #[arg(long)]
-        vcr_dir: Option<PathBuf>,
+        #[command(flatten)]
+        vcr: Vcr,
     },
     /// Inspect durable append-only sessions under ~/.decflow/sessions/.
     #[command(hide = true)]
@@ -423,6 +253,107 @@ enum Cmd {
         #[arg(value_parser = ["cascade", "dag", "router", "domain"])]
         pack: Option<String>,
     },
+}
+
+#[derive(Args, Clone, Default)]
+struct PackInput {
+    #[arg(long)]
+    pack: PathBuf,
+    #[arg(long = "input", short = 'i')]
+    inputs: Vec<String>,
+    #[arg(long = "attest")]
+    attest: Vec<String>,
+}
+
+#[derive(Args, Default)]
+struct Frontier {
+    #[arg(long)]
+    frontier_model: Option<String>,
+    #[arg(long)]
+    frontier_provider: Option<String>,
+    #[arg(long)]
+    frontier_url: Option<String>,
+    #[arg(long)]
+    frontier_auth_env: Option<String>,
+}
+
+impl Frontier {
+    /// Replace what the pack says with whatever was given.
+    fn apply(&self, model: &mut String, provider: &mut Option<String>, url: &mut Option<String>, auth_env: &mut Option<String>) {
+        if let Some(m) = &self.frontier_model { model.clone_from(m); }
+        if self.frontier_provider.is_some() { provider.clone_from(&self.frontier_provider); }
+        if self.frontier_url.is_some() { url.clone_from(&self.frontier_url); }
+        if self.frontier_auth_env.is_some() { auth_env.clone_from(&self.frontier_auth_env); }
+    }
+
+    fn provider(&self) -> MultiFrontierProvider {
+        MultiFrontierProvider::from_env().with_defaults(
+            self.frontier_provider.clone(),
+            self.frontier_url.clone(),
+            self.frontier_auth_env.clone(),
+        )
+    }
+}
+
+#[derive(Args, Clone, Default)]
+struct Vcr {
+    #[arg(long, default_value = "off", value_parser = ["off", "read", "record", "auto"])]
+    vcr: String,
+    #[arg(long)]
+    vcr_dir: Option<PathBuf>,
+}
+
+impl Vcr {
+    fn wrap<P>(&self, inner: P) -> VcrProvider<P> {
+        open_vcr(inner, &self.vcr, &self.vcr_dir)
+    }
+}
+
+fn open_vcr<P>(inner: P, mode: &str, dir: &Option<PathBuf>) -> VcrProvider<P> {
+    let dir = dir.clone().unwrap_or_else(VcrProvider::<GeminiProvider>::default_dir);
+    VcrProvider::new(inner, dir, VcrMode::parse(mode))
+}
+
+#[derive(Args)]
+struct StaticArgs {
+    #[command(flatten)]
+    input: PackInput,
+    #[command(flatten)]
+    frontier: Frontier,
+    #[arg(long)]
+    session: Option<String>,
+    #[command(flatten)]
+    vcr: Vcr,
+    #[arg(long)]
+    progress: bool,
+    #[arg(long)]
+    verbose: bool,
+}
+
+#[derive(Args, Default)]
+struct RouteArgs {
+    #[command(flatten)]
+    input: PackInput,
+    #[arg(long)]
+    goal: Option<String>,
+    #[command(flatten)]
+    frontier: Frontier,
+    #[arg(long)]
+    decision_model: Option<String>,
+    #[arg(long)]
+    allow_mutating: bool,
+    #[arg(long)]
+    hooks: Option<PathBuf>,
+    #[arg(long)]
+    session: Option<String>,
+    #[arg(long)]
+    resume: Option<String>,
+    #[command(flatten)]
+    vcr: Vcr,
+    #[arg(long)]
+    progress: bool,
+    #[arg(long)]
+    verbose: bool,
 }
 
 #[derive(Subcommand)]
@@ -577,205 +508,131 @@ fn load_hooks_file(path: &Path) -> Result<Vec<HookSpec>> {
     Ok(read_file::<HookPolicyPack>(path, parse_pack)?.hooks)
 }
 
-fn make_ledger(inputs: &[String], attest_pairs: &[String]) -> Result<(String, ProvenanceLedger)> {
-    let (id, items) = human_cli::load_inputs(inputs)?;
+fn make_ledger(input: &PackInput) -> Result<(String, ProvenanceLedger)> {
+    let (id, items) = human_cli::load_inputs(&input.inputs)?;
     let mut ledger = ProvenanceLedger::new();
     for item in items {
         ledger.add_evidence(item);
     }
-    for (k, v) in human_cli::parse_attestations(attest_pairs)? {
+    for (k, v) in human_cli::parse_attestations(&input.attest)? {
         ledger.commit_attestation(k, v);
     }
     Ok((id, ledger))
 }
 
+/// Append one event to the session, starting a new one if none is named. Returns its id.
+fn log_session(session: Option<String>, kind: &str, payload: Value) -> String {
+    let sid = session.unwrap_or_else(JsonlSessionStore::new_session_id);
+    if let Ok(mut store) = JsonlSessionStore::open(&sid) {
+        if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
+            let _ = rec.emit(kind, payload);
+        }
+    }
+    sid
+}
+
 fn exec_decide(
-    inputs: &[String],
+    inputs: Vec<String>,
     question: &str,
     options: BTreeMap<String, String>,
     model: &str,
-    session_opt: Option<String>,
-    vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
+    session: Option<String>,
+    vcr: &Vcr,
 ) -> Result<Value> {
-    let (id, ledger) = make_ledger(inputs, &[])?;
+    let (id, ledger) = make_ledger(&PackInput { inputs, ..Default::default() })?;
     let source = ledger.evidence().first().map(|e| e.source.clone()).unwrap_or_else(|| "input".into());
     let text = ledger.render_input();
-    let inner = GeminiProvider::from_env().map_err(|e| anyhow!(e))?;
-    let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
-    let mut questions = BTreeMap::new();
-    questions.insert(
-        "decision".to_string(),
-        DecisionQuestion::Choice {
-            instructions: question.to_string(),
-            criteria: options.into_iter().collect(),
-        },
-    );
+    let provider = vcr.wrap(GeminiProvider::from_env().map_err(|e| anyhow!(e))?);
+    let question = DecisionQuestion::Choice {
+        instructions: question.to_string(),
+        criteria: options.into_iter().collect(),
+    };
     let res = provider
         .decide(&DecisionRequest {
             model: model.to_string(),
             input: text,
-            questions,
+            questions: BTreeMap::from([("decision".to_string(), question)]),
         })
         .map_err(|e| anyhow!(e))?;
 
     let mut telemetry = Telemetry::default();
     telemetry.record_decision(model, &res.usage);
 
-    let (choice, conf, margin, ne, probs) = match res.answers.get("decision") {
-        Some(DecisionAnswer::Choice { choice, confidence, probabilities }) => {
-            let (_, m) = top_margin(probabilities);
-            let e = if probabilities.is_empty() {
-                binary_normalized_entropy(*confidence)
-            } else {
-                normalized_entropy(probabilities)
-            };
-            (choice.clone(), *confidence, m, e, probabilities.clone())
-        }
-        _ => return Err(anyhow!("provider returned unexpected answer type")),
+    let Some(DecisionAnswer::Choice { choice, confidence: conf, probabilities: probs }) = res.answers.get("decision") else {
+        bail!("provider returned unexpected answer type");
     };
+    let (_, margin) = top_margin(probs);
+    let ne = if probs.is_empty() { binary_normalized_entropy(*conf) } else { normalized_entropy(probs) };
 
-    let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
-    if let Ok(mut store) = JsonlSessionStore::open(&sid) {
-        if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
-            let _ = rec.emit(
-                "decide",
-                json!({
-                    "id": id, "source": source, "choice": choice, "conf": conf,
-                    "margin": margin, "norm_entropy": ne, "telemetry": telemetry.rounded(),
-                }),
-            );
-        }
-    }
+    let sid = log_session(session, "decide", json!({
+        "id": id, "source": source, "choice": choice, "conf": conf,
+        "margin": margin, "norm_entropy": ne, "telemetry": telemetry.rounded(),
+    }));
 
     Ok(json!({
         "session_id": sid, "id": id, "model": model, "choice": choice,
-        "conf": round4(conf), "margin": round4(margin), "norm_entropy": round4(ne),
+        "conf": round4(*conf), "margin": round4(margin), "norm_entropy": round4(ne),
         "probabilities": probs, "telemetry": telemetry.rounded(),
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn exec_cascade(
-    pack_path: &Path,
-    inputs: &[String],
-    attest: &[String],
-    f_model: Option<String>,
-    f_provider: Option<String>,
-    f_url: Option<String>,
-    f_auth_env: Option<String>,
-    session_opt: Option<String>,
-    verbose: bool,
-    vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
-    progress: bool,
-) -> Result<Value> {
-    let NodeRef::Cascade(mut pack) = load_pack(pack_path)? else { bail!("{} is not a cascade pack", pack_path.display()) };
-    if let Some(m) = f_model { pack.config.frontier_model = m; }
-    if f_provider.is_some() { pack.config.frontier_provider = f_provider.clone(); }
-    if f_url.is_some() { pack.config.frontier_url = f_url.clone(); }
-    if f_auth_env.is_some() { pack.config.frontier_auth_env = f_auth_env.clone(); }
-    let (id, mut ledger) = make_ledger(inputs, attest)?;
-    if progress {
-        eprintln!("cascade {} ({} checks)...", pack.name, pack.checks.len());
+/// Run a cascade or DAG pack, whichever `kind` names.
+fn exec_static(kind: &str, args: StaticArgs) -> Result<Value> {
+    let mut node = load_pack(&args.input.pack)?;
+    let (cfg, size) = match &mut node {
+        NodeRef::Cascade(p) if kind == "cascade" => (&mut p.config, format!("{} checks", p.checks.len())),
+        NodeRef::Dag(p) if kind == "dag" => (&mut p.config, format!("{} nodes", p.nodes.len())),
+        _ => bail!("{} is not a {kind} pack", args.input.pack.display()),
+    };
+    args.frontier.apply(&mut cfg.frontier_model, &mut cfg.frontier_provider, &mut cfg.frontier_url, &mut cfg.frontier_auth_env);
+    let (id, mut ledger) = make_ledger(&args.input)?;
+    if args.progress {
+        eprintln!("{kind} {} ({size})...", node.name());
     }
-    let inner = MultiFrontierProvider::from_env().with_defaults(f_provider, f_url, f_auth_env);
-    let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
-    let mut res = run_cascade(&pack, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
-    if !verbose { res.trace.clear(); }
-    let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
-    if let Ok(mut store) = JsonlSessionStore::open(&sid) {
-        if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
-            let _ = rec.emit("cascade", json!({"id": id, "pack": pack.name, "telemetry": res.telemetry, "flagged": res.flagged_checks, "unresolved": res.unresolved_checks}));
+    let provider = args.vcr.wrap(args.frontier.provider());
+    let (result, event) = match &node {
+        NodeRef::Dag(pack) => {
+            let res = run_dag(pack, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
+            let event = json!({"id": id, "pack": pack.name, "waves": res.waves, "skipped": res.skipped, "unresolved": res.unresolved, "blocked": res.blocked, "telemetry": res.telemetry});
+            (json!(res), event)
         }
-    }
-    Ok(json!({"session_id": sid, "id": id, "result": res}))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn exec_dag(
-    pack_path: &Path,
-    inputs: &[String],
-    attest: &[String],
-    f_model: Option<String>,
-    f_provider: Option<String>,
-    f_url: Option<String>,
-    f_auth_env: Option<String>,
-    session_opt: Option<String>,
-    verbose: bool,
-    vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
-    progress: bool,
-) -> Result<Value> {
-    let NodeRef::Dag(mut pack) = load_pack(pack_path)? else { bail!("{} is not a dag pack", pack_path.display()) };
-    if let Some(m) = f_model { pack.config.frontier_model = m; }
-    if f_provider.is_some() { pack.config.frontier_provider = f_provider.clone(); }
-    if f_url.is_some() { pack.config.frontier_url = f_url.clone(); }
-    if f_auth_env.is_some() { pack.config.frontier_auth_env = f_auth_env.clone(); }
-    let (id, mut ledger) = make_ledger(inputs, attest)?;
-    if progress {
-        eprintln!("dag {} ({} nodes)...", pack.name, pack.nodes.len());
-    }
-    let inner = MultiFrontierProvider::from_env().with_defaults(f_provider, f_url, f_auth_env);
-    let provider = VcrProvider::new(inner, vcr_dir, vcr_mode);
-    let res = run_dag(&pack, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
-    let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
-    if let Ok(mut store) = JsonlSessionStore::open(&sid) {
-        if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
-            let _ = rec.emit("dag", json!({"id": id, "pack": pack.name, "waves": res.waves, "skipped": res.skipped, "unresolved": res.unresolved, "blocked": res.blocked, "telemetry": res.telemetry}));
+        _ => {
+            let NodeRef::Cascade(pack) = &node else { unreachable!("checked above") };
+            let mut res = run_cascade(pack, &mut ledger, &provider, &provider).map_err(|e| anyhow!(e))?;
+            if !args.verbose { res.trace.clear(); }
+            let event = json!({"id": id, "pack": pack.name, "telemetry": res.telemetry, "flagged": res.flagged_checks, "unresolved": res.unresolved_checks});
+            (json!(res), event)
         }
-    }
-    let mut out = json!({"session_id": sid, "id": id, "result": res});
-    if verbose {
+    };
+    let sid = log_session(args.session, kind, event);
+    let mut out = json!({"session_id": sid, "id": id, "result": result});
+    // A cascade result carries its own trace.
+    if args.verbose && kind == "dag" {
         out["trace"] = serde_json::to_value(ledger.trace()).unwrap_or(Value::Null);
     }
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn exec_route(
-    pack_path: &Path,
-    inputs: &[String],
-    attest: &[String],
-    goal_override: Option<String>,
-    f_model: Option<String>,
-    f_provider: Option<String>,
-    f_url: Option<String>,
-    f_auth_env: Option<String>,
-    d_model: Option<String>,
-    allow_mutating: bool,
-    session_opt: Option<String>,
-    resume_opt: Option<String>,
-    verbose: bool,
-    extra_hooks: Vec<HookSpec>,
-    host_rpc: Option<HostRpcCallback>,
-    vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
-    progress: bool,
-) -> Result<Value> {
+fn exec_route(args: RouteArgs, extra_hooks: Vec<HookSpec>, host_rpc: Option<HostRpcCallback>) -> Result<Value> {
+    let pack_path = &args.input.pack;
     let NodeRef::Router(mut pack) = load_pack(pack_path)? else { bail!("{} is not a router pack", pack_path.display()) };
-    if let Some(g) = goal_override { pack.goal = g; }
-    if let Some(m) = f_model { pack.frontier_model = m; }
-    if f_provider.is_some() { pack.frontier_provider = f_provider.clone(); }
-    if f_url.is_some() { pack.frontier_url = f_url.clone(); }
-    if f_auth_env.is_some() { pack.frontier_auth_env = f_auth_env.clone(); }
-    if let Some(dm) = d_model { pack.decision_model = dm; }
-    if allow_mutating { pack.allow_mutating = true; }
-    let mut all_hooks = pack.hooks.clone();
-    all_hooks.extend(extra_hooks);
-    let hook_chain = HookChain::new(all_hooks);
+    if let Some(g) = args.goal.clone() { pack.goal = g; }
+    args.frontier.apply(&mut pack.frontier_model, &mut pack.frontier_provider, &mut pack.frontier_url, &mut pack.frontier_auth_env);
+    if let Some(dm) = args.decision_model.clone() { pack.decision_model = dm; }
+    if args.allow_mutating { pack.allow_mutating = true; }
+    let hook_chain = HookChain::new([pack.hooks.clone(), extra_hooks].concat());
 
     let base_dir = pack_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
-    let (id, mut ledger) = make_ledger(inputs, attest)?;
-    if progress {
+    let (id, mut ledger) = make_ledger(&args.input)?;
+    if args.progress {
         eprintln!(
             "route {} ({} tools, {} hooks, frontier={})...",
             pack.name, pack.tools.len(), hook_chain.hooks().len(), pack.frontier_model
         );
     }
 
-    let inner = MultiFrontierProvider::from_env().with_defaults(f_provider, f_url, f_auth_env);
-    let provider = VcrProvider::new(inner.clone(), vcr_dir, vcr_mode);
+    let inner = args.frontier.provider();
+    let provider = args.vcr.wrap(inner.clone());
     let exec = CompositeExecutor::new();
     let mut hook_handler = CompositeHookHandler::new()
         .with_base_dir(&base_dir)
@@ -785,15 +642,12 @@ fn exec_route(
     }
     let loader = FsNodeLoader { base_dir };
 
-    let sid = resume_opt.clone().or(session_opt).unwrap_or_else(JsonlSessionStore::new_session_id);
+    let resuming = args.resume.is_some();
+    let sid = args.resume.or(args.session).unwrap_or_else(JsonlSessionStore::new_session_id);
     let mut store = JsonlSessionStore::open(&sid).map_err(|e| anyhow!(e))?;
-    let resume_events = if resume_opt.is_some() {
-        store.load_all().map_err(|e| anyhow!(e))?
-    } else {
-        Vec::new()
-    };
+    let resume_events = if resuming { store.load_all().map_err(|e| anyhow!(e))? } else { Vec::new() };
     let mut rec = SessionRecorder::new(&sid, &mut store).map_err(|e| anyhow!(e))?;
-    if !attest.is_empty() {
+    if !args.input.attest.is_empty() {
         let _ = rec.emit("human_attestation", json!({"attestations": ledger.attestations()}));
     }
 
@@ -812,15 +666,15 @@ fn exec_route(
 
     let res = run_router_ctx(&pack, &id, &mut ledger, &resume_events, &mut ctx).map_err(|e| anyhow!(e))?;
     let mut out = json!({"session_id": sid, "resumed_events": resume_events.len(), "id": id, "result": res});
-    if verbose {
+    if args.verbose {
         out["trace"] = serde_json::to_value(ledger.trace()).unwrap_or(Value::Null);
     }
     Ok(out)
 }
 
-fn exec_run(pack_path: &Path, inputs: &[String], attest: &[String], session_opt: Option<String>, verbose: bool) -> Result<Value> {
-    let NodeRef::Domain(pack) = load_pack(pack_path)? else { bail!("{} is not a domain pack", pack_path.display()) };
-    let (id, ledger) = make_ledger(inputs, attest)?;
+fn exec_run(input: PackInput, session: Option<String>, verbose: bool) -> Result<Value> {
+    let NodeRef::Domain(pack) = load_pack(&input.pack)? else { bail!("{} is not a domain pack", input.pack.display()) };
+    let (id, ledger) = make_ledger(&input)?;
     if ledger.has_images() {
         return Err(anyhow!("domain packs read text only; use a cascade or router pack for pictures"));
     }
@@ -830,30 +684,34 @@ fn exec_run(pack_path: &Path, inputs: &[String], attest: &[String], session_opt:
     let oracle = |ax: &AxisSpec| attest_map.get(&ax.id).cloned().unwrap_or_else(|| UNABLE_TO_DETERMINE.to_string());
     let mut res = run_domain_pack(&pack, &id, &text, &provider, &oracle).map_err(|e| anyhow!(e))?;
     if !verbose { res.trace.clear(); }
-    let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
-    if let Ok(mut store) = JsonlSessionStore::open(&sid) {
-        if let Ok(mut rec) = SessionRecorder::new(&sid, &mut store) {
-            let _ = rec.emit("run", json!({"id": id, "pack": pack.name, "emitted_codes": res.emitted_codes, "telemetry": res.telemetry}));
-        }
-    }
+    let sid = log_session(session, "run", json!({"id": id, "pack": pack.name, "emitted_codes": res.emitted_codes, "telemetry": res.telemetry}));
     Ok(json!({"session_id": sid, "id": id, "result": res}))
+}
+
+fn exec_replay(session_id: &str, pack: &str, hooks: Option<&Path>) -> Result<Value> {
+    let store = JsonlSessionStore::open(session_id).map_err(|e| anyhow!(e))?;
+    let events = store.load_all().map_err(|e| anyhow!(e))?;
+    let Some(path) = hooks else {
+        return Ok(json!({"session_id": session_id, "replayed": true, "events": events.len(), "result": replay_router(pack, &events)}));
+    };
+    let chain = HookChain::new(load_hooks_file(path)?);
+    let handler = CompositeHookHandler::new().with_base_dir(path.parent().unwrap_or_else(|| Path::new(".")));
+    let report = replay_router_with_hooks(pack, &events, &chain, &handler);
+    Ok(json!({"session_id": session_id, "replayed": true, "shadow": true, "report": report}))
 }
 
 fn build_status() -> Value {
     let key_set = env::var("GEMINI_API_KEY").or_else(|_| env::var("GOOGLE_API_KEY")).map(|v| !v.trim().is_empty()).unwrap_or(false);
-    let openai_set = env::var("OPENAI_API_KEY").map(|v| !v.trim().is_empty()).unwrap_or(false);
-    let anthropic_set = env::var("ANTHROPIC_API_KEY").map(|v| !v.trim().is_empty()).unwrap_or(false);
     let sessions_dir = JsonlSessionStore::default_root();
     let sessions_count = JsonlSessionStore::list_sessions().len();
     let cfg_store = ConfigStore::default_open();
     let mcp_count = cfg_store.load_mcp().map(|m| m.servers.len()).unwrap_or(0);
     let ag = cfg_store.load_agents().unwrap_or_default();
-    let (_, _, res) = config_cli::load_resolved(&ConfigOverrides::default()).unwrap_or_else(|_| {
-        let s = ConfigStore::default_open();
-        let d = decflow_core::DecflowSettings::default();
-        let r = decflow_core::resolve_config(".", &ConfigOverrides::default(), &ConfigOverrides::default(), &d, None);
-        (s, d, r)
-    });
+    // Status still answers when a config file is broken.
+    let defaults = ConfigOverrides::default();
+    let res = config_cli::load_resolved(&defaults)
+        .map(|(_, _, res)| res)
+        .unwrap_or_else(|_| resolve_config(".", &defaults, &defaults, &Default::default(), None));
     json!({
         "name": "decflow",
         "version": env!("CARGO_PKG_VERSION"),
@@ -870,8 +728,8 @@ fn build_status() -> Value {
         "transports": ["subprocess", "bash", "mcp", "acp", "a2a"],
         "frontier_providers": ["gemini", "openai (incl. OpenRouter/vLLM/Ollama)", "anthropic"],
         "gemini_api_key_set": key_set,
-        "openai_api_key_set": openai_set,
-        "anthropic_api_key_set": anthropic_set,
+        "openai_api_key_set": config_cli::env_set("OPENAI_API_KEY"),
+        "anthropic_api_key_set": config_cli::env_set("ANTHROPIC_API_KEY"),
         "sessions_dir": sessions_dir.display().to_string(),
         "saved_sessions": sessions_count,
     })
@@ -939,8 +797,10 @@ fn exec_check(path: &Path) -> Result<Value> {
     Ok(json!({"ok": true, "packs": packs}))
 }
 
-fn round4(x: f64) -> f64 { (x * 10000.0).round() / 10000.0 }
-fn resolve_vcr_dir(opt: Option<PathBuf>) -> PathBuf { opt.unwrap_or_else(VcrProvider::<GeminiProvider>::default_dir) }
+fn show(value: &impl serde::Serialize) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -949,8 +809,7 @@ fn main() -> Result<()> {
     let Some(cmd) = cli.cmd else {
         if inline_ui::is_interactive_tty() {
             let flags = ConfigOverrides { active_profile: global_profile, ..Default::default() };
-            let loader = FsNodeLoader { base_dir: PathBuf::from(".") };
-            return human_cli::exec_chat(None, None, flags, None, &loader);
+            return human_cli::exec_chat(None, None, flags, None);
         }
         println!("decflow v{} — run on a TTY for the interactive shell, or pass a subcommand (`decflow --help`).", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -965,11 +824,11 @@ fn main() -> Result<()> {
             let ws = config_cli::current_workspace();
             match sub {
                 ConfigCmd::List { json: as_json } => {
-                    if as_json { println!("{}", serde_json::to_string_pretty(&res)?); }
+                    if as_json { show(&res)?; }
                     else { config_cli::print_resolved_human(&res); }
                 }
                 ConfigCmd::Get { key } => {
-                    println!("{}", serde_json::to_string_pretty(&config_cli::get_config_value(&res, &key)?)?);
+                    show(&config_cli::get_config_value(&res, &key)?)?;
                 }
                 ConfigCmd::Set { key, value, workspace } => {
                     config_cli::apply_setting(&mut settings, &ws, workspace, &key, &value)?;
@@ -977,28 +836,16 @@ fn main() -> Result<()> {
                     println!("saved {key}={value} ({})", if workspace { format!("workspace:{ws}") } else { "global".into() });
                 }
                 ConfigCmd::Path => {
-                    println!("{}", serde_json::to_string_pretty(&json!({
+                    show(&json!({
                         "home": store.root().display().to_string(),
                         "settings": store.settings_path().display().to_string(),
                         "mcp": store.mcp_path().display().to_string(),
                         "agents": store.agents_path().display().to_string(),
                         "profiles": store.profiles_dir().display().to_string(),
                         "project_config": ConfigStore::project_config_path(Path::new(&ws)).display().to_string(),
-                    }))?);
+                    }))?;
                 }
-                ConfigCmd::Trust { revoke } => {
-                    if revoke {
-                        settings.trusted_workspaces.retain(|p| p != &ws);
-                        store.save_settings(&settings).map_err(|e| anyhow!(e))?;
-                        println!("revoked trust for {ws}");
-                    } else {
-                        if !settings.trusted_workspaces.iter().any(|p| p == &ws) {
-                            settings.trusted_workspaces.push(ws.clone());
-                        }
-                        store.save_settings(&settings).map_err(|e| anyhow!(e))?;
-                        println!("trusted {ws}");
-                    }
-                }
+                ConfigCmd::Trust { revoke } => config_cli::set_trust(&store, &mut settings, &ws, !revoke)?,
             }
         }
         Cmd::Profile { sub } => {
@@ -1006,7 +853,7 @@ fn main() -> Result<()> {
             match sub {
                 ProfileCmd::List { json: as_json } => {
                     let list = store.list_profiles();
-                    if as_json { println!("{}", serde_json::to_string_pretty(&list)?); }
+                    if as_json { show(&list)?; }
                     else if list.is_empty() { println!("No saved profiles."); }
                     else { for n in list { println!("{n}"); } }
                 }
@@ -1023,7 +870,7 @@ fn main() -> Result<()> {
             let mut reg = store.load_agents().map_err(|e| anyhow!(e))?;
             match sub {
                 AcpCmd::List { json: as_json } => {
-                    if as_json { println!("{}", serde_json::to_string_pretty(&reg.acp_harnesses)?); }
+                    if as_json { show(&reg.acp_harnesses)?; }
                     else if reg.acp_harnesses.is_empty() { println!("No ACP harnesses registered."); }
                     else { for a in &reg.acp_harnesses { println!("{}\t{:?}\thooks={:?}", a.name, a.cmd, a.hooks_file); } }
                 }
@@ -1041,7 +888,7 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Cmd::Ask { prompt, inputs, model, provider, url, auth_env, thinking_level, vcr, vcr_dir, json: as_json } => {
+        Cmd::Ask { prompt, inputs, model, provider, url, auth_env, thinking_level, vcr, json: as_json } => {
             let flags = ConfigOverrides {
                 active_profile: global_profile,
                 frontier_model: model,
@@ -1052,11 +899,7 @@ fn main() -> Result<()> {
                 ..Default::default()
             };
             let (_, _, res) = config_cli::load_resolved(&flags)?;
-            human_cli::exec_ask(
-                &prompt, &inputs, &res.frontier_model.value,
-                Some(res.frontier_provider.value), res.frontier_url.value, res.frontier_auth_env.value,
-                Some(res.thinking_level.value), VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), as_json,
-            )?;
+            human_cli::exec_ask(&prompt, &inputs, &res, &vcr, as_json)?;
         }
         Cmd::Chat { pack, hooks, model, provider, url, auth_env, allow_mutating, session } => {
             let flags = ConfigOverrides {
@@ -1069,84 +912,37 @@ fn main() -> Result<()> {
                 hooks_file: hooks.as_ref().map(|p| p.display().to_string()),
                 ..Default::default()
             };
-            let base = pack.as_deref().and_then(|p| p.parent()).unwrap_or_else(|| Path::new(".")).to_path_buf();
-            let loader = FsNodeLoader { base_dir: base };
-            human_cli::exec_chat(pack.as_deref(), hooks.as_deref(), flags, session, &loader)?;
+            human_cli::exec_chat(pack.as_deref(), hooks.as_deref(), flags, session)?;
         }
         Cmd::Init { template, out } => {
             human_cli::exec_init(&template, out.as_deref())?;
         }
-        Cmd::Decide { inputs, question, options, model, session, vcr, vcr_dir, json: _ } => {
+        Cmd::Decide { inputs, question, options, model, session, vcr, json: _ } => {
             let (_, _, res) = config_cli::load_resolved(&ConfigOverrides { decision_model: model, active_profile: global_profile, ..Default::default() })?;
             let opts: BTreeMap<String, String> = serde_json::from_str(&options).context("parsing --options JSON")?;
-            let out = exec_decide(&inputs, &question, opts, &res.decision_model.value, session, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir))?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
+            show(&exec_decide(inputs, &question, opts, &res.decision_model.value, session, &vcr)?)?;
         }
-        Cmd::Cascade { pack, inputs, attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env, session, vcr, vcr_dir, progress, verbose } => {
-            let out = exec_cascade(
-                &pack, &inputs, &attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env,
-                session, verbose, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), progress,
-            )?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
-        }
-        Cmd::Dag { pack, inputs, attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env, session, vcr, vcr_dir, progress, verbose } => {
-            let out = exec_dag(
-                &pack, &inputs, &attest, frontier_model, frontier_provider, frontier_url, frontier_auth_env,
-                session, verbose, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), progress,
-            )?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
-        }
-        Cmd::Route { pack, inputs, attest, goal, frontier_model, frontier_provider, frontier_url, frontier_auth_env, decision_model, allow_mutating, hooks, session, resume, vcr, vcr_dir, progress, verbose } => {
+        Cmd::Cascade(args) => show(&exec_static("cascade", args)?)?,
+        Cmd::Dag(args) => show(&exec_static("dag", args)?)?,
+        Cmd::Route(mut args) => {
             let (_, _, res) = config_cli::load_resolved(&ConfigOverrides {
                 active_profile: global_profile,
-                allow_mutating: if allow_mutating { Some(true) } else { None },
-                hooks_file: hooks.as_ref().map(|p| p.display().to_string()),
+                allow_mutating: if args.allow_mutating { Some(true) } else { None },
+                hooks_file: args.hooks.as_ref().map(|p| p.display().to_string()),
                 ..Default::default()
             })?;
-            let extra = match hooks.or_else(|| res.hooks_file.value.map(PathBuf::from)) {
+            let extra = match args.hooks.take().or_else(|| res.hooks_file.value.map(PathBuf::from)) {
                 Some(p) => load_hooks_file(&p)?,
                 None => vec![],
             };
-            let out = exec_route(
-                &pack, &inputs, &attest, goal, frontier_model, frontier_provider, frontier_url, frontier_auth_env,
-                decision_model, res.allow_mutating.value, session, resume, verbose, extra, None,
-                VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), progress,
-            )?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
+            args.allow_mutating = res.allow_mutating.value;
+            show(&exec_route(args, extra, None)?)?;
         }
-        Cmd::Replay { session_id, pack, hooks } => {
-            let store = JsonlSessionStore::open(&session_id).map_err(|e| anyhow!(e))?;
-            let events = store.load_all().map_err(|e| anyhow!(e))?;
-            if let Some(hp) = hooks {
-                let chain = HookChain::new(load_hooks_file(&hp)?);
-                let handler = CompositeHookHandler::new().with_base_dir(hp.parent().unwrap_or_else(|| Path::new(".")));
-                let report = replay_router_with_hooks(&pack, &events, &chain, &handler);
-                println!("{}", serde_json::to_string_pretty(&json!({"session_id": session_id, "replayed": true, "shadow": true, "report": report}))?);
-            } else {
-                let res = replay_router(&pack, &events);
-                println!("{}", serde_json::to_string_pretty(&json!({"session_id": session_id, "replayed": true, "events": events.len(), "result": res}))?);
-            }
-        }
-        Cmd::Eval {
-            pack, dataset, frontier_provider, frontier_url, frontier_auth_env, vcr, vcr_dir, resamples, jobs,
-            rows_out, target_error, cost_ratio, max_escalation, compare_large, pack_out, progress,
-        } => {
-            let out = eval_cli::exec_eval(eval_cli::EvalArgs {
-                pack, dataset, vcr_mode: VcrMode::parse(&vcr), vcr_dir: resolve_vcr_dir(vcr_dir), resamples,
-                frontier_provider, frontier_url, frontier_auth_env, jobs, rows_out, target_error,
-                cost_ratio, max_escalation, compare_large, pack_out, progress,
-            })?;
-            println!("{}", serde_json::to_string_pretty(&out)?);
-        }
-        Cmd::Refine { pack, dataset, out, checks, max_checks, candidates, model, thinking, vcr, vcr_dir, jobs, progress } => {
-            let report = refine_cli::exec_refine(refine_cli::RefineArgs {
-                pack, dataset, out, checks, max_checks, candidates, model, thinking,
-                vcr_mode: VcrMode::parse(&vcr), vcr_dir: resolve_vcr_dir(vcr_dir), jobs, progress,
-            })?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
-        }
+        Cmd::Replay { session_id, pack, hooks } => show(&exec_replay(&session_id, &pack, hooks.as_deref())?)?,
+        Cmd::Eval(args) => show(&eval_cli::exec_eval(args)?)?,
+        Cmd::Refine(args) => show(&refine_cli::exec_refine(args)?)?,
         Cmd::Calibrate { dataset, steps } => {
-            println!("{}", serde_json::to_string_pretty(&eval_cli::exec_calibrate(&dataset, steps)?)?);
+            show(&eval_cli::exec_calibrate(&dataset, steps)?)?;
         }
         Cmd::Mcp { sub } => {
             let store = ConfigStore::default_open();
@@ -1154,10 +950,10 @@ fn main() -> Result<()> {
                 McpCmd::List { cmd, url, mode, auth_env } => {
                     if cmd.is_empty() && url.is_none() {
                         let reg = store.load_mcp().map_err(|e| anyhow!(e))?;
-                        println!("{}", serde_json::to_string_pretty(&reg.servers)?);
+                        show(&reg.servers)?;
                     } else {
                         let res = list_mcp_tools(&cmd, url.as_deref(), &mode, auth_env.as_deref()).map_err(|e| anyhow!(e))?;
-                        println!("{}", serde_json::to_string_pretty(&res)?);
+                        show(&res)?;
                     }
                 }
                 McpCmd::Add { name, cmd, url, mode, auth_env, tools, idempotent_tools, description } => {
@@ -1180,11 +976,11 @@ fn main() -> Result<()> {
             let store = ConfigStore::default_open();
             match sub {
                 A2aCmd::Card { url, auth_env } => {
-                    println!("{}", serde_json::to_string_pretty(&fetch_agent_card(&url, auth_env.as_deref()).map_err(|e| anyhow!(e))?)?);
+                    show(&fetch_agent_card(&url, auth_env.as_deref()).map_err(|e| anyhow!(e))?)?;
                 }
                 A2aCmd::List { json: as_json } => {
                     let reg = store.load_agents().map_err(|e| anyhow!(e))?;
-                    if as_json { println!("{}", serde_json::to_string_pretty(&reg.a2a_peers)?); }
+                    if as_json { show(&reg.a2a_peers)?; }
                     else if reg.a2a_peers.is_empty() { println!("No A2A peers registered."); }
                     else { for p in &reg.a2a_peers { println!("{}\t{}\t{}", p.name, p.mode, p.url); } }
                 }
@@ -1203,33 +999,24 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Cmd::Run { pack, inputs, attest, session, verbose } => {
-            println!("{}", serde_json::to_string_pretty(&exec_run(&pack, &inputs, &attest, session, verbose)?)?);
-        }
-        Cmd::Serve { hooks, vcr, vcr_dir } => {
+        Cmd::Run { input, session, verbose } => show(&exec_run(input, session, verbose)?)?,
+        Cmd::Serve { hooks, vcr } => {
             let default_hooks = match hooks { Some(p) => load_hooks_file(&p)?, None => vec![] };
-            serve::serve_stdio(
-                default_hooks, VcrMode::parse(&vcr), resolve_vcr_dir(vcr_dir), build_status, build_schema,
-                |input, q, opts, m, s, vm, vd| exec_decide(&[input.to_string()], q, opts, m, s, vm, vd),
-                |p, input, s, v, vm, vd, pr| exec_cascade(p, &[input.to_string()], &[], None, None, None, None, s, v, vm, vd, pr),
-                |p, input, s, v, vm, vd, pr| exec_dag(p, &[input.to_string()], &[], None, None, None, None, s, v, vm, vd, pr),
-                |p, input, g, am, s, r, v, eh, hr, vm, vd, pr| exec_route(p, &[input.to_string()], &[], g, None, None, None, None, None, am, s, r, v, eh, hr, vm, vd, pr),
-                |p, input, s, v| exec_run(p, &[input.to_string()], &[], s, v),
-            )?;
+            serve::serve_stdio(default_hooks, vcr)?;
         }
         Cmd::Sessions { sub } => match sub {
             SessionsCmd::List { json: as_json } => {
                 let rows: Vec<Value> = JsonlSessionStore::list_sessions().into_iter().map(|(id, p, n)| json!({"session_id": id, "events": n, "path": p.display().to_string()})).collect();
-                if as_json { println!("{}", serde_json::to_string_pretty(&rows)?); }
+                if as_json { show(&rows)?; }
                 else if rows.is_empty() { println!("No saved sessions."); }
                 else { for r in rows { println!("{}\t{} events\t{}", r["session_id"].as_str().unwrap_or(""), r["events"], r["path"].as_str().unwrap_or("")); } }
             }
             SessionsCmd::Show { id } => {
                 let store = JsonlSessionStore::open(&id).map_err(|e| anyhow!(e))?;
-                println!("{}", serde_json::to_string_pretty(&store.load_all().map_err(|e| anyhow!(e))?)?);
+                show(&store.load_all().map_err(|e| anyhow!(e))?)?;
             }
         },
-        Cmd::Status { json: _ } => { println!("{}", serde_json::to_string_pretty(&build_status())?); }
+        Cmd::Status { json: _ } => show(&build_status())?,
         Cmd::Doctor { live, json: _ } => {
             let status = build_status();
             let dir = JsonlSessionStore::default_root();
@@ -1254,12 +1041,12 @@ fn main() -> Result<()> {
                 checks.push(json!({"check": "live_decisions_api", "ok": live_ok}));
             }
             let required_ok = checks.iter().filter(|c| !c["check"].as_str().unwrap_or("").ends_with("_optional")).all(|c| c["ok"].as_bool() == Some(true));
-            println!("{}", serde_json::to_string_pretty(&json!({"ok": required_ok, "checks": checks}))?);
+            show(&json!({"ok": required_ok, "checks": checks}))?;
             if !required_ok { std::process::exit(1); }
         }
-        Cmd::Check { pack } => { println!("{}", serde_json::to_string_pretty(&exec_check(&pack)?)?); }
-        Cmd::Schema { pack: Some(kind) } => { println!("{}", serde_json::to_string_pretty(&pack_schema(&kind))?); }
-        Cmd::Schema { pack: None } => { println!("{}", serde_json::to_string_pretty(&build_schema())?); }
+        Cmd::Check { pack } => show(&exec_check(&pack)?)?,
+        Cmd::Schema { pack: Some(kind) } => show(&pack_schema(&kind))?,
+        Cmd::Schema { pack: None } => show(&build_schema())?,
     }
     Ok(())
 }

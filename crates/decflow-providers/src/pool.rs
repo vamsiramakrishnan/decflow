@@ -1,12 +1,10 @@
-use crate::process::ManagedRpcChild;
+use crate::mcp::initialize_request;
+use crate::process::{command, ManagedRpcChild};
 use decflow_core::ProviderError;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-const MCP_VERSION_LEGACY: &str = "2025-11-25";
 
 struct WarmMcpEntry {
     child: ManagedRpcChild,
@@ -50,26 +48,9 @@ impl StdioMcpPool {
         };
         if need_spawn {
             guard.remove(&key);
-            let mut cmd = Command::new(&cmd_args[0]);
-            cmd.args(&cmd_args[1..]);
-            if let Some(d) = cwd {
-                cmd.current_dir(d);
-            }
-            let mut child = ManagedRpcChild::spawn(cmd, "mcp_pool")?;
+            let mut child = ManagedRpcChild::spawn(command(cmd_args, cwd), "mcp_pool")?;
             let deadline = Instant::now() + timeout;
-            child.send_json(
-                &json!({
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": MCP_VERSION_LEGACY,
-                        "capabilities": {},
-                        "clientInfo": { "name": "decflow", "version": env!("CARGO_PKG_VERSION") }
-                    }
-                }),
-                "mcp_pool",
-            )?;
+            child.send_json(&initialize_request(), "mcp_pool")?;
             let _ = read_rpc_response(&child, 1, deadline, "mcp_pool")?;
             let _ = child.send_json(
                 &json!({"jsonrpc":"2.0","method":"notifications/initialized","params":{}}),

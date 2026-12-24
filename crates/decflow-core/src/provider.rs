@@ -95,7 +95,7 @@ pub struct FrontierRequest {
     /// Optional endpoint base URL override (e.g. `http://localhost:11434/v1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
-    /// Optional env var name holding the API key for this request (never hardcoded!).
+    /// Optional env var name holding the API key for this request (never hardcoded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_env: Option<String>,
 }

@@ -182,7 +182,7 @@ pub struct HookPolicyPack {
 }
 
 /// Input envelope sent to every hook backend.
-/// Preserves the compile-time Lane-3 quarantine: NO scratchpad/probabilities/trace fields!
+/// Preserves the compile-time Lane-3 quarantine: no scratchpad/probabilities/trace fields.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookContext {
     pub protocol: String,
@@ -298,10 +298,6 @@ pub struct HookDecision {
 impl HookDecision {
     pub fn is_allowed(&self) -> bool {
         matches!(self.action, HookAction::Allow | HookAction::Defer)
-    }
-
-    pub fn is_explicitly_allowed(&self) -> bool {
-        self.action == HookAction::Allow
     }
 
     /// Merge any `metadata["telemetry"]` emitted by hooks (for example `HookBackend::DecisionPack`)
