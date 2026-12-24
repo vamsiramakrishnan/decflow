@@ -1,6 +1,6 @@
 # decflow — Machine-Readable Index
 
-> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `8.78 MiB`, `~2 ms` cold start, WASM-ready core.
+> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `8.80 MiB`, `~2 ms` cold start, WASM-ready core.
 
 - Everyday commands (files, `--lines` or stdin; `--json`; `--jobs 16`; results on stdout, problems on stderr):
   - Files may be text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm
