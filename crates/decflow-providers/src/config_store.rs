@@ -64,7 +64,7 @@ impl ConfigStore {
     }
 
     pub fn load_mcp(&self) -> Result<McpRegistryFile, String> {
-        Ok(load(&self.mcp_path(), |raw| toml::from_str(raw))?.unwrap_or_default())
+        Ok(load(&self.mcp_path(), toml::from_str)?.unwrap_or_default())
     }
 
     pub fn save_mcp(&self, reg: &McpRegistryFile) -> Result<(), String> {
@@ -74,7 +74,7 @@ impl ConfigStore {
     }
 
     pub fn load_agents(&self) -> Result<AgentsRegistryFile, String> {
-        Ok(load(&self.agents_path(), |raw| toml::from_str(raw))?.unwrap_or_default())
+        Ok(load(&self.agents_path(), toml::from_str)?.unwrap_or_default())
     }
 
     pub fn save_agents(&self, reg: &AgentsRegistryFile) -> Result<(), String> {
@@ -84,7 +84,7 @@ impl ConfigStore {
     }
 
     pub fn load_project(workspace: &Path) -> Result<Option<ProjectConfig>, String> {
-        load(&Self::project_config_path(workspace), |raw| toml::from_str(raw))
+        load(&Self::project_config_path(workspace), toml::from_str)
     }
 
     pub fn list_profiles(&self) -> Vec<String> {

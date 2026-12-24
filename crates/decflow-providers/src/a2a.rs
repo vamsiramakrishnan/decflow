@@ -58,6 +58,7 @@ pub fn fetch_agent_card(base_url: &str, auth_env: Option<&str>) -> Result<Value,
 /// Supports both:
 /// - **A2A v1.0** (`SendMessage`, `A2A-Version: 1.0`, `ROLE_USER`, `Part { text }` without `kind`)
 /// - **A2A v0.3 / legacy ADK** (`message/send`, `role: "user"`, `TextPart { kind: "text", text }`)
+///
 /// Auto-falls back in `a2a_mode = "auto"` (default) and passes `contextId` for ADK session continuity.
 ///
 /// Privacy invariant: sends strictly `DelegateEnvelope` (Lane 1 + Lane 2 ONLY — no Lane 3).
