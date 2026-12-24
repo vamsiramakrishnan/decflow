@@ -1,6 +1,6 @@
 # decflow — Machine-Readable Index
 
-> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `8.61 MiB`, `~3.3–3.9 ms` cold start, WASM-ready core.
+> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `8.56 MiB`, `~2 ms` cold start, WASM-ready core.
 
 - Everyday commands (files, `--lines` or stdin; `--json`; `--jobs 16`; results on stdout, problems on stderr):
   - `decflow is <question>`: prints the items that are yes; exit 0 yes, 1 no, 2 error
