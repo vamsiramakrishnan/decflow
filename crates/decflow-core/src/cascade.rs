@@ -660,7 +660,7 @@ fn slice_evidence(
         .collect();
 
     // Stage A: Use fine chunks directly when within budget, else group into balanced
-    // FULL-TEXT sections (zero character truncation!).
+    // full-text sections, with nothing truncated.
     let groups: Vec<(Vec<usize>, String)> = if chunks.len() <= max_q {
         chunks
             .iter()
@@ -792,7 +792,7 @@ fn slice_evidence(
 
     // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
     // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
-    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs!).
+    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs).
     let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
     if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
         let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();

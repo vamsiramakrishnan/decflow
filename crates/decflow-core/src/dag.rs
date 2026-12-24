@@ -79,7 +79,7 @@ pub fn compile_dag(pack: &DagPack) -> Result<Vec<Vec<String>>, String> {
 }
 
 /// Execute a validated `DagPack`: each wave runs in 1 batched `SharedContextCascade` call
-/// with optional `when` branching and validated defaults (`>16k`, `window=±1`, `thinking=low`).
+/// with optional `when` branching.
 pub fn run_dag(
     pack: &DagPack,
     ledger: &mut ProvenanceLedger,
