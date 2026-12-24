@@ -1,9 +1,11 @@
-use anyhow::{anyhow, Result};
-use decflow_core::{
-    replay_router, replay_router_with_hooks, HookChain, HookContext,
-    HookSpec, HookVerdict, ProviderError, SessionStore,
+use crate::config_cli::{apply_setting, current_workspace, get_config_value, load_resolved};
+use crate::{
+    build_schema, build_status, exec_decide, exec_replay, exec_route, exec_run, exec_static,
+    load_hooks_file, PackInput, RouteArgs, StaticArgs, Vcr,
 };
-use decflow_providers::{CompositeHookHandler, HostRpcCallback, JsonlSessionStore, VcrMode};
+use anyhow::{anyhow, Result};
+use decflow_core::{ConfigOverrides, HookContext, HookSpec, HookVerdict, ProviderError};
+use decflow_providers::HostRpcCallback;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -13,41 +15,9 @@ use std::sync::{
     Arc, Mutex,
 };
 
-/// Run `decflow serve` over stdio JSON-RPC 2.0 with **bidirectional `decflow/hook` callbacks**!
-/// When a hook uses `backend = { type = "host_rpc" }`, `decflow` sends a JSON-RPC request
-/// to the parent coding agent / IDE and waits for its `HookVerdict` reply on stdin.
-pub fn serve_stdio<FDec, FCas, FDag, FRou, FRun>(
-    default_hooks: Vec<HookSpec>,
-    default_vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
-    status_fn: impl Fn() -> Value,
-    schema_fn: impl Fn() -> Value,
-    exec_decide_fn: FDec,
-    exec_cascade_fn: FCas,
-    exec_dag_fn: FDag,
-    exec_route_fn: FRou,
-    exec_run_fn: FRun,
-) -> Result<()>
-where
-    FDec: Fn(&str, &str, BTreeMap<String, String>, &str, Option<String>, VcrMode, PathBuf) -> Result<Value>,
-    FCas: Fn(&Path, &str, Option<String>, bool, VcrMode, PathBuf, bool) -> Result<Value>,
-    FDag: Fn(&Path, &str, Option<String>, bool, VcrMode, PathBuf, bool) -> Result<Value>,
-    FRou: Fn(
-        &Path,
-        &str,
-        Option<String>,
-        bool,
-        Option<String>,
-        Option<String>,
-        bool,
-        Vec<HookSpec>,
-        Option<HostRpcCallback>,
-        VcrMode,
-        PathBuf,
-        bool,
-    ) -> Result<Value>,
-    FRun: Fn(&Path, &str, Option<String>, bool) -> Result<Value>,
-{
+/// Run `decflow serve` over stdio JSON-RPC 2.0. A `host_rpc` hook sends the host a
+/// `decflow/hook` request and waits for its `HookVerdict` reply on stdin.
+pub fn serve_stdio(default_hooks: Vec<HookSpec>, vcr: Vcr) -> Result<()> {
     let reader = Arc::new(Mutex::new(io::stdin()));
     let writer = Arc::new(Mutex::new(io::stdout()));
     let hook_seq = Arc::new(AtomicU64::new(1));
@@ -127,6 +97,14 @@ where
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or(json!({}));
 
+        let text = |key: &str| params.get(key).and_then(|v| v.as_str());
+        let flag = |key: &str| params.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+        let input = || PackInput {
+            pack: PathBuf::from(text("pack").unwrap_or("")),
+            inputs: vec![text("input").unwrap_or("").to_string()],
+            attest: Vec::new(),
+        };
+
         // `?` inside a method ends that request with an error reply, not the server.
         let result: Result<Value> = (|| match method {
             "initialize" => Ok(json!({
@@ -137,97 +115,62 @@ where
                     "bidirectional_hooks": ["decflow/hook"]
                 },
             })),
-            "status" => Ok(status_fn()),
-            "schema" => Ok(schema_fn()),
+            "status" => Ok(build_status()),
+            "schema" => Ok(build_schema()),
             "config/resolve" => {
-                let (_, _, res) = crate::config_cli::load_resolved(&decflow_core::ConfigOverrides::default())?;
+                let (_, _, res) = load_resolved(&ConfigOverrides::default())?;
                 Ok(serde_json::to_value(res)?)
             }
             "config/get" => {
-                let key = params.get("key").and_then(|v| v.as_str()).unwrap_or("");
-                let (_, _, res) = crate::config_cli::load_resolved(&decflow_core::ConfigOverrides::default())?;
-                crate::config_cli::get_config_value(&res, key)
+                let (_, _, res) = load_resolved(&ConfigOverrides::default())?;
+                get_config_value(&res, text("key").unwrap_or(""))
             }
             "config/set" => {
-                let key = params.get("key").and_then(|v| v.as_str()).unwrap_or("");
-                let value = params.get("value").and_then(|v| v.as_str()).unwrap_or("");
-                let per_ws = params.get("workspace").and_then(|v| v.as_bool()).unwrap_or(false);
-                let (store, mut settings, _) = crate::config_cli::load_resolved(&decflow_core::ConfigOverrides::default())?;
-                let ws = crate::config_cli::current_workspace();
-                crate::config_cli::apply_setting(&mut settings, &ws, per_ws, key, value)?;
+                let (key, value) = (text("key").unwrap_or(""), text("value").unwrap_or(""));
+                let per_ws = flag("workspace");
+                let (store, mut settings, _) = load_resolved(&ConfigOverrides::default())?;
+                apply_setting(&mut settings, &current_workspace(), per_ws, key, value)?;
                 store.save_settings(&settings).map_err(|e| anyhow!(e))?;
                 Ok(json!({"ok": true, "key": key, "value": value, "workspace": per_ws}))
             }
             "decide" => {
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let question = params.get("question").and_then(|v| v.as_str()).unwrap_or("");
-                let model = params.get("model").and_then(|v| v.as_str()).unwrap_or("gemini-decision-2");
                 let opts: BTreeMap<String, String> = params
                     .get("options")
                     .cloned()
                     .ok_or_else(|| anyhow!("missing 'options'"))
                     .and_then(|v| serde_json::from_value(v).map_err(|e| anyhow!(e)))?;
-                exec_decide_fn(input, question, opts, model, None, default_vcr_mode, vcr_dir.clone())
+                let model = text("model").unwrap_or("gemini-decision-2");
+                exec_decide(input().inputs, text("question").unwrap_or(""), opts, model, None, &vcr)
             }
-            "cascade" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_cascade_fn(&pack, input, None, verbose, default_vcr_mode, vcr_dir.clone(), false)
-            }
-            "dag" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_dag_fn(&pack, input, None, verbose, default_vcr_mode, vcr_dir.clone(), false)
-            }
+            "cascade" | "dag" => exec_static(method, StaticArgs {
+                input: input(),
+                frontier: Default::default(),
+                session: None,
+                vcr: vcr.clone(),
+                progress: false,
+                verbose: flag("verbose"),
+            }),
             "route" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let goal = params.get("goal").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let allow_mut = params.get("allow_mutating").and_then(|v| v.as_bool()).unwrap_or(false);
-                let resume = params.get("resume").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                let mut merged_hooks = default_hooks.clone();
-                if let Some(hp) = params.get("hooks").and_then(|v| v.as_str()) {
-                    merged_hooks.extend(crate::load_hooks_file(Path::new(hp))?);
+                let mut hooks = default_hooks.clone();
+                if let Some(path) = text("hooks") {
+                    hooks.extend(load_hooks_file(Path::new(path))?);
                 }
-                exec_route_fn(
-                    &pack,
-                    input,
-                    goal,
-                    allow_mut,
-                    None,
-                    resume,
-                    verbose,
-                    merged_hooks,
-                    Some(Arc::clone(&rpc_cb)),
-                    default_vcr_mode,
-                    vcr_dir.clone(),
-                    false,
-                )
+                let args = RouteArgs {
+                    input: input(),
+                    goal: text("goal").map(str::to_string),
+                    allow_mutating: flag("allow_mutating"),
+                    resume: text("resume").map(str::to_string),
+                    vcr: vcr.clone(),
+                    verbose: flag("verbose"),
+                    ..Default::default()
+                };
+                exec_route(args, hooks, Some(Arc::clone(&rpc_cb)))
             }
             "replay" => {
-                let sid = params.get("session_id").and_then(|v| v.as_str()).unwrap_or("");
-                let pack = params.get("pack").and_then(|v| v.as_str()).unwrap_or("replayed");
-                let store = JsonlSessionStore::open(sid).map_err(|e| anyhow!(e))?;
-                let events = store.load_all().map_err(|e| anyhow!(e))?;
-                if let Some(hp) = params.get("hooks").and_then(|v| v.as_str()) {
-                    let chain = HookChain::new(crate::load_hooks_file(Path::new(hp))?);
-                    let handler = CompositeHookHandler::new()
-                        .with_base_dir(Path::new(hp).parent().unwrap_or_else(|| Path::new(".")));
-                    let rep = replay_router_with_hooks(pack, &events, &chain, &handler);
-                    Ok(json!({"session_id": sid, "replayed": true, "shadow": true, "report": rep}))
-                } else {
-                    Ok(json!({"session_id": sid, "replayed": true, "events": events.len(), "result": replay_router(pack, &events)}))
-                }
+                let pack = text("pack").unwrap_or("replayed");
+                exec_replay(text("session_id").unwrap_or(""), pack, text("hooks").map(Path::new))
             }
-            "run" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_run_fn(&pack, input, None, verbose)
-            }
+            "run" => exec_run(input(), None, flag("verbose")),
             other => Err(anyhow!("unknown method '{other}'")),
         })();
 
