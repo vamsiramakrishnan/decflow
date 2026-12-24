@@ -17,14 +17,10 @@ pub fn fetch_agent_card(base_url: &str, auth_env: Option<&str>) -> Result<Value,
         ]
     };
 
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(30))
-        .build();
     let mut last_err = None;
 
     for url in candidates {
-        let mut req = agent.get(&url);
+        let mut req = crate::http::agent().get(&url).timeout(Duration::from_secs(30));
         if let Some(var) = auth_env {
             let tok = env::var(var).map_err(|_| ProviderError::Auth(format!("env var '{var}' not set")))?;
             req = req.set("Authorization", &format!("Bearer {tok}"));
@@ -62,12 +58,6 @@ pub fn run_a2a_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<Tool
         ProviderError::Tool(tool.id.clone(), "A2A transport requires `url`".into())
     })?;
     let timeout = Duration::from_secs(tool.timeout_s.unwrap_or(60));
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(timeout)
-        .timeout_write(Duration::from_secs(30))
-        .build();
-
     let env_json = serde_json::to_string(envelope).unwrap_or_default();
     let text_part = match &tool.prompt {
         Some(p) => format!("{p}\n\n{env_json}"),
@@ -102,7 +92,7 @@ pub fn run_a2a_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<Tool
                 }
             }
         });
-        let mut req = agent.post(url).set("Content-Type", "application/json");
+        let mut req = crate::http::agent().post(url).timeout(timeout).set("Content-Type", "application/json");
         if use_v1 {
             req = req.set("A2A-Version", "1.0");
         }
