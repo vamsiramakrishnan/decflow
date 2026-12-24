@@ -53,13 +53,7 @@ impl ConfigStore {
     }
 
     pub fn load_settings(&self) -> Result<DecflowSettings, String> {
-        let p = self.settings_path();
-        if !p.exists() {
-            return Ok(DecflowSettings::default());
-        }
-        let raw = fs::read_to_string(&p).map_err(|e| format!("reading {}: {e}", p.display()))?;
-        validate_no_plaintext_secrets(&raw, &p.display().to_string())?;
-        serde_json::from_str(&raw).map_err(|e| format!("parsing {}: {e}", p.display()))
+        Ok(load(&self.settings_path(), |raw| serde_json::from_str(raw))?.unwrap_or_default())
     }
 
     pub fn save_settings(&self, settings: &DecflowSettings) -> Result<(), String> {
@@ -70,13 +64,7 @@ impl ConfigStore {
     }
 
     pub fn load_mcp(&self) -> Result<McpRegistryFile, String> {
-        let p = self.mcp_path();
-        if !p.exists() {
-            return Ok(McpRegistryFile::default());
-        }
-        let raw = fs::read_to_string(&p).map_err(|e| format!("reading {}: {e}", p.display()))?;
-        validate_no_plaintext_secrets(&raw, &p.display().to_string())?;
-        toml::from_str(&raw).map_err(|e| format!("parsing {}: {e}", p.display()))
+        Ok(load(&self.mcp_path(), |raw| toml::from_str(raw))?.unwrap_or_default())
     }
 
     pub fn save_mcp(&self, reg: &McpRegistryFile) -> Result<(), String> {
@@ -86,13 +74,7 @@ impl ConfigStore {
     }
 
     pub fn load_agents(&self) -> Result<AgentsRegistryFile, String> {
-        let p = self.agents_path();
-        if !p.exists() {
-            return Ok(AgentsRegistryFile::default());
-        }
-        let raw = fs::read_to_string(&p).map_err(|e| format!("reading {}: {e}", p.display()))?;
-        validate_no_plaintext_secrets(&raw, &p.display().to_string())?;
-        toml::from_str(&raw).map_err(|e| format!("parsing {}: {e}", p.display()))
+        Ok(load(&self.agents_path(), |raw| toml::from_str(raw))?.unwrap_or_default())
     }
 
     pub fn save_agents(&self, reg: &AgentsRegistryFile) -> Result<(), String> {
@@ -102,15 +84,7 @@ impl ConfigStore {
     }
 
     pub fn load_project(workspace: &Path) -> Result<Option<ProjectConfig>, String> {
-        let p = Self::project_config_path(workspace);
-        if !p.exists() {
-            return Ok(None);
-        }
-        let raw = fs::read_to_string(&p).map_err(|e| format!("reading {}: {e}", p.display()))?;
-        validate_no_plaintext_secrets(&raw, &p.display().to_string())?;
-        let parsed: ProjectConfig =
-            toml::from_str(&raw).map_err(|e| format!("parsing {}: {e}", p.display()))?;
-        Ok(Some(parsed))
+        load(&Self::project_config_path(workspace), |raw| toml::from_str(raw))
     }
 
     pub fn list_profiles(&self) -> Vec<String> {
@@ -168,6 +142,16 @@ pub fn env_config_overrides() -> ConfigOverrides {
         hooks_file: get("DECFLOW_HOOKS"),
         default_pack: get("DECFLOW_PACK"),
     }
+}
+
+/// Parse a config file that holds no plaintext secret. `None` if there is no file.
+fn load<T, E: std::fmt::Display>(p: &Path, parse: impl Fn(&str) -> Result<T, E>) -> Result<Option<T>, String> {
+    if !p.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(p).map_err(|e| format!("reading {}: {e}", p.display()))?;
+    validate_no_plaintext_secrets(&raw, &p.display().to_string())?;
+    parse(&raw).map(Some).map_err(|e| format!("parsing {}: {e}", p.display()))
 }
 
 fn atomic_write(path: &Path, content: &str) -> Result<(), String> {

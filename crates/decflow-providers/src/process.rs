@@ -94,6 +94,16 @@ pub struct ProcessOutput {
     pub timed_out: bool,
 }
 
+/// `cmd[0]` with the rest as arguments, never through a shell. `cmd` must not be empty.
+pub(crate) fn command(cmd: &[String], cwd: Option<&str>) -> Command {
+    let mut command = Command::new(&cmd[0]);
+    command.args(&cmd[1..]);
+    if let Some(dir) = cwd {
+        command.current_dir(dir);
+    }
+    command
+}
+
 /// Execute a `Command` with stdin payload, concurrent stdout + bounded-stderr drain,
 /// and enforced wall-clock timeout with process-group kill.
 pub fn run_command_with_timeout(
