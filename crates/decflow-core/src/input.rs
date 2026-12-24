@@ -1,10 +1,10 @@
-//! Model input: plain text, or text with pictures in between.
+//! Model input: plain text, or text with pictures, documents, sound or video in between.
 
 use serde::{Deserialize, Serialize};
 
-/// A picture, base64 encoded.
+/// A picture, PDF, sound or video, base64 encoded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Image {
+pub struct Media {
     pub mime_type: String,
     pub data: String,
     /// How finely the model reads the picture: `"low"`, `"medium"`, `"high"`. Its default if unset.
@@ -12,17 +12,26 @@ pub struct Image {
     pub resolution: Option<String>,
 }
 
-impl Image {
+impl Media {
     pub fn from_bytes(mime_type: impl Into<String>, bytes: &[u8]) -> Self {
         Self { mime_type: mime_type.into(), data: base64(bytes), resolution: None }
     }
 
-    /// The media type for a file extension, or `None` if it is not a picture models accept.
+    /// The media type for a file extension, or `None` if models read it as text or not at all.
     pub fn mime_for_extension(ext: &str) -> Option<&'static str> {
         match ext.to_ascii_lowercase().as_str() {
             "png" => Some("image/png"),
             "jpg" | "jpeg" => Some("image/jpeg"),
             "webp" => Some("image/webp"),
+            "gif" => Some("image/gif"),
+            "pdf" => Some("application/pdf"),
+            "mp3" => Some("audio/mp3"),
+            "wav" => Some("audio/wav"),
+            "ogg" => Some("audio/ogg"),
+            "flac" => Some("audio/flac"),
+            "mp4" => Some("video/mp4"),
+            "mov" => Some("video/mov"),
+            "webm" => Some("video/webm"),
             _ => None,
         }
     }
@@ -32,7 +41,10 @@ impl Image {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentBlock {
     Text { text: String },
-    Image(Image),
+    Image(Media),
+    Document(Media),
+    Audio(Media),
+    Video(Media),
 }
 
 /// Input without pictures is always `Text` and serializes as a plain string, so requests and
@@ -55,13 +67,18 @@ impl Input {
         }
     }
 
-    pub fn push_image(&mut self, image: Image) {
+    pub fn push_media(&mut self, media: Media) {
         if let Input::Text(t) = self {
             let text = std::mem::take(t);
             *self = Input::Blocks(if text.is_empty() { Vec::new() } else { vec![ContentBlock::Text { text }] });
         }
         if let Input::Blocks(blocks) = self {
-            blocks.push(ContentBlock::Image(image));
+            blocks.push(match media.mime_type.split('/').next() {
+                Some("application") => ContentBlock::Document(media),
+                Some("audio") => ContentBlock::Audio(media),
+                Some("video") => ContentBlock::Video(media),
+                _ => ContentBlock::Image(media),
+            });
         }
     }
 
@@ -72,14 +89,14 @@ impl Input {
                 for b in blocks {
                     match b {
                         ContentBlock::Text { text } => self.push_text(&text),
-                        ContentBlock::Image(image) => self.push_image(image),
+                        ContentBlock::Image(m) | ContentBlock::Document(m) | ContentBlock::Audio(m) | ContentBlock::Video(m) => self.push_media(m),
                     }
                 }
             }
         }
     }
 
-    /// The text alone, without the pictures.
+    /// The text alone.
     pub fn text(&self) -> String {
         match self {
             Input::Text(t) => t.clone(),
@@ -87,7 +104,7 @@ impl Input {
                 .iter()
                 .filter_map(|b| match b {
                     ContentBlock::Text { text } => Some(text.as_str()),
-                    ContentBlock::Image(_) => None,
+                    _ => None,
                 })
                 .collect(),
         }
@@ -134,7 +151,7 @@ mod tests {
     #[test]
     fn pictures_keep_their_place_between_the_text() {
         let mut i = Input::from("before");
-        i.push_image(Image::from_bytes("image/png", b"x"));
+        i.push_media(Media::from_bytes("image/png", b"x"));
         i.push_text("af");
         i.push_text("ter");
         let v = serde_json::to_value(&i).unwrap();
@@ -154,6 +171,15 @@ mod tests {
     fn base64_matches_the_rfc_vectors() {
         for (raw, enc) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy")] {
             assert_eq!(base64(raw.as_bytes()), enc);
+        }
+    }
+
+    #[test]
+    fn each_kind_of_file_has_its_own_type_on_the_wire() {
+        for (ext, kind) in [("PNG", "image"), ("pdf", "document"), ("mp3", "audio"), ("mov", "video")] {
+            let mut i = Input::from("");
+            i.push_media(Media::from_bytes(Media::mime_for_extension(ext).unwrap(), b"x"));
+            assert_eq!(serde_json::to_value(&i).unwrap()[0]["type"], kind);
         }
     }
 }

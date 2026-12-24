@@ -1,6 +1,7 @@
 mod config_cli;
 mod dataset;
 mod eval_cli;
+mod draft_cli;
 mod filter_cli;
 mod human_cli;
 mod refine_cli;
@@ -33,6 +34,7 @@ const HELP: &str = "Examples:
   git diff | decflow is \"changes how people log in\" && echo needs review
   decflow is \"asks for a refund\" --lines tickets.txt
   decflow pick \"what is this?\" invoice,receipt,letter scans/*.png
+  decflow draft \"who should answer, and how urgent is it?\" > triage.toml
   decflow tag triage.toml --lines tickets.jsonl > labelled.jsonl
 
 More commands, each with its own --help:
@@ -45,7 +47,7 @@ More commands, each with its own --help:
 #[command(
     name = "decflow",
     version,
-    about = "Ask a question about any text or picture. Get a label back, not an essay.",
+    about = "Ask a question about any text, PDF, picture, call or video. Get a label back, not an essay.",
     after_help = HELP
 )]
 struct Cli {
@@ -71,6 +73,12 @@ enum Cmd {
         labels: String,
         #[command(flatten)]
         items: filter_cli::Items,
+    },
+    /// Turn a request in plain words into a pack for `tag`. A large model writes it, once.
+    Draft {
+        request: String,
+        /// A few typical items, so that the questions fit them.
+        samples: Vec<PathBuf>,
     },
     /// Add a pack's answers to every item, as JSON lines. An item that fails is reported on stderr and left out.
     Tag {
@@ -816,6 +824,7 @@ fn main() -> Result<()> {
     };
 
     match cmd {
+        Cmd::Draft { request, samples } => draft_cli::run(&request, &samples, global_profile)?,
         Cmd::Is { question, items } => filter_cli::exit(filter_cli::Verb::Is(question), items, global_profile),
         Cmd::Pick { question, labels, items } => filter_cli::exit(filter_cli::Verb::Pick(question, labels), items, global_profile),
         Cmd::Tag { pack, items } => filter_cli::exit(filter_cli::Verb::Tag(pack), items, global_profile),

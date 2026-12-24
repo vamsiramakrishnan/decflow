@@ -8,7 +8,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use decflow_core::{
     build_pack_from_registries, run_router_ctx, ConfigOverrides, EvidenceItem,
     FrontierProvider, FrontierRequest, HookChain, HookContext, HookSpec,
-    HookVerdict, Image, Input, NodeRef, ProvenanceLedger, ResolvedConfig, RouterPack, RuntimeContext, SessionRecorder,
+    HookVerdict, Media, Input, NodeRef, ProvenanceLedger, ResolvedConfig, RouterPack, RuntimeContext, SessionRecorder,
 };
 use decflow_providers::{
     CompositeExecutor, CompositeHookHandler, HostRpcCallback, JsonlSessionStore,
@@ -83,13 +83,13 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
     Ok((primary_id, items))
 }
 
-/// A text file or, going by its extension, a picture.
+/// A file as text or, going by its extension, as a picture, PDF, sound or video.
 pub fn read_file(p: &Path) -> Result<EvidenceItem> {
     let bytes = fs::read(p).with_context(|| format!("reading file {}", p.display()))?;
     let source = format!("file:{}", p.file_name().and_then(|s| s.to_str()).unwrap_or("file"));
-    Ok(match p.extension().and_then(|e| e.to_str()).and_then(Image::mime_for_extension) {
-        Some(mime) => EvidenceItem::new(source, "(picture)").with_images(vec![Image::from_bytes(mime, &bytes)]),
-        None => EvidenceItem::new(source, String::from_utf8(bytes).with_context(|| format!("{} is not text", p.display()))?),
+    Ok(match p.extension().and_then(|e| e.to_str()).and_then(Media::mime_for_extension) {
+        Some(mime) => EvidenceItem::new(source, if mime.starts_with("image/") { "(picture)" } else { "(file)" }).with_images(vec![Media::from_bytes(mime, &bytes)]),
+        None => EvidenceItem::new(source, String::from_utf8(bytes).with_context(|| format!("{} is not text. Save Office files as PDF", p.display()))?),
     })
 }
 

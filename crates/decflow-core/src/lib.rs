@@ -45,7 +45,7 @@ pub use hooks::{
     HookDecision, HookEventKind, HookFailMode, HookHandler, HookPolicyPack, HookSpec, HookVerdict,
     StaticHookHandler, HOOK_PROTOCOL,
 };
-pub use input::{ContentBlock, Image, Input};
+pub use input::{ContentBlock, Media, Input};
 pub use ledger::{
     DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, DELEGATE_PROTOCOL,
     UNABLE_TO_DETERMINE,

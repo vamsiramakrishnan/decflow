@@ -93,6 +93,27 @@ pub fn exit(verb: Verb, items: Items, profile: Option<String>) -> ! {
     })
 }
 
+/// The same for a caller that holds its items already: a line of JSON, or what went wrong, for each.
+pub fn answer_all(question: String, labels: Option<String>, texts: Vec<String>, files: Vec<String>) -> Result<String> {
+    let verb = labels.map_or(Verb::Is(question.clone()), |l| Verb::Pick(question, l));
+    let node = build_pack(&verb, None)?;
+    let job = Job { verb, node, json: true, single: false, provider: MultiFrontierProvider::from_env() };
+    let items = texts.into_iter().map(|text| Item { text, is_file: false });
+    let items: Vec<Item> = items.chain(files.into_iter().map(|text| Item { text, is_file: true })).collect();
+    let line = |item: &Item| match job.judge(item) {
+        Ok(j) => j.line.unwrap_or_default(),
+        Err(e) => json!({"item": item.text, "error": format!("{e:#}")}).to_string(),
+    };
+    let mut lines = Vec::with_capacity(items.len());
+    for some in items.chunks(16) {
+        thread::scope(|s| {
+            let running: Vec<_> = some.iter().map(|item| s.spawn(|| line(item))).collect();
+            lines.extend(running.into_iter().filter_map(|r| r.join().ok()));
+        });
+    }
+    Ok(lines.join("\n"))
+}
+
 fn fail(e: Error) -> ! {
     eprintln!("decflow: {e:#}");
     process::exit(2)
@@ -192,7 +213,7 @@ fn one_check(check: CheckSpec) -> NodeRef {
     NodeRef::Cascade(CascadePack { name: "filter".into(), description: String::new(), config: CascadeConfig::default(), checks: vec![check] })
 }
 
-fn use_settings(config: &mut CascadeConfig, active_profile: Option<String>) -> Result<()> {
+pub fn use_settings(config: &mut CascadeConfig, active_profile: Option<String>) -> Result<()> {
     let (_, _, settings) = load_resolved(&ConfigOverrides { active_profile, ..Default::default() })?;
     config.decision_model = settings.decision_model.value;
     config.frontier_model = settings.frontier_model.value;

@@ -2,7 +2,7 @@ use crate::gemini::GeminiProvider;
 use crate::llm::MultiFrontierProvider;
 use crate::process::run_command_with_timeout;
 use decflow_core::{
-    Image,
+    Media,
     matches_outcome_predicate, parse_node_pack, run_cascade, CascadePack, CascadeResult, EvidenceItem, EvidenceTrust,
     HookBackend, HookContext, HookEventKind, HookFailMode, HookHandler, HookSpec, HookVerdict, NodeRef, ProvenanceLedger,
     ProviderError,
@@ -284,7 +284,7 @@ fn build_decision_hook_ledger(ctx: &HookContext) -> ProvenanceLedger {
         let mut meta = ctx.payload.clone();
         let mut take = |key: &str| meta.as_object_mut().and_then(|obj| obj.remove(key));
         let ev_text = take("evidence").and_then(|v| v.as_str().map(|s| s.to_string()));
-        let images: Vec<Image> = take("images").and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        let images: Vec<Media> = take("images").and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         let resolved = take("resolved").filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
         ledger.add_evidence(EvidenceItem::new(
             "hook_context",

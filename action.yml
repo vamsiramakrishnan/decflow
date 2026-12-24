@@ -1,0 +1,21 @@
+name: decflow
+description: Ask a question about any text, picture, PDF, sound or video. Get a label back.
+inputs:
+  run:
+    description: Commands to run with decflow installed, for example `git diff origin/main | decflow is "touches how people log in"`. Without it, decflow is only installed.
+    default: 'true'
+  gemini-api-key:
+    description: From https://aistudio.google.com/apikey. Pass it as a secret.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sh "$GITHUB_ACTION_PATH/setup.sh"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+    - shell: bash
+      env:
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        COMMANDS: ${{ inputs.run }}
+      run: bash -eo pipefail -c "$COMMANDS"
+branding: { icon: filter, color: green }

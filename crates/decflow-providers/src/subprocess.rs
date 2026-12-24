@@ -1,5 +1,5 @@
 use crate::process::run_command_with_timeout;
-use decflow_core::{DelegateEnvelope, Image, ProviderError, ToolExecutor, ToolOutput, ToolSpec};
+use decflow_core::{DelegateEnvelope, Media, ProviderError, ToolExecutor, ToolOutput, ToolSpec};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -79,7 +79,7 @@ pub(crate) fn parse_tool_stdout(bytes: &[u8]) -> Result<ToolOutput, ProviderErro
                 resolved.insert(k.clone(), v.clone());
             }
         }
-        let images: Vec<Image> = match obj.get("images") {
+        let images: Vec<Media> = match obj.get("images") {
             None | Some(Value::Null) => Vec::new(),
             Some(v) => serde_json::from_value(v.clone())
                 .map_err(|e| ProviderError::Protocol(format!("tool 'images' must be [{{mime_type, data}}]: {e}")))?,

@@ -1,6 +1,6 @@
 use crate::gemini::GeminiProvider;
 use decflow_core::{
-    ContentBlock, Image, Input,
+    ContentBlock, Media, Input,
     ApiUsage, DecisionProvider, DecisionRequest, DecisionResponse, FrontierProvider,
     FrontierRequest, FrontierResponse, ProviderError,
 };
@@ -217,7 +217,7 @@ impl FrontierBackend for OpenAiCompatBackend {
 
         let mut body = json!({
             "model": clean_model,
-            "messages": [{ "role": "user", "content": openai_content(&req.input) }],
+            "messages": [{ "role": "user", "content": openai_content(&req.input)? }],
         });
         if let Some(level) = &req.thinking_level {
             if matches!(level.as_str(), "low" | "medium" | "high")
@@ -288,7 +288,7 @@ impl FrontierBackend for AnthropicBackend {
         let body = json!({
             "model": clean_model,
             "max_tokens": 2048,
-            "messages": [{ "role": "user", "content": anthropic_content(&req.input) }],
+            "messages": [{ "role": "user", "content": anthropic_content(&req.input)? }],
         });
         let request = crate::http::agent()
             .post(&url)
@@ -327,28 +327,32 @@ impl FrontierBackend for AnthropicBackend {
     }
 }
 
-fn content(input: &Input, image: impl Fn(&Image) -> Value) -> Value {
-    match input {
-        Input::Text(t) => json!(t),
-        Input::Blocks(blocks) => blocks
-            .iter()
-            .map(|b| match b {
-                ContentBlock::Text { text } => json!({"type": "text", "text": text}),
-                ContentBlock::Image(i) => image(i),
-            })
-            .collect(),
-    }
+fn content(input: &Input, media: impl Fn(&ContentBlock) -> Option<Value>) -> Result<Value, ProviderError> {
+    let Input::Blocks(blocks) = input else { return Ok(json!(input)) };
+    blocks
+        .iter()
+        .map(|b| match b {
+            ContentBlock::Text { text } => Ok(json!({"type": "text", "text": text})),
+            other => media(other).ok_or_else(|| ProviderError::Protocol("this model does not take sound or video. A Gemini model does".into())),
+        })
+        .collect()
 }
 
-fn openai_content(input: &Input) -> Value {
-    content(input, |i| {
-        json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", i.mime_type, i.data)}})
+fn openai_content(input: &Input) -> Result<Value, ProviderError> {
+    let url = |m: &Media| format!("data:{};base64,{}", m.mime_type, m.data);
+    content(input, |b| match b {
+        ContentBlock::Image(m) => Some(json!({"type": "image_url", "image_url": {"url": url(m)}})),
+        ContentBlock::Document(m) => Some(json!({"type": "file", "file": {"filename": "file.pdf", "file_data": url(m)}})),
+        _ => None,
     })
 }
 
-fn anthropic_content(input: &Input) -> Value {
-    content(input, |i| {
-        json!({"type": "image", "source": {"type": "base64", "media_type": i.mime_type, "data": i.data}})
+fn anthropic_content(input: &Input) -> Result<Value, ProviderError> {
+    let block = |kind: &str, m: &Media| Some(json!({"type": kind, "source": {"type": "base64", "media_type": m.mime_type, "data": m.data}}));
+    content(input, |b| match b {
+        ContentBlock::Image(m) => block("image", m),
+        ContentBlock::Document(m) => block("document", m),
+        _ => None,
     })
 }
 

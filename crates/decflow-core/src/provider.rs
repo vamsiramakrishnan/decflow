@@ -1,4 +1,4 @@
-use crate::input::{Image, Input};
+use crate::input::{Media, Input};
 use crate::ledger::DelegateEnvelope;
 use crate::spec::ToolSpec;
 use crate::telemetry::ApiUsage;
@@ -114,7 +114,7 @@ pub struct ToolOutput {
     pub evidence: Option<String>,
     /// Pictures that belong with `evidence`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<Image>,
+    pub images: Vec<Media>,
     #[serde(default)]
     pub resolved: BTreeMap<String, Value>,
 }

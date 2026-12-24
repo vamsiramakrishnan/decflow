@@ -618,7 +618,7 @@ fn a_tool_picture_reaches_the_model_and_survives_resume() {
     struct Camera;
     impl ToolExecutor for Camera {
         fn execute(&self, _: &ToolSpec, _: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
-            let images = vec![Image::from_bytes("image/png", b"pixels")];
+            let images = vec![Media::from_bytes("image/png", b"pixels")];
             Ok(ToolOutput { evidence: Some("one frame".into()), images, resolved: BTreeMap::new() })
         }
     }
@@ -669,7 +669,7 @@ fn a_cascade_sends_the_picture_to_both_models() {
     let p: CascadePack = parse_pack("name='c'\n[[checks]]\nkind='noul'\nkey='k'\ninstructions='i'", "toml").unwrap();
     let mut l = ProvenanceLedger::new();
     // Long text would normally be sliced. A picture must not get lost that way.
-    l.add_evidence(EvidenceItem::new("doc", "word ".repeat(8000)).with_images(vec![Image::from_bytes("image/png", b"x")]));
+    l.add_evidence(EvidenceItem::new("doc", "word ".repeat(8000)).with_images(vec![Media::from_bytes("image/png", b"x")]));
     let seen = Both(RefCell::default());
     run_cascade(&p, &mut l, &seen, &seen).unwrap();
     let seen = seen.0.borrow();

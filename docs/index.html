@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>decflow: ask a pile of anything one question</title>
+<meta name="description" content="Ask a question about any text, PDF, picture, call or video. Get a label back, not an essay.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect y='2' width='6' height='3' fill='%23e5484d'/><rect y='7' width='6' height='3' fill='%230a7d55'/><rect y='12' width='6' height='3' fill='%233b63d6'/><path d='M8 3.5h8M8 8.5h8M8 13.5h8' stroke='%23888' stroke-width='1.6'/></svg>">
+<style>
+:root { color-scheme: light dark; --ink: light-dark(#16181d, #e9eaee); --soft: light-dark(#5b606b, #a0a5b1); --line: light-dark(#dfe1e6, #30343d); --bg: light-dark(#fff, #14161a); --code: light-dark(#f4f5f7, #1d2026);
+  --c0: light-dark(#1f4fd1, #8fb0ff); --c1: light-dark(#0a7049, #63d1a4); --c2: light-dark(#a3410a, #ffac7a); --c3: light-dark(#8a2aa8, #dd9bf2); --c4: light-dark(#6a6f7a, #9298a5); }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 "Helvetica Neue", Helvetica, Arial, sans-serif }
+main, header, footer { max-width: 920px; margin: auto; padding: 0 24px }
+header { padding-top: 28px; display: flex; gap: 20px; align-items: baseline }
+header b { margin-right: auto }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--soft) }
+h1 { font-size: clamp(34px, 6vw, 58px); line-height: 1.06; letter-spacing: -.03em; font-weight: 600; margin: 72px 0 18px; max-width: 14ch; text-wrap: balance }
+h2 { font-size: 26px; letter-spacing: -.015em; line-height: 1.2; font-weight: 600; margin: 88px 0 10px }
+p { max-width: 64ch; margin: 0 0 16px }
+.soft, small { color: var(--soft) }
+code, pre { font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+pre { background: var(--code); padding: 14px 16px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 14px 0 }
+fieldset { border: 0; padding: 0; margin: 44px 0 0; display: flex; flex-wrap: wrap; gap: 4px 22px }
+legend { padding: 0; margin-bottom: 6px; color: var(--soft) }
+fieldset label { cursor: pointer; padding: 6px 0; border-bottom: 2px solid transparent }
+fieldset input { position: absolute; opacity: 0 }
+fieldset label:has(:checked) { border-color: currentColor }
+fieldset label:has(:focus-visible) { outline: 2px solid var(--c0); outline-offset: 3px }
+#pile { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--line) }
+#pile li { display: grid; grid-template-columns: 92px 1fr; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--line) }
+#pile b { font: 600 14px/1.85 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--c) }
+.scroll { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; margin: 18px 0; font-variant-numeric: tabular-nums }
+th, td { text-align: left; vertical-align: top; padding: 9px 18px 9px 0; border-bottom: 1px solid var(--line) }
+th { font-weight: 400; color: var(--soft); font-size: 15px }
+td.n, th.n { text-align: right; white-space: nowrap }
+td small { display: block; font-size: 14px; line-height: 1.4 }
+dl { display: grid; grid-template-columns: minmax(130px, 190px) 1fr; margin: 18px 0; border-top: 1px solid var(--line) }
+dt, dd { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); min-width: 0 }
+dt { padding-right: 16px; font-weight: 600 }
+dd code { overflow-wrap: anywhere }
+footer { margin-top: 96px; padding-block: 24px; border-top: 1px solid var(--line); color: var(--soft) }
+@media (max-width: 600px) { #pile li { grid-template-columns: 1fr; gap: 0 } dl { grid-template-columns: 1fr } dt { border: 0; padding-bottom: 0 } dd { padding-top: 4px } h2 { margin-top: 64px } }
+</style>
+
+<header><b>decflow</b> <a href="reference.html">Reference</a> <a href="https://github.com/vamsiramakrishnan/decflow">GitHub</a></header>
+<main>
+<h1>Ask a pile of anything one question.</h1>
+<p>Text, PDFs, scans, photos, calls, video. decflow gives every item a label. It never writes an essay, so you can count, filter and act on what comes back.</p>
+
+<fieldset><legend>The same twelve notes, four questions</legend></fieldset>
+<ul id="pile" aria-live="polite"></ul>
+<pre id="command"></pre>
+<p><small>These are decflow's own answers, copied from a real run.</small></p>
+
+<h2>You do not have to know the labels</h2>
+<p>Say what you want in your own words. A large model turns that into a short list of questions, once. A small, fast one then answers them about every item.</p>
+<pre>$ decflow draft "who should answer our support mail, how urgent is it, are they
+  about to leave us? and write a friendly reply" > triage.toml
+<span class="soft"># Left out "write a friendly reply" because it has no fixed set of answers.</span>
+team       = billing, tech, sales, other
+urgency    = high, medium, low
+churn_risk = yes, no
+
+$ decflow tag triage.toml --lines tickets.jsonl</pre>
+<p>The file is plain text: read it, change a sentence, keep it with your work. A request with no fixed answers, such as "write a press release", is turned down with the reason.</p>
+
+<h2>How well it works</h2>
+<p>For each pile we wrote one sentence, such as "What does each caller want?", with the names of the labels. No examples, no tuning. decflow drafted its question from that and labelled public data. Next to it, the large model answering the same question on its own.</p>
+<div class="scroll"><table><thead><tr><th>Pile</th><th class="n">decflow</th><th class="n">large model</th><th></th><th class="n">per 1,000</th><th class="n">large model</th></tr></thead><tbody>
+<tr><td>Support messages<small>text, 77 topics, 231 items</small></td><td class="n">87%</td><td class="n">88%</td><td>level</td><td class="n">$0.42</td><td class="n">$2.36</td></tr>
+<tr><td>Terms of service<small>text, 9 kinds of clause, 215 items</small></td><td class="n">88%</td><td class="n">87%</td><td>level</td><td class="n">$0.11</td><td class="n">$1.12</td></tr>
+<tr><td>Symptoms in patients' words<small>text, 22 diagnoses, 212 items</small></td><td class="n">72%</td><td class="n">78%</td><td>behind</td><td class="n">$0.27</td><td class="n">$1.56</td></tr>
+<tr><td>News stories<small>text, 4 desks, 200 items</small></td><td class="n">90%</td><td class="n">88%</td><td>level</td><td class="n">$0.08</td><td class="n">$0.98</td></tr>
+<tr><td>Mail<small>text, spam or not, 200 items</small></td><td class="n">100%</td><td class="n">99%</td><td>level</td><td class="n">$0.09</td><td class="n">$1.17</td></tr>
+<tr><td>Research papers<small>whole PDFs, 6 fields, 60 items</small></td><td class="n">98%</td><td class="n">100%</td><td>level</td><td class="n">$5.18</td><td class="n">$18.30</td></tr>
+<tr><td>Old office papers<small>scanned pages, 16 kinds, 160 items</small></td><td class="n">68%</td><td class="n">75%</td><td>behind</td><td class="n">$0.30</td><td class="n">$2.46</td></tr>
+<tr><td>Animal photos<small>pictures, 37 breeds, 185 items</small></td><td class="n">94%</td><td class="n">95%</td><td>level</td><td class="n">$0.34</td><td class="n">$2.46</td></tr>
+<tr><td>Calls to a bank<small>recordings, 14 reasons, 196 items</small></td><td class="n">95%</td><td class="n">96%</td><td>level</td><td class="n">$0.16</td><td class="n">$1.13</td></tr>
+<tr><td>Video clips<small>video, 10 activities, 120 items</small></td><td class="n">92%</td><td class="n">92%</td><td>level</td><td class="n">$0.14</td><td class="n">$1.45</td></tr>
+</tbody></table></div>
+<p><small>Share of items labelled right. "Behind" and "level" allow for chance in a sample this size. Prices are worked out from the words, pixels and seconds sent. The data is public, so either model may have seen some of it before: try your own. <a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks#across-formats-and-fields">The sentences, the data and the script.</a></small></p>
+
+<h2>Where it fits in a working day</h2>
+<dl>
+<dt>Support</dt><dd>Route every ticket, and see who is about to leave.<br><code>decflow tag triage.toml --lines tickets.jsonl</code></dd>
+<dt>Legal</dt><dd>Find the contracts that need a lawyer before a lawyer reads them all.<br><code>decflow is "Does it renew by itself unless we cancel?" contracts/*.pdf</code></dd>
+<dt>Finance</dt><dd>Split a scanned pile into invoices, receipts and the rest.<br><code>decflow pick "What is this?" invoice,receipt,statement,other scans/*.png</code></dd>
+<dt>Research</dt><dd>Screen papers against the rules of a review.<br><code>decflow draft "include trials in adults on sleep and memory" > screen.toml</code></dd>
+<dt>Sales and service calls</dt><dd>Listen to every recording, not a sample.<br><code>decflow is "Did we promise a date?" calls/*.mp3</code></dd>
+<dt>Product</dt><dd>Turn open survey answers into counts.<br><code>decflow pick "Main complaint?" price,speed,missing,other -l answers.txt | cut -f1 | sort | uniq -c</code></dd>
+<dt>Engineering</dt><dd>Ask for a second look only when a change needs one.<br><code>git diff main | decflow is "Does it change how people log in?"</code></dd>
+</dl>
+<p>It sorts, and a person decides. Do not let a label alone turn down an applicant, a patient or a claim.</p>
+
+<h2>Plug it in</h2>
+<dl>
+<dt>Your shell</dt><dd><code>curl -fsSL https://raw.githubusercontent.com/vamsiramakrishnan/decflow/main/setup.sh | sh</code></dd>
+<dt>Claude, Cursor and other MCP apps</dt><dd><code>claude mcp add decflow -- decflow serve</code><br>or, in the app's settings: command <code>decflow</code>, argument <code>serve</code>. The app can then label a folder without reading it all itself.</dd>
+<dt>Coding agents</dt><dd><code>npx skills add vamsiramakrishnan/decflow</code></dd>
+<dt>GitHub</dt><dd><pre>- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+- uses: vamsiramakrishnan/decflow@main
+  with:
+    gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+    run: if git diff origin/main | decflow is "Does it change how people log in?"; then echo "::warning::Needs a security review"; fi</pre></dd>
+<dt>Spreadsheets</dt><dd>Through <a href="https://duckdb.org">DuckDB</a>, which keeps every column.<pre>duckdb -c "copy (from 'in.csv') to 'in.jsonl'"
+decflow tag triage.toml --lines in.jsonl > out.jsonl
+duckdb -c "copy (from 'out.jsonl') to 'out.csv'"</pre></dd>
+<dt>Your own program</dt><dd>Run it and read one line of JSON per item. In Rust or WebAssembly, use <code>decflow-core</code> with any model.</dd>
+</dl>
+
+<h2>Start</h2>
+<pre>export GEMINI_API_KEY=...          <span class="soft"># from aistudio.google.com/apikey</span>
+echo "You billed me twice" | decflow is "Does the writer want money back?"</pre>
+<p>Without a Gemini key, any OpenAI, Anthropic or local Ollama model can answer, more slowly. <a href="https://github.com/vamsiramakrishnan/decflow#readme">More in the README.</a></p>
+<p>Leave to other tools: writing, adding up, comparing items with each other, and Word or Excel files that you have not saved as PDF.</p>
+</main>
+<footer><p>Apache-2.0. <a href="blog/building-decflow.html">How it was built</a></p></footer>
+
+<script>
+const notes = ["You billed me twice in March. Please return one of the payments.", "Reminder: the fire drill is at 11:00 on Thursday. No action needed.", "The export button has done nothing since this morning and our audit is tomorrow.", "Either party may end this agreement with 90 days' written notice.", "Could you send the signed offer letter before Friday? I have another offer on the table.", "The supplier may change prices at any time without telling the customer.", "Loved the workshop! The room was a bit cold, that is all.", "If this is not fixed today we are moving to your competitor.", "Invoice 4471, 30 days net, now 12 days overdue.", "Disputes shall be settled by arbitration in a location the company selects.", "How do I add a second person to my account?", "Congratulations! You have been selected for a $1,000 gift card. Click to claim."]
+const questions = [
+  ["Who should pick this up?", "finance nobody support legal people legal nobody support finance legal support nobody", q => `decflow pick "${q}" "support=problems and questions from customers,finance=payments and invoices,legal=contract terms,people=hiring and staff,nobody=no action needed or junk" --lines notes.txt`],
+  ["Does somebody need to do something about this today?", "yes no yes no yes no no yes yes no no no", q => `decflow is "${q}" --lines notes.txt     # prints only the yes lines`],
+  ["Is this a contract clause that is bad for the customer?", "no no no no no yes no no no yes no no", q => `decflow is "${q}" --lines notes.txt     # prints only the yes lines`],
+  ["What mood is the writer in?", "neutral neutral worried neutral worried neutral happy angry neutral neutral neutral happy", q => `decflow pick "${q}" angry,worried,happy,neutral --lines notes.txt`],
+]
+const pile = document.querySelector("#pile"), last = ["neutral", "nobody", "no"]
+const rows = notes.map(text => {
+  const li = document.createElement("li")
+  li.append(document.createElement("b"), Object.assign(document.createElement("span"), { textContent: text }))
+  return li
+})
+function ask([question, answers, command]) {
+  const before = rows.map(r => r.getBoundingClientRect().top)
+  answers = answers.split(" ")
+  const labels = [...new Set(answers)].sort((a, b) => last.includes(a) - last.includes(b))
+  rows.forEach((r, i) => {
+    r.firstChild.textContent = answers[i]
+    r.style.setProperty("--c", `var(--c${last.includes(answers[i]) ? 4 : labels.indexOf(answers[i])})`)
+  })
+  pile.append(...rows.map((r, i) => [labels.indexOf(answers[i]), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]))
+  document.querySelector("#command").textContent = command(question)
+  if (pile.dataset.ready && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    rows.forEach((r, i) => r.animate([{ transform: `translateY(${before[i] - r.getBoundingClientRect().top}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(.2,.8,.2,1)" }))
+  pile.dataset.ready = 1
+}
+questions.forEach((q, i) => {
+  const label = document.createElement("label"), input = Object.assign(document.createElement("input"), { type: "radio", name: "q", checked: !i })
+  input.onchange = () => ask(q)
+  label.append(input, q[0])
+  document.querySelector("fieldset").append(label)
+})
+ask(questions[0])
+</script>
+</html>

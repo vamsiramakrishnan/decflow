@@ -1,5 +1,5 @@
 //! Runs the real binary against a small local stand-in for the Gemini API, to test `eval`,
-//! `refine`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
+//! `refine`, `draft`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -13,7 +13,7 @@ use std::thread;
 /// The fast model answers "all" to the literal question, and reads the text correctly when
 /// asked whether the promise is limited. `bad` proposals do not help.
 fn answer(path: &str, body: &Value, proposals: &Value) -> Value {
-    let input = body["input"].as_str().unwrap();
+    let input = &body["input"].as_str().map_or_else(|| body["input"].to_string(), str::to_string);
     if path.contains("decisions") {
         let limited = input.contains("only for clauses");
         let answers: serde_json::Map<String, Value> = body["questions"]
@@ -33,7 +33,17 @@ fn answer(path: &str, body: &Value, proposals: &Value) -> Value {
             .collect();
         return json!({"answers": answers, "usage": {"total_input_tokens": 10}});
     }
-    let text = if input.contains("Expert label") { proposals.to_string() } else { json!({"scope": "all"}).to_string() };
+    let text = if input.contains("a poem") {
+        "CANNOT: that is writing".to_string()
+    } else if input.contains("That has a mistake") {
+        format!("```toml\n{PACK}```")
+    } else if input.contains("REQUEST:") {
+        PACK.replace("permuted_choice", "no_such_kind")
+    } else if input.contains("Expert label") {
+        proposals.to_string()
+    } else {
+        json!({"scope": "all"}).to_string()
+    };
     json!({"model": "m", "steps": [{"type": "model_output", "content": [{"type": "text", "text": text}]}]})
 }
 
@@ -279,4 +289,34 @@ fn a_filter_does_not_wait_for_a_quiet_stream_once_it_is_done() {
     // `stdin` stays open: the test would hang here if decflow waited for more.
     assert_eq!(child.wait().unwrap().code(), Some(2));
     drop(stdin);
+}
+
+#[test]
+fn draft_corrects_a_bad_pack_and_refuses_what_has_no_fixed_answers() {
+    let lab = Lab::new("draft", json!({}));
+    assert_eq!(lab.run(&["draft", "which covenants need consent?"]), (true, PACK.to_string()));
+    let (ok, said) = lab.run(&["draft", "write a poem"]);
+    assert!(!ok && said.contains("that is writing") && said.contains("decflow ask"), "{said}");
+}
+
+#[test]
+fn an_mcp_client_gets_a_label_for_each_text_and_file() {
+    let lab = Lab::new("mcp", json!({}));
+    lab.write("scan.pdf", "only for clauses");
+    let call = json!({"name": "label", "arguments": {"question": "Is the promise limited?", "texts": ["only for clauses", "no"], "files": ["scan.pdf", "gone"]}});
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call}),
+    ];
+    lab.write("requests", &requests.map(|r| r.to_string()).join("\n"));
+    let out = lab.command(&["serve"]).stdin(fs::File::open(lab.path("requests")).unwrap()).output().unwrap();
+    let replies: Vec<Value> = String::from_utf8(out.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(replies.len(), 3, "a notification gets no reply");
+    assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(replies[1]["result"]["tools"][0]["name"], "label");
+    let lines: Vec<&str> = replies[2]["result"]["content"][0]["text"].as_str().unwrap().lines().collect();
+    assert_eq!(lines[..3], [r#"{"text":"only for clauses","answer":"yes"}"#, r#"{"text":"no","answer":"no"}"#, r#"{"file":"scan.pdf","answer":"no"}"#]);
+    assert!(lines[3].contains("error"));
 }

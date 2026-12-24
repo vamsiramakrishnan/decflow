@@ -1,4 +1,5 @@
 use crate::config_cli::{apply_setting, current_workspace, get_config_value, load_resolved};
+use crate::filter_cli::answer_all;
 use crate::{
     build_schema, build_status, exec_decide, exec_replay, exec_route, exec_run, exec_static,
     load_hooks_file, PackInput, RouteArgs, StaticArgs, Vcr,
@@ -15,7 +16,27 @@ use std::sync::{
     Arc, Mutex,
 };
 
-/// Run `decflow serve` over stdio JSON-RPC 2.0. A `host_rpc` hook sends the host a
+/// What an MCP client such as Claude or Cursor sees.
+fn mcp_tool() -> Value {
+    let list = |of: &str| json!({"type": "array", "items": {"type": "string"}, "description": of});
+    json!({
+        "name": "label",
+        "description": "Ask one question about many texts or files (text, PDF, picture, sound, video), each on its own, and get a label for each. Fast and cheap: use it to sort, filter or check a pile instead of reading it yourself. Not for writing or summing up.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "One thing per question. Say what counts as yes."},
+                "labels": {"type": "string", "description": "Comma-separated, a meaning after =, for example `billing=charges and invoices,support,other`. Leave out for yes or no."},
+                "texts": list("Texts to judge."),
+                "files": list("Paths of files to judge."),
+            },
+            "required": ["question"],
+        },
+        "annotations": {"readOnlyHint": true},
+    })
+}
+
+/// Run `decflow serve` over stdio JSON-RPC 2.0. It is also an MCP server with one tool. A `host_rpc` hook sends the host a
 /// `decflow/hook` request and waits for its `HookVerdict` reply on stdin.
 pub fn serve_stdio(default_hooks: Vec<HookSpec>, vcr: Vcr) -> Result<()> {
     let reader = Arc::new(Mutex::new(io::stdin()));
@@ -93,6 +114,9 @@ pub fn serve_stdio(default_hooks: Vec<HookSpec>, vcr: Vcr) -> Result<()> {
                 continue;
             }
         };
+        if req["method"].as_str().is_some_and(|m| m.starts_with("notifications/")) {
+            continue;
+        }
         let id = req.get("id").cloned().unwrap_or(Value::Null);
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or(json!({}));
@@ -108,13 +132,27 @@ pub fn serve_stdio(default_hooks: Vec<HookSpec>, vcr: Vcr) -> Result<()> {
         // `?` inside a method ends that request with an error reply, not the server.
         let result: Result<Value> = (|| match method {
             "initialize" => Ok(json!({
-                "protocolVersion": "2026-01",
+                "protocolVersion": text("protocolVersion").unwrap_or("2026-01"),
                 "serverInfo": {"name": "decflow", "version": env!("CARGO_PKG_VERSION")},
                 "capabilities": {
+                    "tools": {},
                     "methods": ["status", "decide", "cascade", "dag", "route", "replay", "run", "schema", "config/resolve", "config/get", "config/set"],
                     "bidirectional_hooks": ["decflow/hook"]
                 },
             })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": [mcp_tool()]})),
+            "tools/call" => {
+                let args = &params["arguments"];
+                let list = |key: &str| serde_json::from_value(args[key].clone()).unwrap_or_default();
+                let labels = args["labels"].as_str().map(str::to_string);
+                let question = args["question"].as_str().unwrap_or("").to_string();
+                let (text, failed) = match answer_all(question, labels, list("texts"), list("files")) {
+                    Ok(lines) => (lines, false),
+                    Err(e) => (format!("{e:#}"), true),
+                };
+                Ok(json!({"content": [{"type": "text", "text": text}], "isError": failed}))
+            }
             "status" => Ok(build_status()),
             "schema" => Ok(build_schema()),
             "config/resolve" => {

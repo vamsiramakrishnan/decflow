@@ -5,7 +5,7 @@ use crate::hash::compute_execution_id;
 use crate::hooks::{
     HookAction, HookChain, HookContext, HookEventKind, HookHandler, StaticHookHandler,
 };
-use crate::input::{Image, Input};
+use crate::input::{Media, Input};
 use crate::ledger::{DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, UNABLE_TO_DETERMINE};
 use crate::provider::{
     Criteria, DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
@@ -273,7 +273,7 @@ pub fn replay_router_with_hooks(
 /// Logs written before `trust` was recorded get the least trust the event kind can carry:
 /// tool output, and routers that may relay it, are untrusted; other results are model-written.
 fn logged_evidence(ev: &SessionEvent, default_source: &str) -> Option<EvidenceItem> {
-    let images: Vec<Image> = ev
+    let images: Vec<Media> = ev
         .payload
         .get("images")
         .and_then(|v| serde_json::from_value(v.clone()).ok())

@@ -1,0 +1,232 @@
+{
+ "news": {
+  "set": "news",
+  "items": 200,
+  "labels": 4,
+  "request": "Sort these news stories into our four desks: {}.",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.895,
+   "usd_per_1000": 0.0795,
+   "seconds": 3.4,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.88,
+   "usd_per_1000": 0.982,
+   "seconds": 26.1,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.01,
+   0.04
+  ]
+ },
+ "mail": {
+  "set": "mail",
+  "items": 200,
+  "labels": 2,
+  "request": "Which of these mails are spam and which are ham, that is, real mail?",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 1.0,
+   "usd_per_1000": 0.094,
+   "seconds": 3.4,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.99,
+   "usd_per_1000": 1.166,
+   "seconds": 46.0,
+   "failed": 2
+  },
+  "gap_95": [
+   0.0,
+   0.025
+  ]
+ },
+ "support": {
+  "set": "support",
+  "items": 231,
+  "labels": 77,
+  "request": "Customers of our banking app wrote these. Tell me what each one is about, as one of: {}.",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.8745,
+   "usd_per_1000": 0.4229,
+   "seconds": 4.6,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.8831,
+   "usd_per_1000": 2.3558,
+   "seconds": 30.2,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.03,
+   0.013
+  ]
+ },
+ "law": {
+  "set": "law",
+  "items": 215,
+  "labels": 9,
+  "request": "These are sentences from terms of service. Which kind of clause that is risky for the consumer is each, if any? Use: {}. Most sentences are Other.",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.8837,
+   "usd_per_1000": 0.1084,
+   "seconds": 4.3,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.8698,
+   "usd_per_1000": 1.12,
+   "seconds": 34.1,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.009,
+   0.042
+  ]
+ },
+ "medicine": {
+  "set": "medicine",
+  "items": 212,
+  "labels": 22,
+  "request": "Patients describe their symptoms. Which of these is the most likely diagnosis: {}?",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.717,
+   "usd_per_1000": 0.2722,
+   "seconds": 5.1,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.783,
+   "usd_per_1000": 1.5599,
+   "seconds": 30.3,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.104,
+   -0.033
+  ]
+ },
+ "scans": {
+  "set": "scans",
+  "items": 160,
+  "labels": 16,
+  "request": "We scanned a cabinet of old office papers. What kind of paper is each: {}?",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.6813,
+   "usd_per_1000": 0.2994,
+   "seconds": 10.5,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.75,
+   "usd_per_1000": 2.4562,
+   "seconds": 27.6,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.113,
+   -0.031
+  ]
+ },
+ "photos": {
+  "set": "photos",
+  "items": 185,
+  "labels": 37,
+  "request": "Which breed is the animal in each photo: {}?",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.9405,
+   "usd_per_1000": 0.3389,
+   "seconds": 9.3,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.9459,
+   "usd_per_1000": 2.4595,
+   "seconds": 31.4,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.032,
+   0.022
+  ]
+ },
+ "calls": {
+  "set": "calls",
+  "items": 196,
+  "labels": 14,
+  "request": "These are recordings of people calling our bank. What does each caller want: {}?",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.949,
+   "usd_per_1000": 0.1628,
+   "seconds": 6.0,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.9643,
+   "usd_per_1000": 1.1301,
+   "seconds": 23.9,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.041,
+   0.005
+  ]
+ },
+ "video": {
+  "set": "video",
+  "items": 120,
+  "labels": 10,
+  "request": "What is happening in each clip: {}?",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.925,
+   "usd_per_1000": 0.1383,
+   "seconds": 6.6,
+   "failed": 0
+  },
+  "large": {
+   "accuracy": 0.925,
+   "usd_per_1000": 1.4492,
+   "seconds": 24.2,
+   "failed": 0
+  },
+  "gap_95": [
+   0.0,
+   0.0
+  ]
+ },
+ "papers": {
+  "set": "papers",
+  "items": 60,
+  "labels": 6,
+  "request": "Sort these research papers by arXiv category: cs.CV (computer vision), cs.CL (language), econ.GN (economics), astro-ph.GA (galaxies), q-bio.NC (neurons and cognition), math.NT (number theory).",
+  "missing_labels": [],
+  "decflow": {
+   "accuracy": 0.9833,
+   "usd_per_1000": 5.18,
+   "seconds": 12.5,
+   "failed": 1
+  },
+  "large": {
+   "accuracy": 1.0,
+   "usd_per_1000": 18.295,
+   "seconds": 27.0,
+   "failed": 0
+  },
+  "gap_95": [
+   -0.05,
+   0.0
+  ]
+ }
+}

@@ -5,10 +5,11 @@ description: Sort, filter or label text and pictures by meaning with `decflow is
 
 # decflow
 
-Ask a question about text or a picture, get a label. Reach for these first:
+Ask a question about text, PDFs, pictures, sound or video, get a label. Reach for these first:
 
 ```sh
 git diff | decflow is "changes how people log in"            # yes or no; exit 0 yes, 1 no, 2 error
+decflow draft "which team, how urgent?" sample.txt > triage.toml    # a pack from plain words, for tag
 decflow is "asks for a refund" --lines tickets.txt           # prints the lines that are yes
 decflow pick "What is this?" "invoice,receipt=proof of payment" scans/*.png  # label, tab, item
 decflow tag triage.toml --lines tickets.jsonl                # adds the answers of a pack to each record
@@ -41,6 +42,7 @@ decflow serve --hooks packs/hooks_example.toml
 ```
 
 ## Writing a Pack for a New Task
+For plain questions about single items, `decflow draft` writes it. For branches or tools, write it yourself.
 Write the pack once for each kind of task, not for each input.
 1. Pick the kind. `cascade`: every question is always asked. `dag`: some questions depend on earlier answers. `router`: there are tools to run.
 2. Read its fields with `decflow schema dag` (or `cascade`, `router`, `domain`) and write the file as TOML or JSON.

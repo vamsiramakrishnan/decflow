@@ -1,4 +1,4 @@
-use crate::input::{Image, Input};
+use crate::input::{Media, Input};
 use serde::{Deserialize, Serialize};
 use regex::Regex;
 use serde_json::Value;
@@ -93,7 +93,7 @@ pub struct EvidenceItem {
     pub source: String,
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<Image>,
+    pub images: Vec<Media>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub timestamp: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,7 +135,7 @@ impl EvidenceItem {
         self
     }
 
-    pub fn with_images(mut self, images: Vec<Image>) -> Self {
+    pub fn with_images(mut self, images: Vec<Media>) -> Self {
         self.images = images;
         self
     }
@@ -257,7 +257,7 @@ impl ProvenanceLedger {
             }
             input.push_text(&text);
             for image in images {
-                input.push_image(image.clone());
+                input.push_media(image.clone());
             }
         }
         input
@@ -267,9 +267,9 @@ impl ProvenanceLedger {
         self.chart_evidence.iter().any(|e| !e.images.is_empty())
     }
 
-    fn render_blocks(&self, skip: usize) -> Vec<(String, &[Image])> {
+    fn render_blocks(&self, skip: usize) -> Vec<(String, &[Media])> {
         let items = &self.chart_evidence[skip..];
-        let mut blocks: Vec<(String, &[Image])> = Vec::with_capacity(items.len() + 2);
+        let mut blocks: Vec<(String, &[Media])> = Vec::with_capacity(items.len() + 2);
         blocks.push((lane1_heading(items), &[]));
         for item in items {
             let ts_suffix = if item.timestamp.is_empty() {
