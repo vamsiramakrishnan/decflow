@@ -1,11 +1,28 @@
 ---
 name: decflow
-description: Run the native Rust decflow decision-model harness (`ask`, `chat`, `config`, `profile`, `init`, `decide`, `cascade`, `dag`, `route`, `replay`, `eval`, `calibrate`, `run`, `mcp`, `a2a`, `acp`, `serve`, `sessions`, `status`, `doctor`, `schema`) with shell-first interactive config, multi-LLM routing (Gemini, OpenAI/Ollama/vLLM, Anthropic), ADK A2A v1.0/v0.3 & MCP Streamable HTTP SSE, dynamic hooks (`--hooks`), closed-set slots, SHA-256 VCR (`--vcr`), multi-input (`-i`), and Lane-2 `--attest`.
+description: Sort, filter or label text and pictures by meaning with `decflow is`, `pick` and `tag`. Also runs decision packs, routers and agents (`ask`, `chat`, `config`, `profile`, `init`, `decide`, `cascade`, `dag`, `route`, `replay`, `eval`, `calibrate`, `run`, `mcp`, `a2a`, `acp`, `serve`, `sessions`, `status`, `doctor`, `check`, `schema`) with shell-first interactive config, multi-LLM routing (Gemini, OpenAI/Ollama/vLLM, Anthropic), ADK A2A v1.0/v0.3 & MCP Streamable HTTP SSE, dynamic hooks (`--hooks`), closed-set slots, SHA-256 VCR (`--vcr`), multi-input (`-i`), and Lane-2 `--attest`.
 ---
 
-# `decflow` Native Decision Harness Skill
+# decflow
 
-Single native Rust binary (`decflow`, `7.73 MiB`, `~3.3–3.9 ms` cold start, Apache-2.0, WASM-ready `decflow-core`).
+Ask a question about text, PDFs, pictures, sound or video, get a label. Reach for these first:
+
+```sh
+decflow "which of these need an answer today?" mail/*.txt      # picks one of the commands below by itself, and says which
+git diff | decflow is "changes how people log in"            # yes or no; exit 0 yes, 1 no, 2 error
+decflow draft "which team, how urgent?" sample.txt > triage.toml    # a pack from plain words, for tag
+decflow is "asks for a refund" --lines tickets.txt           # prints the lines that are yes
+decflow pick "What is this?" "invoice,receipt=proof of payment" scans/*.png  # label, tab, item
+decflow tag triage.toml --lines tickets.jsonl                # adds the answers of a pack to each record
+decflow is "Is this urgent?" https://github.com/acme/app/issues/412   # a link can stand for a file (gh, connected MCP servers, web)
+decflow teach triage.toml mail.txt team=billing              # keep a correction; `decflow teach triage.toml` improves the pack from them
+decflow "fix the date bug" --allow-mutating --check "cargo test"   # works through connected tools and agents (`decflow acp add claude`)
+```
+
+stdout holds results only. `--json` gives one JSON line per item, in order. `--jobs` sets how many run at once (16), `--batch 10` judges ten short texts per call.
+Ask about one thing per question, and say what counts as yes.
+
+For everything else there is:
 
 ```bash
 decflow                                       # launches shell-first interactive REPL on a TTY
@@ -27,6 +44,15 @@ decflow mcp list --url http://127.0.0.1:8080/mcp --mode stateless
 decflow a2a card http://127.0.0.1:8001
 decflow serve --hooks packs/hooks_example.toml
 ```
+
+## Writing a Pack for a New Task
+For plain questions about single items, `decflow draft` writes it. For branches or tools, write it yourself.
+Write the pack once for each kind of task, not for each input.
+1. Pick the kind. `cascade`: every question is always asked. `dag`: some questions depend on earlier answers. `router`: there are tools to run.
+2. Read its fields with `decflow schema dag` (or `cascade`, `router`, `domain`) and write the file as TOML or JSON.
+3. Fix what `decflow check --pack p.toml` reports. It calls no model.
+   A router pack runs programs: read its `cmd`, `command` and `allow_mutating` before you run one that a model wrote.
+4. Run `decflow eval` on labelled examples. Keep the pack only if it beats a simpler one.
 
 ## Guardrails & Verified Defaults
 - `DelegateEnvelope` (`decflow.delegate.v1`) never contains Lane 3 (`scratchpad`, scores, probabilities, or traces) across `subprocess`, `bash`, `mcp`, `acp`, `a2a`, or hooks (`decflow.hook.v1`).

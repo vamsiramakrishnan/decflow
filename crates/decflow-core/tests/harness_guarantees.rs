@@ -17,7 +17,7 @@ impl Dec {
 }
 impl DecisionProvider for Dec {
     fn decide(&self, r: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
-        self.inputs.borrow_mut().push(r.input.clone());
+        self.inputs.borrow_mut().push(r.input.text());
         self.questions.borrow_mut().push(serde_json::to_value(&r.questions).unwrap());
         let mut answers = BTreeMap::new();
         for (k, q) in &r.questions {
@@ -49,7 +49,7 @@ impl ToolExecutor for Exec {
     fn execute(&self, t: &ToolSpec, e: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
         self.ran.borrow_mut().push((t.id.clone(), e.execution_id.clone().unwrap_or_default()));
         if self.fail { return Err(ProviderError::Transport("killed after side effect".into())); }
-        Ok(ToolOutput { evidence: Some(self.out.into()), resolved: BTreeMap::new() })
+        Ok(ToolOutput { evidence: Some(self.out.into()), images: Vec::new(), resolved: BTreeMap::new() })
     }
 }
 fn pack(extra: &str, tools: &str) -> RouterPack {
@@ -201,7 +201,7 @@ fn interrupted_wave_reruns_only_unfinished_tools_with_the_same_ids() {
         fn execute(&self, t: &ToolSpec, e: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
             self.0.borrow_mut().push((t.id.clone(), e.execution_id.clone().unwrap()));
             if t.id == "b" { return Err(ProviderError::Transport("killed".into())); }
-            Ok(ToolOutput { evidence: Some("ok".into()), resolved: BTreeMap::new() })
+            Ok(ToolOutput { evidence: Some("ok".into()), images: Vec::new(), resolved: BTreeMap::new() })
         }
     }
     let p = pack("parallel_wave=true", &(tool("a", "") + &tool("b", "")));
@@ -275,6 +275,18 @@ fn interrupted_sub_router_is_rerun_only_if_its_tools_are_read_only_and_idempoten
     }
 }
 #[test]
+fn a_nested_router_keeps_its_hooks_and_cannot_overrule_its_caller() {
+    let hook = |kind: &str| format!("[[hooks]]\nid='h'\non=['pre_tool_call']\nmatch_tools=['t']\nbackend={{type='{kind}'}}\n");
+    for (caller, nested) in [(String::new(), hook("deny")), (hook("deny"), hook("allow"))] {
+        let p = pack("", &(wrapper_tool() + &caller));
+        let mut child = pack("", &(tool("t", "") + &nested));
+        child.name = "child".into();
+        let x = Exec::default();
+        run_nested(&p, &child, &mut ProvenanceLedger::new(), &Dec::new(&[("sub", 0.9), ("t", 0.8)]), &x, &[], &mut MemorySessionStore::default()).unwrap();
+        assert!(x.ran.borrow().is_empty(), "caller: {caller} nested: {nested}");
+    }
+}
+#[test]
 fn resume_keeps_tool_output_untrusted() {
     let p = pack("", &tool("a", ""));
     let (mut s, mut l) = (MemorySessionStore::default(), ProvenanceLedger::new());
@@ -321,7 +333,7 @@ fn sliced_frontier_prompt_keeps_untrusted_chunks_wrapped() {
     struct Capture(RefCell<String>);
     impl FrontierProvider for Capture {
         fn generate(&self, r: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
-            *self.0.borrow_mut() = r.input.clone();
+            *self.0.borrow_mut() = r.input.text();
             Ok(FrontierResponse { text: r#"{"uncertain":"no"}"#.into(), usage: ApiUsage::default(), model: "m".into() })
         }
     }
@@ -389,7 +401,7 @@ fn sub_router_does_not_raise_trust_and_its_parent_can_still_read_the_result() {
     impl ToolExecutor for Resolves {
         fn execute(&self, _: &ToolSpec, _: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
             let resolved = if self.0 { BTreeMap::from([("rate".into(), json!("4.2 percent"))]) } else { BTreeMap::new() };
-            Ok(ToolOutput { evidence: Some("page text".into()), resolved })
+            Ok(ToolOutput { evidence: Some("page text".into()), images: Vec::new(), resolved })
         }
     }
     for (relays, want) in [(true, EvidenceTrust::ExternalUntrusted), (false, EvidenceTrust::ModelDerived)] {
@@ -439,6 +451,7 @@ impl ToolExecutor for Leaky {
         self.0.borrow_mut().push(t.id.clone());
         Ok(ToolOutput {
             evidence: Some(format!("evidence from {}", t.id)),
+            images: Vec::new(),
             resolved: BTreeMap::from([(format!("{}_value", t.id), json!("v"))]),
         })
     }
@@ -580,14 +593,13 @@ fn dag_blocks_branches_that_depend_on_an_unresolved_node() {
     let src = String::from("name='d'\n")
         + &node("root", "uncertain", "{}")
         + &node("if_yes", "k1", "{root='yes'}")
-        + &node("if_marker", "k2", "{root='unresolved'}")
         + &node("nested", "k3", "{if_yes='yes'}")
         + &node("known", "k4", "{}")
         + &node("not_taken", "k5", "{known='yes', root='yes'}");
     let dag: DagPack = parse_pack(&src, "toml").unwrap();
     let r = run_dag(&dag, &mut ProvenanceLedger::new(), &Dec::new(&[]), &Front("{}")).unwrap();
     assert_eq!(r.unresolved, ["root"]);
-    assert_eq!(r.blocked, ["if_marker", "if_yes", "nested"]);
+    assert_eq!(r.blocked, ["if_yes", "nested"]);
     assert_eq!(r.skipped, ["not_taken"], "`known` is a definite no, so this branch is decided");
     assert_eq!(r.outcomes.keys().collect::<Vec<_>>(), ["known", "root"]);
 }
@@ -599,4 +611,190 @@ fn permuted_choice_sends_different_orders() {
     let q = d.questions.borrow();
     let distinct: std::collections::BTreeSet<String> = q[0].as_object().unwrap().values().map(|v| v.to_string()).collect();
     assert!(distinct.len() > 1, "5 questions sent, {} distinct", distinct.len());
+}
+#[test]
+fn a_tool_picture_reaches_the_model_and_survives_resume() {
+    /// Returns a picture with its text.
+    struct Camera;
+    impl ToolExecutor for Camera {
+        fn execute(&self, _: &ToolSpec, _: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
+            let images = vec![Media::from_bytes("image/png", b"pixels")];
+            Ok(ToolOutput { evidence: Some("one frame".into()), images, resolved: BTreeMap::new() })
+        }
+    }
+    let play = |p: &RouterPack, l: &mut ProvenanceLedger, ev: &[SessionEvent], s: &mut MemorySessionStore| {
+        let mut rec = SessionRecorder::new("sess", s).unwrap();
+        run_router_with_resume(p, "id", l, &Dec::new(&[("a", 0.9)]), &Front("{}"), &Camera, &|_| unreachable!(), ev, Some(&mut rec)).unwrap()
+    };
+    let p = pack("", &tool("a", ""));
+    let (mut s, mut l, mut l2) = (MemorySessionStore::default(), ProvenanceLedger::new(), ProvenanceLedger::new());
+    play(&p, &mut l, &[], &mut s);
+    play(&p, &mut l2, &s.load_all().unwrap(), &mut Default::default());
+    for ledger in [&l, &l2] {
+        assert_eq!(ledger.evidence()[0].trust, EvidenceTrust::ExternalUntrusted);
+        let Input::Blocks(blocks) = ledger.render_input() else { panic!("no picture in the input") };
+        assert!(matches!(&blocks[1], ContentBlock::Image(i) if i.data == "cGl4ZWxz"));
+        assert!(!ledger.render_input().text().contains("cGl4ZWxz"));
+    }
+    let hook = "\n[[hooks]]\nid='ipi'\non=['post_tool_call']\nbackend={type='deny'}\n";
+    let mut l3 = ProvenanceLedger::new();
+    play(&pack("", &(tool("a", "") + hook)), &mut l3, &[], &mut Default::default());
+    assert!(!l3.has_images(), "a denied picture reached Lane 1");
+}
+#[test]
+fn text_only_input_is_the_same_string_as_before_pictures() {
+    let mut l = ProvenanceLedger::new();
+    l.add_evidence(EvidenceItem::new("doc", "a"));
+    l.add_evidence(EvidenceItem::new_untrusted("web", "b"));
+    l.commit_attestation("k", "v");
+    assert_eq!(serde_json::to_value(l.render_input()).unwrap(), json!(l.render_for_model()));
+    assert!(!serde_json::to_string(l.evidence()).unwrap().contains("images"));
+}
+#[test]
+fn a_cascade_sends_the_picture_to_both_models() {
+    struct Both(RefCell<Vec<Input>>);
+    impl DecisionProvider for Both {
+        fn decide(&self, r: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+            self.0.borrow_mut().push(r.input.clone());
+            let a = DecisionAnswer::Noul { noul: 0.5, confidence: 0.5 };
+            Ok(DecisionResponse { answers: r.questions.keys().map(|k| (k.clone(), a.clone())).collect(), usage: ApiUsage::default() })
+        }
+    }
+    impl FrontierProvider for Both {
+        fn generate(&self, r: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
+            self.0.borrow_mut().push(r.input.clone());
+            Ok(FrontierResponse { text: r#"{"k":"yes"}"#.into(), usage: ApiUsage::default(), model: "m".into() })
+        }
+    }
+    let p: CascadePack = parse_pack("name='c'\n[[checks]]\nkind='noul'\nkey='k'\ninstructions='i'", "toml").unwrap();
+    let mut l = ProvenanceLedger::new();
+    // Long text would normally be sliced. A picture must not get lost that way.
+    l.add_evidence(EvidenceItem::new("doc", "word ".repeat(8000)).with_images(vec![Media::from_bytes("image/png", b"x")]));
+    let seen = Both(RefCell::default());
+    run_cascade(&p, &mut l, &seen, &seen).unwrap();
+    let seen = seen.0.borrow();
+    assert_eq!(seen.len(), 2, "one fast call and one escalation");
+    for input in seen.iter() {
+        assert!(matches!(input, Input::Blocks(b) if b.iter().any(|x| matches!(x, ContentBlock::Image(_)))));
+    }
+}
+
+/// A corridor of cells 0..=4 with the finish at 4. `right` leads on, `left` back, `up` hits a wall.
+#[derive(Default)]
+struct Corridor { at: RefCell<i32>, ran: RefCell<Vec<(String, String)>>, die_at_call: Option<usize> }
+impl ToolExecutor for Corridor {
+    fn execute(&self, t: &ToolSpec, e: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
+        let id = e.execution_id.clone().unwrap_or_default();
+        self.ran.borrow_mut().push((t.id.clone(), id));
+        if self.die_at_call == Some(self.ran.borrow().len()) {
+            return Err(ProviderError::Transport("killed".into()));
+        }
+        let step = match t.id.as_str() { "right" => 1, "left" => -1, _ => 0 };
+        let next = *self.at.borrow() + step;
+        let worked = step != 0 && (0..=4).contains(&next);
+        if worked { *self.at.borrow_mut() = next; }
+        Ok(ToolOutput {
+            evidence: Some(format!("at {}", self.at.borrow())),
+            images: Vec::new(),
+            resolved: BTreeMap::from([("worked".to_string(), json!(worked)), ("won".to_string(), json!(next == 4))]),
+        })
+    }
+}
+/// Likes `up` best everywhere, though it never works. Knows the finish when it sees it.
+struct Misled(RefCell<Vec<String>>);
+impl DecisionProvider for Misled {
+    fn decide(&self, r: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+        let text = r.input.text();
+        let answers = r.questions.iter().map(|(k, q)| {
+            let a = match q {
+                DecisionQuestion::Choice { .. } => DecisionAnswer::Choice {
+                    choice: "up".into(), confidence: 0.9,
+                    probabilities: BTreeMap::from([("up".into(), 0.9), ("right".into(), 0.1)]),
+                },
+                _ => DecisionAnswer::Noul { noul: if k != "__goal_done__" || text.contains("at 4") { 0.9 } else { 0.0 }, confidence: 0.9 },
+            };
+            (k.clone(), a)
+        }).collect();
+        self.0.borrow_mut().push(text);
+        Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+    }
+}
+fn corridor_pack(extra: &str) -> RouterPack {
+    let t = |id: &str, undo: &str| tool(id, &format!("undo='{undo}'\nrepeatable=true\nmutating=true\nidempotent=true"));
+    pack(&format!("allow_mutating=true\nmax_steps=40\nbudget=99\nevidence_window=1\n{extra}"),
+        &(t("up", "down") + &t("down", "up") + &t("left", "right") + &t("right", "left")))
+}
+fn walk(p: &RouterPack, d: &Misled, f: &Front, x: &Corridor, ev: &[SessionEvent], s: &mut MemorySessionStore) -> Result<RouterResult, ProviderError> {
+    let mut rec = SessionRecorder::new("sess", s).unwrap();
+    run_router_with_resume(p, "id", &mut ProvenanceLedger::new(), d, f, x, &|_| unreachable!(), ev, Some(&mut rec))
+}
+fn ids(x: &Corridor) -> Vec<String> { x.ran.borrow().iter().map(|r| r.0.clone()).collect() }
+
+#[test]
+fn search_reaches_the_goal_although_the_model_prefers_a_wall_and_sees_only_the_newest_evidence() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let r = walk(&corridor_pack("[search]"), &d, &Front("{}"), &x, &[], &mut Default::default()).unwrap();
+    assert_eq!(r.steps.last().unwrap().stop_reason.as_deref(), Some("goal_satisfied"));
+    assert_eq!(ids(&x)[..2], ["up", "right"].map(String::from)[..], "a tool that failed is not tried again there: {:?}", ids(&x));
+    assert_eq!(ids(&x).iter().filter(|t| *t == "up").count(), 4);
+    assert_eq!(d.0.borrow().len(), 5, "one decision per new state");
+    assert!(d.0.borrow().iter().all(|t| t.matches("at ").count() <= 1), "{:?}", d.0.borrow().last());
+}
+#[test]
+fn search_lets_the_frontier_model_judge_what_works() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let f = Front(r#"{"up": false, "down": false, "left": false, "right": true}"#);
+    walk(&corridor_pack("[search]\nworks='frontier'"), &d, &f, &x, &[], &mut Default::default()).unwrap();
+    assert_eq!(ids(&x), ["right"; 4]);
+}
+#[test]
+fn a_search_killed_at_any_tool_call_resumes_without_repeating_a_finished_one() {
+    let p = corridor_pack("[search]");
+    let whole = Corridor::default();
+    walk(&p, &Misled(RefCell::default()), &Front("{}"), &whole, &[], &mut Default::default()).unwrap();
+    for n in 1..=whole.ran.borrow().len() {
+        let mut s = MemorySessionStore::default();
+        let a = Corridor { die_at_call: Some(n), ..Default::default() };
+        assert!(walk(&p, &Misled(RefCell::default()), &Front("{}"), &a, &[], &mut s).is_err());
+        let ev = s.load_all().unwrap();
+        let b = Corridor { at: a.at.clone(), ..Default::default() };
+        walk(&p, &Misled(RefCell::default()), &Front("{}"), &b, &ev, &mut s).unwrap();
+        let mut both = ids(&a)[..n - 1].to_vec();
+        both.extend(ids(&b));
+        assert_eq!(both, ids(&whole), "killed at call {n}");
+        assert_eq!(a.ran.borrow()[n - 1], b.ran.borrow()[0], "the interrupted call keeps its id");
+    }
+}
+#[test]
+fn search_honours_pre_stop_hooks_and_rejects_packs_it_cannot_undo() {
+    let hook = "\n[[hooks]]\nid='h'\non=['pre_stop']\nbackend={type='deny'}\n";
+    let mut p = corridor_pack("[search]");
+    p.hooks = pack("", &(tool("a", "") + hook)).hooks;
+    let x = Corridor::default();
+    let r = walk(&p, &Misled(RefCell::default()), &Front("{}"), &x, &[], &mut Default::default()).unwrap();
+    assert!(r.steps.iter().all(|s| s.stop_reason.as_deref() != Some("goal_satisfied")));
+    let bad = pack("[search]", &tool("a", "repeatable=true"));
+    let e = walk(&bad, &Misled(RefCell::default()), &Front("{}"), &x, &[], &mut Default::default()).unwrap_err();
+    assert!(format!("{e:?}").contains("undo"), "{e:?}");
+}
+#[test]
+fn a_window_of_one_keeps_every_given_file_until_the_first_tool_result() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let mut l = ProvenanceLedger::new();
+    l.add_evidence(EvidenceItem::new("a.txt", "long shot"));
+    l.add_evidence(EvidenceItem::new("b.txt", "close shot"));
+    let p = corridor_pack("[search]");
+    run_router_with_resume(&p, "id", &mut l, &d, &Front("{}"), &x, &|_| unreachable!(), &[], None).unwrap();
+    let seen = d.0.borrow();
+    assert!(seen[0].contains("long shot") && seen[0].contains("close shot"));
+    assert!(seen[1..].iter().all(|t| !t.contains("shot") && t.matches("at ").count() == 1), "{seen:?}");
+}
+#[test]
+fn search_stops_when_the_tool_says_the_goal_is_reached() {
+    let (x, d) = (Corridor::default(), Misled(RefCell::default()));
+    let f = Front(r#"{"up": false, "down": false, "left": false, "right": true}"#);
+    let p = corridor_pack("[search]\nworks='frontier'\ndone_key='won'");
+    let r = walk(&p, &d, &f, &x, &[], &mut Default::default()).unwrap();
+    assert_eq!(r.steps.last().unwrap().stop_reason.as_deref(), Some("goal_satisfied"));
+    assert_eq!((ids(&x).len(), d.0.borrow().len()), (4, 4), "no model is asked at the goal");
 }

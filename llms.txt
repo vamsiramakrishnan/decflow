@@ -1,15 +1,25 @@
 # decflow — Machine-Readable Index
 
-> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `7.73 MiB`, `~3.3–3.9 ms` cold start, WASM-ready core.
+> Tiny, open, shell-first, modular, multi-LLM, durable decision-model harness CLI written in Rust (Apache-2.0). `8.80 MiB`, `~2 ms` cold start, WASM-ready core.
 
+- Everyday commands (files, `--lines` or stdin; `--json`; `--jobs 16`; results on stdout, problems on stderr):
+  - Files may be text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm
+  - `decflow "<request>"` (short for `decflow do`): the decision model picks `is`, `tag` with a pack from `.decflow/packs`, a new pack, `ask`, or work through connected MCP servers and agents (`--allow-mutating`, `--check CMD`); the choice is printed on stderr
+  - A link can stand for a file or in the request: read by a rule in `~/.decflow/links.toml`, `gh`, a connected MCP server (then kept as a rule), or as a web page
+  - `decflow teach <pack> <text|file|link> key=label`: keep a correction; without an item: improve the pack from them
+  - `decflow draft <request in plain words> [samples]`: prints a pack for `tag`; refuses what has no fixed set of answers
+  - `decflow serve`: also an MCP server with one tool, `label`
+  - `decflow is <question>`: prints the items that are yes; exit 0 yes, 1 no, 2 error
+  - `decflow pick <question> <label,label=meaning>`: prints the label of each item
+  - `decflow tag <pack.toml>`: adds a cascade or dag pack's answers to each item, as JSON lines
 - Shell-First Interactive & Config Commands:
   - `decflow` (on TTY) or `decflow chat [--pack <toml>] [--hooks <policy.toml>]` — inline `crossterm` REPL with Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`, `/file`, `/attest`, `/trace`, `/quit`)
   - `decflow config {list [--json] | get <k> | set <k> <v> [--workspace] | path | trust [--revoke]}`
-  - `decflow profile {list | save <name> | show <name>}` | `decflow acp {list | add | remove}` | `decflow mcp {list | add | remove}` | `decflow a2a {card | list | add | remove}`
+  - `decflow profile {list | save <name> | show <name>}` | `decflow acp {list | add <claude|agy|codex|gemini|...> | remove}` | `decflow mcp {list | add | remove}` | `decflow a2a {card | list | add | remove}`
   - `decflow ask <prompt> [-i <file|dir|-|text>]... [--model M] [--provider gemini|openai|anthropic] [--url URL] [--json]`
   - `decflow init <adk|acp|llm|hooks|dag> [-o path.toml]`
 - Core Harness Commands:
-  - `decflow status --json` | `decflow doctor [--live] --json` | `decflow schema`
+  - `decflow status --json` | `decflow doctor [--live] --json` | `decflow schema [cascade|dag|router|domain]` (JSON Schema of a pack) | `decflow check --pack <toml|json>` (finds mistakes without calling a model)
   - `decflow decide [-i ...] --question <q> --options <json> [--vcr off|read|record|auto]`
   - `decflow cascade --pack <toml|json> [-i ...] [--attest k=v] [--frontier-model M] [--frontier-provider P] [--vcr ...]`
   - `decflow dag --pack <toml|json> [-i ...] [--attest k=v] [--vcr ...]`
@@ -29,4 +39,4 @@
 - Wire contract: `decflow.delegate.v1` — Lane 1 (`Trusted` + `ModelDerived` + `ExternalUntrusted`) + Lane 2 + deterministic `execution_id` + closed-set `args` ONLY (zero Lane 3).
 - Check kinds: `noul`, `bipolar`, `permuted_choice`, `composed` (`instructions`, `criteria`, `facts`, `rules = [{ when, label }]`, `fact_yes = 0.80`, `fact_no = 0.20`, `on_disagreement = "escalate" | "use_rules"`). `config.min_confidence.<check>` escalates a less sure answer.
 - Labelled data: `decflow eval --pack --dataset [--rows-out] [--target-error 0.05 --pack-out] [--jobs 4]`; `decflow refine --pack --dataset --out [--check <key>]`. Row: `{"id","group","input","gold":{check:label},"checks":[...]}`; `group` is the source document.
-- Docs & Benchmarks: `docs/blog/building-decflow.md` (illustrated writeup), `benchmarks/README.md` (reproducible BFCL v4 / CUAD v1 / InjecAgent harness & JSON results), `packs/precondition_example.toml`.
+- Docs & Benchmarks: `docs/reference.md` (every feature), `docs/blog/building-decflow.md` (illustrated writeup), `benchmarks/README.md` (reproducible BFCL v4 / CUAD v1 / InjecAgent harness & JSON results), `packs/precondition_example.toml`.

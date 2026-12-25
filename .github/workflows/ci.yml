@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -22,27 +23,32 @@ jobs:
       - name: Cold-start & binary-size gate
         run: bash scripts/bench_cold_start.sh
 
-  release-matrix:
+  release:
     needs: test-and-wasm
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-          - os: macos-latest
-            target: aarch64-apple-darwin
+          # The oldest Ubuntu, so that the binary also runs on older systems.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: macos-latest, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FILE: decflow-${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - run: cargo build --release --bin decflow --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: decflow-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/decflow
+      - run: |
+          cp target/${{ matrix.target }}/release/decflow "$FILE"
+          shasum -a 256 "$FILE" > "$FILE.sha256"
+          gh release create "$GITHUB_REF_NAME" --generate-notes || gh release view "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" "$FILE" "$FILE.sha256"

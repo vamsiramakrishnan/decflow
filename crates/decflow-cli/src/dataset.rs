@@ -169,6 +169,18 @@ where
     Ok(out)
 }
 
+/// Ask a cascade or dag pack about the ledger.
+pub fn run_node<P>(node: &NodeRef, ledger: &mut ProvenanceLedger, provider: &P) -> Result<(BTreeMap<String, CheckOutcome>, Telemetry)>
+where
+    P: DecisionProvider + FrontierProvider,
+{
+    Ok(match node {
+        NodeRef::Cascade(p) => run_cascade(p, ledger, provider, provider).map(|r| (r.outcomes, r.telemetry))?,
+        NodeRef::Dag(p) => run_dag(p, ledger, provider, provider).map(|r| (r.outcomes, r.telemetry))?,
+        _ => bail!("only cascade and dag packs give labels"),
+    })
+}
+
 fn run_row<P>(node: &NodeRef, row: &Row, index: usize, provider: &P) -> Result<RowResult>
 where
     P: DecisionProvider + FrontierProvider,
@@ -176,21 +188,11 @@ where
     let mut ledger = ProvenanceLedger::new();
     ledger.add_evidence(EvidenceItem::new("dataset", row.input.as_str()));
     let (outcomes, telemetry) = match (node, &row.checks) {
-        (NodeRef::Cascade(p), None) => {
-            let r = run_cascade(p, &mut ledger, provider, provider)?;
-            (r.outcomes, r.telemetry)
-        }
+        (_, None) => run_node(node, &mut ledger, provider)?,
         (NodeRef::Cascade(p), Some(keys)) => {
-            let p = p.only(keys).map_err(|e| anyhow!(e))?;
-            let r = run_cascade(&p, &mut ledger, provider, provider)?;
-            (r.outcomes, r.telemetry)
+            run_node(&NodeRef::Cascade(p.only(keys).map_err(|e| anyhow!(e))?), &mut ledger, provider)?
         }
-        (NodeRef::Dag(p), None) => {
-            let r = run_dag(p, &mut ledger, provider, provider)?;
-            (r.outcomes, r.telemetry)
-        }
-        (NodeRef::Dag(_), Some(_)) => bail!("`checks` on a row works with cascade packs only"),
-        _ => bail!("only cascade and dag packs can be evaluated"),
+        _ => bail!("`checks` on a row works with cascade packs only"),
     };
     let id = row.id_or(index);
     let decisions = row

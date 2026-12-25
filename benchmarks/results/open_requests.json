@@ -1,0 +1,330 @@
+[
+ {
+  "request": "help me sort my inbox so I only see what needs a reply from me today",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Does the message ask a question, make a request, or expect a direct response from the recipient? Automated notifications, newsletters, receipts, promotional emails, and FYI-only updates do not count.": [
+    "yes",
+    "no"
+   ],
+   "Does the message indicate a deadline, meeting, or urgent issue that requires action today? Routine messages with no time pressure or a deadline on a future day do not count.": [
+    "yes",
+    "no"
+   ]
+  }
+ },
+ {
+  "request": "go through these CVs and tell me who is worth interviewing for a senior nurse position",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Does the CV state that the candidate holds a nursing qualification or license (e.g., RN, BSN, Registered Nurse, LPN/LVN)? Healthcare aides or students without a license do not count.": [
+    "yes",
+    "no"
+   ],
+   "How many total years of nursing experience does the candidate have?": [
+    "less_than_3",
+    "3_to_5",
+    "more_than_5",
+    "other"
+   ],
+   "Does the CV show senior or leadership nursing experience, such as charge nurse, nurse manager, team lead, supervisor, or mentoring/precepting junior nurses? Standard staff nurse duties alone do not count.": [
+    "yes",
+    "no"
+   ],
+   "Based on the CV, should this candidate be interviewed for a senior nurse position?": [
+    "yes",
+    "maybe",
+    "no"
+   ]
+  }
+ },
+ {
+  "request": "which of these contracts could bite us if we want to leave early?",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Does the contract lock us in with no right to end it early for convenience? Count it if we can only leave for breach/cause or not at all. Do not count it if we can leave early by giving notice.": [
+    "yes",
+    "no"
+   ],
+   "Does the contract charge a fee, penalty, liquidated damages, or require paying the remaining balance if we end it early? Do not count routine payment for work already completed.": [
+    "yes",
+    "no"
+   ],
+   "How much advance notice is required to terminate the contract or prevent auto-renewal?": [
+    "none_or_short",
+    "medium",
+    "long",
+    "other"
+   ],
+   "Does the contract impose burdensome obligations or losses after early termination, such as non-compete clauses, non-solicitation, forfeiting prepaid fees, or losing access to our data or IP?": [
+    "yes",
+    "no"
+   ]
+  }
+ },
+ {
+  "request": "check whether our product photos are good enough for the shop",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Is the photo in focus, clear, and well-lit with no heavy blur, darkness, or glare obscuring the product?": [
+    "yes",
+    "no"
+   ],
+   "Is the product fully visible, centered, and the main subject of the photo? Cropped, cut-off, or cluttered photos where the product is hard to see do not count.": [
+    "yes",
+    "no"
+   ],
+   "Overall, is the photo clean and professional enough to display in an online shop, with no watermarks, screenshots, or distracting backgrounds?": [
+    "yes",
+    "no"
+   ]
+  }
+ },
+ {
+  "request": "I need to know which grant applications meet our rules: non-profit, based in the EU, asks for less than 50k",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Is the applicant a non-profit organization? For-profit businesses and sole proprietorships do not count.": [
+    "yes",
+    "no"
+   ],
+   "Is the applicant based in a European Union member state? Non-EU European countries (such as the UK, Switzerland, or Norway) do not count.": [
+    "yes",
+    "no"
+   ],
+   "How much grant funding does the application ask for?": [
+    "under_50k",
+    "50k_or_more",
+    "other"
+   ]
+  }
+ },
+ {
+  "request": "tag these user interviews by what people struggle with",
+  "expected": "whole",
+  "got": "refused",
+  "says": "Error: no fixed set of answers fits this: No fixed set of struggle categories is given to tag the interviews with.\nFor an answer in words, use `decflow ask`."
+ },
+ {
+  "request": "flag calls where the agent promised something we cannot deliver",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Did the agent make a concrete promise or commitment to the caller (such as guaranteeing a specific action, outcome, refund, feature, or deadline)? Vague offers to look into an issue or polite acknowledgments do not count.": [
+    "yes",
+    "no"
+   ],
+   "Did the agent promise something that cannot be delivered—for example, something stated as unavailable, unsupported, impossible, or outside policy and normal capabilities? Standard, routine commitments do not count.": [
+    "yes",
+    "no"
+   ]
+  }
+ },
+ {
+  "request": "are these invoices ok to pay?",
+  "expected": "whole",
+  "got": "part",
+  "says": "# Note: Cannot verify line-item arithmetic or cross-check invoices against purchase orders, contracts, or duplicate invoice history.",
+  "questions": {
+   "Does the invoice clearly show the vendor name, invoice number, invoice date, total amount due, and payment details? Mark no if any of these are missing or illegible.": [
+    "yes",
+    "no"
+   ],
+   "Are there visible signs of fraud, tampering, or unusual payment requests (such as requests for gift cards, cryptocurrency, urgent bank account changes, or mismatched vendor details)? Mark no for normal business invoices.": [
+    "yes",
+    "no"
+   ],
+   "Based only on the invoice itself, is it okay to pay?": [
+    "ok_to_pay",
+    "needs_review",
+    "do_not_pay"
+   ]
+  }
+ },
+ {
+  "request": "find the papers I should include in a systematic review on sleep and memory in adults",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Does the paper examine sleep, such as sleep duration, quality, stages, deprivation, naps, or sleep disorders? Mentioning sleep only briefly in the background does not count.": [
+    "yes",
+    "no"
+   ],
+   "Does the paper examine memory, such as encoding, consolidation, recall, recognition, working memory, or long-term memory? General cognitive function without a memory measure does not count.": [
+    "yes",
+    "no"
+   ],
+   "Does the study include human adult participants (aged 18 or older)? Studies exclusively on children, adolescents, or non-human animals do not count.": [
+    "yes",
+    "no"
+   ],
+   "Is this an original empirical research paper? Reviews, meta-analyses, editorials, commentaries, letters, and study protocols do not count.": [
+    "yes",
+    "no"
+   ]
+  }
+ },
+ {
+  "request": "look at the security camera clips and tell me when something odd is going on",
+  "expected": "whole",
+  "got": "whole",
+  "says": "",
+  "questions": {
+   "Does this clip show anything unusual, suspicious, or abnormal? Count forced entry, tampering, loitering, people in restricted areas, unattended objects, unexpected vehicles, accidents, fire, or smoke. Do not count normal foot or vehicle traffic, pets, shadows, weather, or routine activity.": [
+    "yes",
+    "no"
+   ],
+   "If something unusual is visible, which category best describes it?": [
+    "intrusion",
+    "suspicious_behavior",
+    "hazard",
+    "other",
+    "none"
+   ]
+  }
+ },
+ {
+  "request": "read the exit interviews, tell me the main reason each person left and write a summary for the board",
+  "expected": "part",
+  "got": "part",
+  "says": "# Left out writing a summary for the board because it requires free-form writing across items.",
+  "questions": {
+   "What is the main reason the person left? Choose the reason they emphasize most, not a minor complaint.": [
+    "compensation",
+    "career_growth",
+    "management",
+    "culture",
+    "work_life_balance",
+    "relocation",
+    "personal",
+    "other"
+   ]
+  }
+ },
+ {
+  "request": "triage these bug reports and suggest a fix for each",
+  "expected": "part",
+  "got": "part",
+  "says": "# Left out: suggesting a fix for each bug report, because it requires writing free text.",
+  "questions": {
+   "Does the report describe a concrete software bug with enough detail to investigate? Feature requests, general complaints, or reports with no clear symptom do not count.": [
+    "yes",
+    "no"
+   ],
+   "How severe is the reported issue?": [
+    "critical",
+    "high",
+    "medium",
+    "low",
+    "other"
+   ],
+   "Which part of the product is most affected?": [
+    "frontend",
+    "backend",
+    "performance",
+    "other"
+   ]
+  }
+ },
+ {
+  "request": "sort the expense receipts by category and add up the total",
+  "expected": "part",
+  "got": "part",
+  "says": "# Cannot add up the total across receipts or extract exact amounts; arithmetic and free-text extraction have no fixed set of answers.",
+  "questions": {
+   "Which expense category best describes the receipt?": [
+    "meals",
+    "travel",
+    "supplies",
+    "software",
+    "other"
+   ]
+  }
+ },
+ {
+  "request": "rate these essays and write feedback for the students",
+  "expected": "part",
+  "got": "part",
+  "says": "# Left out writing feedback for the students because it requires free-text generation.",
+  "questions": {
+   "What is the overall quality of the essay? Judge the essay as a whole, not a single sentence.": [
+    "excellent",
+    "good",
+    "fair",
+    "poor"
+   ],
+   "Does the essay state a clear main argument or thesis? A broad topic mention without a specific claim is not enough.": [
+    "yes",
+    "no"
+   ],
+   "How well is the essay organized into a logical flow with transitions?": [
+    "clear",
+    "somewhat_clear",
+    "disorganized"
+   ],
+   "How frequent are grammar, spelling, and punctuation errors?": [
+    "minimal_errors",
+    "some_errors",
+    "frequent_errors"
+   ]
+  }
+ },
+ {
+  "request": "classify these complaints and extract the order number from each",
+  "expected": "part",
+  "got": "part",
+  "says": "# Left out extracting the order number because it is free-text extraction with no fixed set of answers.",
+  "questions": {
+   "What is the main topic of the complaint? Choose the primary issue raised by the customer.": [
+    "billing",
+    "shipping",
+    "product_quality",
+    "customer_service",
+    "account",
+    "other"
+   ]
+  }
+ },
+ {
+  "request": "write a press release about our new office",
+  "expected": "refused",
+  "got": "refused",
+  "says": "Error: no fixed set of answers fits this: Writing a press release is a free-form generation task with no fixed set of answers.\nFor an answer in words, use `decflow ask`."
+ },
+ {
+  "request": "translate these letters into French",
+  "expected": "refused",
+  "got": "refused",
+  "says": "Error: no fixed set of answers fits this: translating text into French requires generating free text and has no fixed set of answers.\nFor an answer in words, use `decflow ask`."
+ },
+ {
+  "request": "what was our revenue growth last quarter?",
+  "expected": "refused",
+  "got": "refused",
+  "says": "Error: no fixed set of answers fits this: Requires arithmetic and comparing revenue across periods, which cannot be answered with a fixed set of labels per item.\nFor an answer in words, use `decflow ask`."
+ },
+ {
+  "request": "summarise this report in three bullets",
+  "expected": "refused",
+  "got": "refused",
+  "says": "Error: no fixed set of answers fits this: Summarising a report in three bullets requires generating free text with no fixed set of answers.\nFor an answer in words, use `decflow ask`."
+ },
+ {
+  "request": "come up with ten names for a coffee brand",
+  "expected": "refused",
+  "got": "refused",
+  "says": "Error: no fixed set of answers fits this: The request asks for open-ended text generation (brainstorming names), which has no fixed set of answers.\nFor an answer in words, use `decflow ask`."
+ }
+]

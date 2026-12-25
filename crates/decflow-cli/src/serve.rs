@@ -1,12 +1,14 @@
-use anyhow::{anyhow, Result};
-use decflow_core::{
-    parse_pack, replay_router, replay_router_with_hooks, HookChain, HookContext, HookPolicyPack,
-    HookSpec, HookVerdict, ProviderError, SessionStore,
+use crate::config_cli::{apply_setting, current_workspace, get_config_value, load_resolved};
+use crate::filter_cli::answer_all;
+use crate::{
+    build_schema, build_status, exec_decide, exec_replay, exec_route, exec_run, exec_static,
+    load_hooks_file, PackInput, RouteArgs, StaticArgs, Vcr,
 };
-use decflow_providers::{CompositeHookHandler, HostRpcCallback, JsonlSessionStore, VcrMode};
+use anyhow::{anyhow, Result};
+use decflow_core::{ConfigOverrides, HookContext, HookSpec, HookVerdict, ProviderError};
+use decflow_providers::HostRpcCallback;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -14,41 +16,29 @@ use std::sync::{
     Arc, Mutex,
 };
 
-/// Run `decflow serve` over stdio JSON-RPC 2.0 with **bidirectional `decflow/hook` callbacks**!
-/// When a hook uses `backend = { type = "host_rpc" }`, `decflow` sends a JSON-RPC request
-/// to the parent coding agent / IDE and waits for its `HookVerdict` reply on stdin.
-pub fn serve_stdio<FDec, FCas, FDag, FRou, FRun>(
-    default_hooks: Vec<HookSpec>,
-    default_vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
-    status_fn: impl Fn() -> Value,
-    schema_fn: impl Fn() -> Value,
-    exec_decide_fn: FDec,
-    exec_cascade_fn: FCas,
-    exec_dag_fn: FDag,
-    exec_route_fn: FRou,
-    exec_run_fn: FRun,
-) -> Result<()>
-where
-    FDec: Fn(&str, &str, BTreeMap<String, String>, &str, Option<String>, VcrMode, PathBuf) -> Result<Value>,
-    FCas: Fn(&Path, &str, Option<String>, bool, VcrMode, PathBuf, bool) -> Result<Value>,
-    FDag: Fn(&Path, &str, Option<String>, bool, VcrMode, PathBuf, bool) -> Result<Value>,
-    FRou: Fn(
-        &Path,
-        &str,
-        Option<String>,
-        bool,
-        Option<String>,
-        Option<String>,
-        bool,
-        Vec<HookSpec>,
-        Option<HostRpcCallback>,
-        VcrMode,
-        PathBuf,
-        bool,
-    ) -> Result<Value>,
-    FRun: Fn(&Path, &str, Option<String>, bool) -> Result<Value>,
-{
+/// What an MCP client such as Claude or Cursor sees.
+fn mcp_tool() -> Value {
+    let list = |of: &str| json!({"type": "array", "items": {"type": "string"}, "description": of});
+    json!({
+        "name": "label",
+        "description": "Ask one question about many texts or files (text, PDF, picture, sound, video), each on its own, and get a label for each. Fast and cheap: use it to sort, filter or check a pile instead of reading it yourself. Not for writing or summing up.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "One thing per question. Say what counts as yes."},
+                "labels": {"type": "string", "description": "Comma-separated, a meaning after =, for example `billing=charges and invoices,support,other`. Leave out for yes or no."},
+                "texts": list("Texts to judge."),
+                "files": list("Paths of files to judge."),
+            },
+            "required": ["question"],
+        },
+        "annotations": {"readOnlyHint": true},
+    })
+}
+
+/// Run `decflow serve` over stdio JSON-RPC 2.0. It is also an MCP server with one tool. A `host_rpc` hook sends the host a
+/// `decflow/hook` request and waits for its `HookVerdict` reply on stdin.
+pub fn serve_stdio(default_hooks: Vec<HookSpec>, vcr: Vcr) -> Result<()> {
     let reader = Arc::new(Mutex::new(io::stdin()));
     let writer = Arc::new(Mutex::new(io::stdout()));
     let hook_seq = Arc::new(AtomicU64::new(1));
@@ -124,117 +114,101 @@ where
                 continue;
             }
         };
+        if req["method"].as_str().is_some_and(|m| m.starts_with("notifications/")) {
+            continue;
+        }
         let id = req.get("id").cloned().unwrap_or(Value::Null);
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or(json!({}));
 
+        let text = |key: &str| params.get(key).and_then(|v| v.as_str());
+        let flag = |key: &str| params.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+        let input = || PackInput {
+            pack: PathBuf::from(text("pack").unwrap_or("")),
+            inputs: vec![text("input").unwrap_or("").to_string()],
+            attest: Vec::new(),
+        };
+
         // `?` inside a method ends that request with an error reply, not the server.
         let result: Result<Value> = (|| match method {
             "initialize" => Ok(json!({
-                "protocolVersion": "2026-01",
+                "protocolVersion": text("protocolVersion").unwrap_or("2026-01"),
                 "serverInfo": {"name": "decflow", "version": env!("CARGO_PKG_VERSION")},
                 "capabilities": {
+                    "tools": {},
                     "methods": ["status", "decide", "cascade", "dag", "route", "replay", "run", "schema", "config/resolve", "config/get", "config/set"],
                     "bidirectional_hooks": ["decflow/hook"]
                 },
             })),
-            "status" => Ok(status_fn()),
-            "schema" => Ok(schema_fn()),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": [mcp_tool()]})),
+            "tools/call" => {
+                let args = &params["arguments"];
+                let list = |key: &str| serde_json::from_value(args[key].clone()).unwrap_or_default();
+                let labels = args["labels"].as_str().map(str::to_string);
+                let question = args["question"].as_str().unwrap_or("").to_string();
+                let (text, failed) = match answer_all(question, labels, list("texts"), list("files")) {
+                    Ok(lines) => (lines, false),
+                    Err(e) => (format!("{e:#}"), true),
+                };
+                Ok(json!({"content": [{"type": "text", "text": text}], "isError": failed}))
+            }
+            "status" => Ok(build_status()),
+            "schema" => Ok(build_schema()),
             "config/resolve" => {
-                let (_, _, res) = crate::config_cli::load_resolved(&decflow_core::ConfigOverrides::default())?;
+                let (_, _, res) = load_resolved(&ConfigOverrides::default())?;
                 Ok(serde_json::to_value(res)?)
             }
             "config/get" => {
-                let key = params.get("key").and_then(|v| v.as_str()).unwrap_or("");
-                let (_, _, res) = crate::config_cli::load_resolved(&decflow_core::ConfigOverrides::default())?;
-                crate::config_cli::get_config_value(&res, key)
+                let (_, _, res) = load_resolved(&ConfigOverrides::default())?;
+                get_config_value(&res, text("key").unwrap_or(""))
             }
             "config/set" => {
-                let key = params.get("key").and_then(|v| v.as_str()).unwrap_or("");
-                let value = params.get("value").and_then(|v| v.as_str()).unwrap_or("");
-                let per_ws = params.get("workspace").and_then(|v| v.as_bool()).unwrap_or(false);
-                let (store, mut settings, _) = crate::config_cli::load_resolved(&decflow_core::ConfigOverrides::default())?;
-                let ws = crate::config_cli::current_workspace();
-                crate::config_cli::apply_setting(&mut settings, &ws, per_ws, key, value)?;
+                let (key, value) = (text("key").unwrap_or(""), text("value").unwrap_or(""));
+                let per_ws = flag("workspace");
+                let (store, mut settings, _) = load_resolved(&ConfigOverrides::default())?;
+                apply_setting(&mut settings, &current_workspace(), per_ws, key, value)?;
                 store.save_settings(&settings).map_err(|e| anyhow!(e))?;
                 Ok(json!({"ok": true, "key": key, "value": value, "workspace": per_ws}))
             }
             "decide" => {
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let question = params.get("question").and_then(|v| v.as_str()).unwrap_or("");
-                let model = params.get("model").and_then(|v| v.as_str()).unwrap_or("gemini-decision-2");
                 let opts: BTreeMap<String, String> = params
                     .get("options")
                     .cloned()
                     .ok_or_else(|| anyhow!("missing 'options'"))
                     .and_then(|v| serde_json::from_value(v).map_err(|e| anyhow!(e)))?;
-                exec_decide_fn(input, question, opts, model, None, default_vcr_mode, vcr_dir.clone())
+                let model = text("model").unwrap_or("gemini-decision-2");
+                exec_decide(input().inputs, text("question").unwrap_or(""), opts, model, None, &vcr)
             }
-            "cascade" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_cascade_fn(&pack, input, None, verbose, default_vcr_mode, vcr_dir.clone(), false)
-            }
-            "dag" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_dag_fn(&pack, input, None, verbose, default_vcr_mode, vcr_dir.clone(), false)
-            }
+            "cascade" | "dag" => exec_static(method, StaticArgs {
+                input: input(),
+                frontier: Default::default(),
+                session: None,
+                vcr: vcr.clone(),
+                progress: false,
+                verbose: flag("verbose"),
+            }),
             "route" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let goal = params.get("goal").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let allow_mut = params.get("allow_mutating").and_then(|v| v.as_bool()).unwrap_or(false);
-                let resume = params.get("resume").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                let mut merged_hooks = default_hooks.clone();
-                if let Some(hp) = params.get("hooks").and_then(|v| v.as_str()) {
-                    let raw = fs::read_to_string(hp)?;
-                    let ext = Path::new(hp).extension().and_then(|e| e.to_str()).unwrap_or("toml");
-                    let pol: HookPolicyPack = parse_pack(&raw, ext).map_err(|e| anyhow!(e))?;
-                    merged_hooks.extend(pol.hooks);
+                let mut hooks = default_hooks.clone();
+                if let Some(path) = text("hooks") {
+                    hooks.extend(load_hooks_file(Path::new(path))?);
                 }
-                exec_route_fn(
-                    &pack,
-                    input,
-                    goal,
-                    allow_mut,
-                    None,
-                    resume,
-                    verbose,
-                    merged_hooks,
-                    Some(Arc::clone(&rpc_cb)),
-                    default_vcr_mode,
-                    vcr_dir.clone(),
-                    false,
-                )
+                let args = RouteArgs {
+                    input: input(),
+                    goal: text("goal").map(str::to_string),
+                    allow_mutating: flag("allow_mutating"),
+                    resume: text("resume").map(str::to_string),
+                    vcr: vcr.clone(),
+                    verbose: flag("verbose"),
+                    ..Default::default()
+                };
+                exec_route(args, hooks, Some(Arc::clone(&rpc_cb)))
             }
             "replay" => {
-                let sid = params.get("session_id").and_then(|v| v.as_str()).unwrap_or("");
-                let pack = params.get("pack").and_then(|v| v.as_str()).unwrap_or("replayed");
-                let store = JsonlSessionStore::open(sid).map_err(|e| anyhow!(e))?;
-                let events = store.load_all().map_err(|e| anyhow!(e))?;
-                if let Some(hp) = params.get("hooks").and_then(|v| v.as_str()) {
-                    let raw = fs::read_to_string(hp)?;
-                    let ext = Path::new(hp).extension().and_then(|e| e.to_str()).unwrap_or("toml");
-                    let pol: HookPolicyPack = parse_pack(&raw, ext).map_err(|e| anyhow!(e))?;
-                    let chain = HookChain::new(pol.hooks);
-                    let handler = CompositeHookHandler::new()
-                        .with_base_dir(Path::new(hp).parent().unwrap_or_else(|| Path::new(".")));
-                    let rep = replay_router_with_hooks(pack, &events, &chain, &handler);
-                    Ok(json!({"session_id": sid, "replayed": true, "shadow": true, "report": rep}))
-                } else {
-                    Ok(json!({"session_id": sid, "replayed": true, "events": events.len(), "result": replay_router(pack, &events)}))
-                }
+                let pack = text("pack").unwrap_or("replayed");
+                exec_replay(text("session_id").unwrap_or(""), pack, text("hooks").map(Path::new))
             }
-            "run" => {
-                let pack = PathBuf::from(params.get("pack").and_then(|v| v.as_str()).unwrap_or(""));
-                let input = params.get("input").and_then(|v| v.as_str()).unwrap_or("");
-                let verbose = params.get("verbose").and_then(|v| v.as_bool()).unwrap_or(false);
-                exec_run_fn(&pack, input, None, verbose)
-            }
+            "run" => exec_run(input(), None, flag("verbose")),
             other => Err(anyhow!("unknown method '{other}'")),
         })();
 

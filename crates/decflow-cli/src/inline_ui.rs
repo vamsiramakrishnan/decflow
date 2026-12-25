@@ -28,7 +28,7 @@ impl Drop for RawGuard {
     }
 }
 
-/// Shell-first inline line editor (NO alternate screen, preserves scrollback!):
+/// Inline line editor. It stays out of the alternate screen, so scrollback is kept.
 /// - Up/Down history recall
 /// - Left/Right cursor editing & Backspace/Delete
 /// - Tab completion for slash commands (`/config`, `/mcp`, ...)
@@ -56,9 +56,10 @@ pub fn read_prompt_line(
     let mut saved_draft: Vec<char> = Vec::new();
 
     let _raw = RawGuard::enter()?;
-    render_prompt_line(&mut out, prompt, &buf, cur)?;
 
     loop {
+        // Redraw before each event, so a key only has to change `buf` and `cur`.
+        render_prompt_line(&mut out, prompt, &buf, cur)?;
         if let Event::Key(KeyEvent { code, modifiers, .. }) = event::read()? {
             match (code, modifiers) {
                 (KeyCode::Enter, _) => {
@@ -75,7 +76,6 @@ pub fn read_prompt_line(
                     }
                     buf.clear();
                     cur = 0;
-                    render_prompt_line(&mut out, prompt, &buf, cur)?;
                 }
                 (KeyCode::Char('d'), KeyModifiers::CONTROL) => {
                     if buf.is_empty() {
@@ -84,39 +84,17 @@ pub fn read_prompt_line(
                         return Ok(None);
                     }
                 }
-                (KeyCode::Backspace, _) => {
-                    if cur > 0 {
-                        cur -= 1;
-                        buf.remove(cur);
-                        render_prompt_line(&mut out, prompt, &buf, cur)?;
-                    }
+                (KeyCode::Backspace, _) if cur > 0 => {
+                    cur -= 1;
+                    buf.remove(cur);
                 }
-                (KeyCode::Delete, _) => {
-                    if cur < buf.len() {
-                        buf.remove(cur);
-                        render_prompt_line(&mut out, prompt, &buf, cur)?;
-                    }
+                (KeyCode::Delete, _) if cur < buf.len() => {
+                    buf.remove(cur);
                 }
-                (KeyCode::Left, _) => {
-                    if cur > 0 {
-                        cur -= 1;
-                        render_prompt_line(&mut out, prompt, &buf, cur)?;
-                    }
-                }
-                (KeyCode::Right, _) => {
-                    if cur < buf.len() {
-                        cur += 1;
-                        render_prompt_line(&mut out, prompt, &buf, cur)?;
-                    }
-                }
-                (KeyCode::Home, _) | (KeyCode::Char('a'), KeyModifiers::CONTROL) => {
-                    cur = 0;
-                    render_prompt_line(&mut out, prompt, &buf, cur)?;
-                }
-                (KeyCode::End, _) | (KeyCode::Char('e'), KeyModifiers::CONTROL) => {
-                    cur = buf.len();
-                    render_prompt_line(&mut out, prompt, &buf, cur)?;
-                }
+                (KeyCode::Left, _) => cur = cur.saturating_sub(1),
+                (KeyCode::Right, _) => cur = (cur + 1).min(buf.len()),
+                (KeyCode::Home, _) | (KeyCode::Char('a'), KeyModifiers::CONTROL) => cur = 0,
+                (KeyCode::End, _) | (KeyCode::Char('e'), KeyModifiers::CONTROL) => cur = buf.len(),
                 (KeyCode::Up, _) => {
                     if !history.is_empty() {
                         let next = match hist_idx {
@@ -130,7 +108,6 @@ pub fn read_prompt_line(
                         hist_idx = Some(next);
                         buf = history[next].chars().collect();
                         cur = buf.len();
-                        render_prompt_line(&mut out, prompt, &buf, cur)?;
                     }
                 }
                 (KeyCode::Down, _) => {
@@ -143,7 +120,6 @@ pub fn read_prompt_line(
                             buf = saved_draft.clone();
                         }
                         cur = buf.len();
-                        render_prompt_line(&mut out, prompt, &buf, cur)?;
                     }
                 }
                 (KeyCode::Tab, _) => {
@@ -157,21 +133,18 @@ pub fn read_prompt_line(
                             buf = matches[0].chars().collect();
                             buf.push(' ');
                             cur = buf.len();
-                            render_prompt_line(&mut out, prompt, &buf, cur)?;
                         } else if matches.len() > 1 {
                             write!(out, "\r\n  ")?;
                             for m in &matches {
                                 write!(out, "{m}  ")?;
                             }
                             write!(out, "\r\n")?;
-                            render_prompt_line(&mut out, prompt, &buf, cur)?;
                         }
                     }
                 }
                 (KeyCode::Char(c), m) if !m.contains(KeyModifiers::CONTROL) && !m.contains(KeyModifiers::ALT) => {
                     buf.insert(cur, c);
                     cur += 1;
-                    render_prompt_line(&mut out, prompt, &buf, cur)?;
                 }
                 _ => {}
             }
@@ -282,21 +255,14 @@ pub fn inline_multi_select(
     if items.is_empty() {
         return Ok(Some(vec![]));
     }
+    let chosen = |on: &[bool]| (0..on.len()).filter(|&i| on[i]).collect::<Vec<usize>>();
     if !is_interactive_tty() {
-        return Ok(Some(
-            defaults
-                .iter()
-                .enumerate()
-                .filter_map(|(i, &d)| if d { Some(i) } else { None })
-                .collect(),
-        ));
+        return Ok(Some(chosen(defaults)));
     }
 
     let mut out = io::stdout();
     let mut sel = 0usize;
-    let mut checked: Vec<bool> = (0..items.len())
-        .map(|i| defaults.get(i).copied().unwrap_or(true))
-        .collect();
+    let mut checked = defaults.to_vec();
     let total_lines = (items.len() + 1) as u16;
     let _raw = RawGuard::enter()?;
 
@@ -339,11 +305,7 @@ pub fn inline_multi_select(
                     draw(&mut out, sel, &checked, false)?;
                 }
                 (KeyCode::Enter, _) => {
-                    let chosen: Vec<usize> = checked
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, &c)| if c { Some(i) } else { None })
-                        .collect();
+                    let chosen = chosen(&checked);
                     clear_inline_block(&mut out, total_lines)?;
                     write!(out, "✓ {title}: {} selected\r\n", chosen.len())?;
                     out.flush()?;

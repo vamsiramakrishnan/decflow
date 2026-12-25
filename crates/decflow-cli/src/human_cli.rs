@@ -1,21 +1,21 @@
 use crate::config_cli::{
     format_status_line, interactive_a2a, interactive_acp, interactive_config, interactive_effort,
-    interactive_hooks, interactive_mcp, interactive_model, interactive_profile, load_resolved,
+    interactive_hooks, interactive_mcp, interactive_model, interactive_profile, key_badge, load_resolved,
 };
 use crate::inline_ui::{print_status_banner, read_prompt_line};
-use anyhow::{anyhow, Context, Result};
+use crate::{links, work, Vcr};
+use anyhow::{anyhow, bail, Context, Result};
 use decflow_core::{
-    build_pack_from_registries, parse_pack, run_router_ctx, ConfigOverrides, EvidenceItem,
-    FrontierProvider, FrontierRequest, HookChain, HookContext, HookPolicyPack, HookSpec,
-    HookVerdict, NodeLoader, ProvenanceLedger, RouterPack, RuntimeContext, SessionRecorder,
+    run_router_ctx, ConfigOverrides, EvidenceItem,
+    FrontierProvider, FrontierRequest, HookChain, HookContext, HookSpec,
+    HookVerdict, Media, Input, NodeRef, ProvenanceLedger, ResolvedConfig, RouterPack, RuntimeContext, SessionRecorder,
 };
 use decflow_providers::{
     CompositeExecutor, CompositeHookHandler, HostRpcCallback, JsonlSessionStore,
-    MultiFrontierProvider, VcrMode, VcrProvider,
+    MultiFrontierProvider,
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
 use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -57,22 +57,20 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
             items.push(EvidenceItem::new("stdin", buf));
             continue;
         }
+        if links::is_link(target) {
+            items.push(links::read(target)?);
+            continue;
+        }
         let is_path = !target.contains('\n') && !target.contains('\0') && target.len() <= 4096 && {
             Path::new(target).exists()
         };
         if is_path {
             let p = Path::new(target);
             if p.is_file() {
-                let text = fs::read_to_string(p)
-                    .with_context(|| format!("reading file {}", p.display()))?;
                 if idx == 0 {
                     primary_id = p.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_string();
                 }
-                let src = format!(
-                    "file:{}",
-                    p.file_name().and_then(|s| s.to_str()).unwrap_or(target)
-                );
-                items.push(EvidenceItem::new(src, text));
+                items.push(read_file(p)?);
             } else if p.is_dir() {
                 if idx == 0 {
                     primary_id = p.file_name().and_then(|s| s.to_str()).unwrap_or("dir").to_string();
@@ -87,6 +85,19 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
         }
     }
     Ok((primary_id, items))
+}
+
+/// A file as text or, going by its extension, as a picture, PDF, sound or video.
+pub fn read_file(p: &Path) -> Result<EvidenceItem> {
+    if let Some(url) = p.to_str().filter(|p| links::is_link(p)) {
+        return links::read(url);
+    }
+    let bytes = fs::read(p).with_context(|| format!("reading file {}", p.display()))?;
+    let source = format!("file:{}", p.file_name().and_then(|s| s.to_str()).unwrap_or("file"));
+    Ok(match p.extension().and_then(|e| e.to_str()).and_then(Media::mime_for_extension) {
+        Some(mime) => EvidenceItem::new(source, if mime.starts_with("image/") { "(picture)" } else { "(file)" }).with_images(vec![Media::from_bytes(mime, &bytes)]),
+        None => EvidenceItem::new(source, String::from_utf8(bytes).with_context(|| format!("{} is not text. Save Office files as PDF", p.display()))?),
+    })
 }
 
 fn collect_dir_evidence(root: &Path, dir: &Path, out: &mut Vec<EvidenceItem>) -> Result<()> {
@@ -129,43 +140,40 @@ pub fn parse_attestations(pairs: &[String]) -> Result<BTreeMap<String, String>> 
     Ok(map)
 }
 
-/// Direct zero-pack prompt command (`decflow ask`) supporting ANY configured LLM backend
-/// (Gemini, OpenAI/OpenRouter/vLLM/Ollama, Anthropic Claude) with clean human output.
-#[allow(clippy::too_many_arguments)]
-pub fn exec_ask(
-    prompt: &str,
-    inputs: &[String],
-    model: &str,
-    provider_opt: Option<String>,
-    base_url: Option<String>,
-    auth_env: Option<String>,
-    thinking_level: Option<String>,
-    vcr_mode: VcrMode,
-    vcr_dir: PathBuf,
-    as_json: bool,
-) -> Result<()> {
-    let mut full_input = prompt.to_string();
+fn frontier_provider(res: &ResolvedConfig) -> MultiFrontierProvider {
+    MultiFrontierProvider::from_env().with_defaults(
+        Some(res.frontier_provider.value.clone()),
+        res.frontier_url.value.clone(),
+        res.frontier_auth_env.value.clone(),
+    )
+}
+
+pub fn frontier_request(res: &ResolvedConfig, input: Input) -> FrontierRequest {
+    FrontierRequest {
+        model: res.frontier_model.value.clone(),
+        input,
+        thinking_level: Some(res.thinking_level.value.clone()),
+        provider: Some(res.frontier_provider.value.clone()),
+        base_url: res.frontier_url.value.clone(),
+        auth_env: res.frontier_auth_env.value.clone(),
+    }
+}
+
+/// `decflow ask`: one prompt to the configured LLM, with no pack.
+pub fn exec_ask(prompt: &str, inputs: &[String], res: &ResolvedConfig, vcr: &Vcr, as_json: bool) -> Result<()> {
+    let mut full_input = Input::from(prompt);
     if !inputs.is_empty() || !io::stdin().is_terminal() {
         if let Ok((_, items)) = load_inputs(inputs) {
             let mut ledger = ProvenanceLedger::new();
             for item in items {
                 ledger.add_evidence(item);
             }
-            full_input = format!("{prompt}\n\n{}", ledger.render_for_model());
+            full_input.push_text("\n\n");
+            full_input.append(ledger.render_input());
         }
     }
-    let inner = MultiFrontierProvider::from_env().with_defaults(provider_opt.clone(), base_url.clone(), auth_env.clone());
-    let prov = VcrProvider::new(inner, vcr_dir, vcr_mode);
-    let resp = prov
-        .generate(&FrontierRequest {
-            model: model.to_string(),
-            input: full_input,
-            thinking_level,
-            provider: provider_opt,
-            base_url,
-            auth_env,
-        })
-        .map_err(|e| anyhow!(e))?;
+    let prov = vcr.wrap(frontier_provider(res));
+    let resp = prov.generate(&frontier_request(res, full_input)).map_err(|e| anyhow!(e))?;
 
     if as_json {
         println!(
@@ -190,19 +198,17 @@ pub fn exec_ask(
     Ok(())
 }
 
-/// Interactive `fx`-style shell-first harness REPL (`decflow` on TTY or `decflow chat`):
-/// - Inline arrow-key pickers & line editor with history + Tab completion (no alt-screen!)
-/// - Live layered config reloading after `/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`
-/// - Synthesizes a live `RouterPack` automatically from registered MCP/A2A/ACP tools when no `--pack` is given
-/// - Interactive TTY approval prompts for `host_rpc` hooks.
-#[allow(clippy::too_many_arguments)]
+/// The interactive shell (`decflow` on a TTY, or `decflow chat`). Config is reloaded on every
+/// turn, so slash commands take effect at once. Without `--pack`, the registered MCP, A2A and
+/// ACP tools make up the router pack.
 pub fn exec_chat(
     pack_path: Option<&Path>,
     hooks_path: Option<&Path>,
     flags: ConfigOverrides,
     session_opt: Option<String>,
-    node_loader: &dyn NodeLoader,
 ) -> Result<()> {
+    let pack_dir = pack_path.and_then(|p| p.parent()).unwrap_or_else(|| Path::new("."));
+    let node_loader = crate::FsNodeLoader { base_dir: pack_dir.to_path_buf() };
     let sid = session_opt.unwrap_or_else(JsonlSessionStore::new_session_id);
     let mut store = JsonlSessionStore::open(&sid).map_err(|e| anyhow!(e))?;
     let mut rec = SessionRecorder::new(&sid, &mut store).map_err(|e| anyhow!(e))?;
@@ -211,12 +217,10 @@ pub fn exec_chat(
     let mut history: Vec<String> = Vec::new();
 
     let (cfg_store, _, initial_res) = load_resolved(&flags)?;
-    let explicit_pack: Option<RouterPack> = if let Some(pp) = pack_path {
-        let raw = fs::read_to_string(pp).with_context(|| format!("reading pack {}", pp.display()))?;
-        let ext = pp.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-        Some(parse_pack(&raw, ext).map_err(|e| anyhow!(e))?)
-    } else {
-        None
+    let explicit_pack = match pack_path.map(crate::load_pack).transpose()? {
+        Some(NodeRef::Router(p)) => Some(p),
+        Some(_) => bail!("chat needs a router pack"),
+        None => None,
     };
 
     // Interactive TTY callback for `host_rpc` hooks inside the shell.
@@ -274,58 +278,33 @@ pub fn exec_chat(
             println!("  /quit                 Exit shell");
             continue;
         }
-        if msg == "/config" {
-            if let Err(e) = interactive_config(&cfg_store) { println!("[config error: {e}]"); }
-            if let Ok((_, _, r)) = load_resolved(&flags) { print_status_banner(&format_status_line(&r, &cfg_store)); }
+        let (command, args) = msg.split_once(' ').unwrap_or((msg, ""));
+        let settings_menu = args.is_empty() && matches!(command, "/config" | "/model" | "/effort");
+        let done = match command {
+            "/config" if settings_menu => Some(interactive_config(&cfg_store)),
+            "/model" if settings_menu => Some(interactive_model(&cfg_store)),
+            "/effort" if settings_menu => Some(interactive_effort(&cfg_store)),
+            "/mcp" => Some(interactive_mcp(&cfg_store, args)),
+            "/a2a" => Some(interactive_a2a(&cfg_store, args)),
+            "/acp" => Some(interactive_acp(&cfg_store, args)),
+            "/hooks" => Some(interactive_hooks(&cfg_store, args)),
+            "/profile" => Some(interactive_profile(&cfg_store, args)),
+            _ => None,
+        };
+        if let Some(done) = done {
+            if let Err(e) = done { println!("[{} error: {e}]", &command[1..]); }
+            if settings_menu {
+                if let Ok((_, _, r)) = load_resolved(&flags) { print_status_banner(&format_status_line(&r, &cfg_store)); }
+            }
             continue;
-        }
-        if msg == "/model" {
-            if let Err(e) = interactive_model(&cfg_store) { println!("[model error: {e}]"); }
-            if let Ok((_, _, r)) = load_resolved(&flags) { print_status_banner(&format_status_line(&r, &cfg_store)); }
-            continue;
-        }
-        if msg == "/effort" {
-            if let Err(e) = interactive_effort(&cfg_store) { println!("[effort error: {e}]"); }
-            if let Ok((_, _, r)) = load_resolved(&flags) { print_status_banner(&format_status_line(&r, &cfg_store)); }
-            continue;
-        }
-        if let Some(rest) = msg.strip_prefix("/mcp") {
-            if rest.is_empty() || rest.starts_with(' ') {
-                if let Err(e) = interactive_mcp(&cfg_store, rest) { println!("[mcp error: {e}]"); }
-                continue;
-            }
-        }
-        if let Some(rest) = msg.strip_prefix("/a2a") {
-            if rest.is_empty() || rest.starts_with(' ') {
-                if let Err(e) = interactive_a2a(&cfg_store, rest) { println!("[a2a error: {e}]"); }
-                continue;
-            }
-        }
-        if let Some(rest) = msg.strip_prefix("/acp") {
-            if rest.is_empty() || rest.starts_with(' ') {
-                if let Err(e) = interactive_acp(&cfg_store, rest) { println!("[acp error: {e}]"); }
-                continue;
-            }
-        }
-        if let Some(rest) = msg.strip_prefix("/hooks") {
-            if rest.is_empty() || rest.starts_with(' ') {
-                if let Err(e) = interactive_hooks(&cfg_store, rest) { println!("[hooks error: {e}]"); }
-                continue;
-            }
-        }
-        if let Some(rest) = msg.strip_prefix("/profile") {
-            if rest.is_empty() || rest.starts_with(' ') {
-                if let Err(e) = interactive_profile(&cfg_store, rest) { println!("[profile error: {e}]"); }
-                continue;
-            }
         }
         if msg == "/doctor" {
             let (_, _, r) = load_resolved(&flags)?;
             println!(
                 "  GEMINI_API_KEY={}  OPENAI_API_KEY={}  ANTHROPIC_API_KEY={}",
-                env_set("GEMINI_API_KEY", Some("GOOGLE_API_KEY")),
-                env_set("OPENAI_API_KEY", None),
-                env_set("ANTHROPIC_API_KEY", None),
+                key_badge("GEMINI_API_KEY", Some("GOOGLE_API_KEY")),
+                key_badge("OPENAI_API_KEY", None),
+                key_badge("ANTHROPIC_API_KEY", None),
             );
             println!("  config_home={}  trusted={}", cfg_store.root().display(), r.workspace_trusted);
             for w in &r.warnings { println!("  warning: {w}"); }
@@ -374,13 +353,8 @@ pub fn exec_chat(
             continue;
         }
 
-        // Reload resolved config live so `/model`, `/hooks`, `/mcp`, `/a2a`, `/acp` take effect immediately!
         let (_, _, resolved) = load_resolved(&flags)?;
-        let multi = MultiFrontierProvider::from_env().with_defaults(
-            Some(resolved.frontier_provider.value.clone()),
-            resolved.frontier_url.value.clone(),
-            resolved.frontier_auth_env.value.clone(),
-        );
+        let multi = frontier_provider(&resolved);
         let mcp_reg = cfg_store.load_mcp().unwrap_or_default();
         let ag_reg = cfg_store.load_agents().unwrap_or_default();
         let has_registered_tools = !mcp_reg.servers.is_empty()
@@ -393,7 +367,7 @@ pub fn exec_chat(
             }
             Some(p)
         } else if has_registered_tools {
-            Some(build_pack_from_registries(&resolved, &mcp_reg, &ag_reg))
+            Some(work::connected(&resolved))
         } else {
             None
         };
@@ -406,20 +380,18 @@ pub fn exec_chat(
             .map(|p| p.to_path_buf())
             .or_else(|| resolved.hooks_file.value.as_ref().map(PathBuf::from));
         if let Some(hp) = &active_hooks_path {
-            if let Ok(raw) = fs::read_to_string(hp) {
-                let ext = hp.extension().and_then(|e| e.to_str()).unwrap_or("toml");
-                if let Ok(pol) = parse_pack::<HookPolicyPack>(&raw, ext) {
-                    hook_specs.extend(pol.hooks);
+            match crate::load_hooks_file(hp) {
+                Ok(hooks) => hook_specs.extend(hooks),
+                Err(e) => {
+                    println!("\n[hooks error, nothing was run: {e:#}]\n");
+                    continue;
                 }
             }
         }
         let hook_chain = HookChain::new(hook_specs);
         let exec = CompositeExecutor::new();
-        let hook_base = pack_path
-            .and_then(|p| p.parent())
-            .unwrap_or_else(|| Path::new("."));
         let hook_handler = CompositeHookHandler::new()
-            .with_base_dir(hook_base)
+            .with_base_dir(pack_dir)
             .with_multi_provider(Arc::new(multi.clone()))
             .with_host_rpc(Arc::clone(&tty_cb));
 
@@ -434,7 +406,7 @@ pub fn exec_chat(
                 executor: &exec,
                 hooks: &hook_chain,
                 hook_handler: &hook_handler,
-                node_loader,
+                node_loader: &node_loader,
                 recorder: Some(&mut rec),
                 session_id: sid.clone(),
                 depth: 0,
@@ -454,15 +426,9 @@ pub fn exec_chat(
                 Err(e) => println!("\n[error: {e}]\n"),
             }
         } else {
-            let prompt = format!("{}\n\nUSER: {msg}", ledger.render_for_model());
-            match multi.generate(&FrontierRequest {
-                model: resolved.frontier_model.value.clone(),
-                input: prompt,
-                thinking_level: Some(resolved.thinking_level.value.clone()),
-                provider: Some(resolved.frontier_provider.value.clone()),
-                base_url: resolved.frontier_url.value.clone(),
-                auth_env: resolved.frontier_auth_env.value.clone(),
-            }) {
+            let mut prompt = ledger.render_input();
+            prompt.push_text(&format!("\n\nUSER: {msg}"));
+            match multi.generate(&frontier_request(&resolved, prompt)) {
                 Ok(resp) => {
                     println!("\ndecflow ({})> {}\n", resp.model, resp.text);
                     ledger.add_evidence(EvidenceItem::new_model_derived(format!("assistant:turn_{turn}"), resp.text));
@@ -474,13 +440,7 @@ pub fn exec_chat(
     Ok(())
 }
 
-fn env_set(primary: &str, fallback: Option<&str>) -> &'static str {
-    let ok = env::var(primary).map(|v| !v.trim().is_empty()).unwrap_or(false)
-        || fallback.and_then(|f| env::var(f).ok()).map(|v| !v.trim().is_empty()).unwrap_or(false);
-    if ok { "set" } else { "unset" }
-}
-
-/// Scaffold starter TOML templates (`adk`, `acp`, `llm`, `dag`, `hooks`) in 1 command.
+/// Scaffold a starter TOML template (`adk`, `acp`, `llm`, `dag`, `hooks`).
 pub fn exec_init(template: &str, out_opt: Option<&Path>) -> Result<()> {
     let content = match template.to_ascii_lowercase().as_str() {
         "adk" => r#"name = "adk_router"

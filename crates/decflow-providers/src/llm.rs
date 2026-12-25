@@ -1,5 +1,6 @@
 use crate::gemini::GeminiProvider;
 use decflow_core::{
+    ContentBlock, Media, Input,
     ApiUsage, DecisionProvider, DecisionRequest, DecisionResponse, FrontierProvider,
     FrontierRequest, FrontierResponse, ProviderError,
 };
@@ -7,7 +8,6 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::env;
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Pluggable backend trait for adding any LLM API (OpenAI-compatible, Anthropic, Gemini,
 /// local vLLM/Ollama/LiteLLM, or custom corporate gateways) without hardcoding `gemini-4-helium`.
@@ -210,18 +210,14 @@ impl FrontierBackend for OpenAiCompatBackend {
             .or_else(|| req.model.strip_prefix("local/"))
             .unwrap_or(&req.model);
 
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout_read(Duration::from_secs(120))
-            .build();
-        let mut http_req = agent.post(&url);
+        let mut http_req = crate::http::agent().post(&url);
         if let Some(tok) = api_key {
             http_req = http_req.set("Authorization", &format!("Bearer {tok}"));
         }
 
         let mut body = json!({
             "model": clean_model,
-            "messages": [{ "role": "user", "content": req.input }],
+            "messages": [{ "role": "user", "content": openai_content(&req.input)? }],
         });
         if let Some(level) = &req.thinking_level {
             if matches!(level.as_str(), "low" | "medium" | "high")
@@ -289,16 +285,12 @@ impl FrontierBackend for AnthropicBackend {
             .map_err(|_| ProviderError::Auth(format!("env var '{auth_var}' not set")))?;
         let clean_model = req.model.strip_prefix("anthropic/").unwrap_or(&req.model);
 
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout_read(Duration::from_secs(120))
-            .build();
         let body = json!({
             "model": clean_model,
             "max_tokens": 2048,
-            "messages": [{ "role": "user", "content": req.input }],
+            "messages": [{ "role": "user", "content": anthropic_content(&req.input)? }],
         });
-        let request = agent
+        let request = crate::http::agent()
             .post(&url)
             .set("x-api-key", &api_key)
             .set("anthropic-version", "2023-06-01");
@@ -333,6 +325,35 @@ impl FrontierBackend for AnthropicBackend {
                 .to_string(),
         })
     }
+}
+
+fn content(input: &Input, media: impl Fn(&ContentBlock) -> Option<Value>) -> Result<Value, ProviderError> {
+    let Input::Blocks(blocks) = input else { return Ok(json!(input)) };
+    blocks
+        .iter()
+        .map(|b| match b {
+            ContentBlock::Text { text } => Ok(json!({"type": "text", "text": text})),
+            other => media(other).ok_or_else(|| ProviderError::Protocol("this model does not take sound or video. A Gemini model does".into())),
+        })
+        .collect()
+}
+
+fn openai_content(input: &Input) -> Result<Value, ProviderError> {
+    let url = |m: &Media| format!("data:{};base64,{}", m.mime_type, m.data);
+    content(input, |b| match b {
+        ContentBlock::Image(m) => Some(json!({"type": "image_url", "image_url": {"url": url(m)}})),
+        ContentBlock::Document(m) => Some(json!({"type": "file", "file": {"filename": "file.pdf", "file_data": url(m)}})),
+        _ => None,
+    })
+}
+
+fn anthropic_content(input: &Input) -> Result<Value, ProviderError> {
+    let block = |kind: &str, m: &Media| Some(json!({"type": kind, "source": {"type": "base64", "media_type": m.mime_type, "data": m.data}}));
+    content(input, |b| match b {
+        ContentBlock::Image(m) => block("image", m),
+        ContentBlock::Document(m) => block("document", m),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

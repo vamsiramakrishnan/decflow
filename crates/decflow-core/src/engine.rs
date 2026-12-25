@@ -48,6 +48,7 @@ pub fn run_domain_pack(
     provider: &dyn DecisionProvider,
     oracle: &dyn Fn(&AxisSpec) -> String,
 ) -> Result<EngineResult, ProviderError> {
+    pack.validate().map_err(|e| ProviderError::Protocol(format!("domain pack '{}' {e}", pack.name)))?;
     let policy = &pack.policy;
     let axes: BTreeMap<&str, &AxisSpec> = pack.axes.iter().map(|a| (a.id.as_str(), a)).collect();
 
@@ -154,7 +155,7 @@ pub fn run_domain_pack(
 
         let res = provider.decide(&DecisionRequest {
             model: pack.model.clone(),
-            input: ledger.render_for_model(),
+            input: ledger.render_input(),
             questions,
         })?;
         telemetry.record_decision(&pack.model, &res.usage);

@@ -1,5 +1,9 @@
 use std::collections::BTreeMap;
 
+pub fn round4(x: f64) -> f64 {
+    (x * 10000.0).round() / 10000.0
+}
+
 /// Cardinality-invariant normalized Shannon entropy in `[0.0, 1.0]`.
 /// Allows uniform uncertainty thresholds across 2-, 3-, 5-, or 20-way choice tasks.
 pub fn normalized_entropy(probs: &BTreeMap<String, f64>) -> f64 {

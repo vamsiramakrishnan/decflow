@@ -1,10 +1,9 @@
+use crate::a2a::bearer;
 use crate::pool::{read_rpc_response, StdioMcpPool};
-use crate::process::ManagedRpcChild;
+use crate::process::{command, ManagedRpcChild};
 use decflow_core::{DelegateEnvelope, ProviderError, ToolOutput, ToolSpec};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::env;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 const MCP_VERSION_STATELESS: &str = "2026-07-28";
@@ -26,16 +25,26 @@ pub fn list_mcp_tools(
     }
 }
 
-/// Invoke an MCP tool via `tools/call` over stdio (with optional warm `StdioMcpPool`) or HTTP.
-/// Merges static `mcp_args`, closed-set `envelope.args` slots, and Lane-1/Lane-2 `context`.
-pub fn run_mcp_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
-    run_mcp_tool_pooled(tool, envelope, None)
+/// The `initialize` request of the legacy (`2025-11-25`) handshake.
+pub(crate) fn initialize_request() -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": MCP_VERSION_LEGACY,
+            "capabilities": {},
+            "clientInfo": { "name": "decflow", "version": env!("CARGO_PKG_VERSION") }
+        }
+    })
 }
 
-pub fn run_mcp_tool_pooled(
+/// Invoke an MCP tool via `tools/call` over stdio (warm `StdioMcpPool` unless stateless) or HTTP.
+/// Merges static `mcp_args`, closed-set `envelope.args` slots, and Lane-1/Lane-2 `context`.
+pub fn run_mcp_tool(
     tool: &ToolSpec,
     envelope: &DelegateEnvelope,
-    pool: Option<&StdioMcpPool>,
+    pool: &StdioMcpPool,
 ) -> Result<ToolOutput, ProviderError> {
     let tool_name = tool.mcp_tool.as_deref().unwrap_or(&tool.id);
     let mode = tool.mcp_mode.as_deref().unwrap_or("auto");
@@ -49,10 +58,10 @@ pub fn run_mcp_tool_pooled(
     for (k, v) in &envelope.args {
         args.insert(k.clone(), v.clone());
     }
-    args.insert(
-        "context".to_string(),
-        serde_json::to_value(envelope).unwrap_or(Value::Null),
-    );
+    // A server that lists its arguments may refuse others.
+    if tool.input_schema.is_none() {
+        args.insert("context".to_string(), serde_json::to_value(envelope).unwrap_or(Value::Null));
+    }
     let params = json!({
         "name": tool_name,
         "arguments": Value::Object(args),
@@ -61,8 +70,8 @@ pub fn run_mcp_tool_pooled(
     let res = if let Some(url) = &tool.url {
         mcp_http_rpc(url, "tools/call", params, mode, tool.auth_env.as_deref(), timeout)?
     } else if !tool.cmd.is_empty() {
-        if let (Some(p), true) = (pool, mode != "stateless") {
-            p.call(&tool.cmd, tool.cwd.as_deref(), "tools/call", params, timeout)?
+        if mode != "stateless" {
+            pool.call(&tool.cmd, tool.cwd.as_deref(), "tools/call", params, timeout)?
         } else {
             mcp_stdio_rpc(&tool.cmd, tool.cwd.as_deref(), "tools/call", params, mode, timeout)?
         }
@@ -100,7 +109,7 @@ pub fn run_mcp_tool_pooled(
     if let Some(sc) = res.get("structuredContent") {
         resolved.insert("mcp_structured".into(), sc.clone());
     }
-    Ok(ToolOutput { evidence, resolved })
+    Ok(ToolOutput { evidence, images: Vec::new(), resolved })
 }
 
 fn attach_stateless_meta(params: &mut Value) {
@@ -122,21 +131,13 @@ fn mcp_http_rpc(
     auth_env: Option<&str>,
     timeout: Duration,
 ) -> Result<Value, ProviderError> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(timeout)
-        .timeout_write(Duration::from_secs(30))
-        .build();
-
     let post = |payload: Value, session_id: Option<&str>| -> Result<(Value, Option<String>), ProviderError> {
-        let mut req = agent
+        let mut req = crate::http::agent()
             .post(url)
+            .timeout(timeout)
             .set("Content-Type", "application/json")
             .set("Accept", "application/json, text/event-stream");
-        if let Some(var) = auth_env {
-            let tok = env::var(var).map_err(|_| ProviderError::Auth(format!("env var '{var}' not set")))?;
-            req = req.set("Authorization", &format!("Bearer {tok}"));
-        }
+        req = bearer(req, auth_env)?;
         if let Some(sid) = session_id {
             req = req.set("Mcp-Session-Id", sid);
         }
@@ -177,19 +178,7 @@ fn mcp_http_rpc(
     };
 
     let try_legacy = |p: Value| -> Result<Value, ProviderError> {
-        let (init_resp, sid) = post(
-            json!({
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": MCP_VERSION_LEGACY,
-                    "capabilities": {},
-                    "clientInfo": { "name": "decflow", "version": env!("CARGO_PKG_VERSION") }
-                }
-            }),
-            None,
-        )?;
+        let (init_resp, sid) = post(initialize_request(), None)?;
         if let Some(err) = init_resp.get("error") {
             return Err(ProviderError::Protocol(format!("MCP init error: {err}")));
         }
@@ -222,12 +211,7 @@ fn mcp_stdio_rpc(
     if cmd_args.is_empty() {
         return Err(ProviderError::Tool("mcp".into(), "empty stdio cmd".into()));
     }
-    let mut cmd = Command::new(&cmd_args[0]);
-    cmd.args(&cmd_args[1..]);
-    if let Some(d) = cwd {
-        cmd.current_dir(d);
-    }
-    let mut child = ManagedRpcChild::spawn(cmd, "mcp")?;
+    let mut child = ManagedRpcChild::spawn(command(cmd_args, cwd), "mcp")?;
     let deadline = Instant::now() + timeout;
 
     let result = if mode == "stateless" {
@@ -239,19 +223,7 @@ fn mcp_stdio_rpc(
         read_rpc_response(&child, 1, deadline, "mcp")
     } else {
         let init = child
-            .send_json(
-                &json!({
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": MCP_VERSION_LEGACY,
-                        "capabilities": {},
-                        "clientInfo": { "name": "decflow", "version": env!("CARGO_PKG_VERSION") }
-                    }
-                }),
-                "mcp",
-            )
+            .send_json(&initialize_request(), "mcp")
             .and_then(|_| read_rpc_response(&child, 1, deadline, "mcp"));
         if init.is_ok() {
             let _ = child.send_json(

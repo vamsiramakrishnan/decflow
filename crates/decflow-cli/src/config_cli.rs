@@ -1,8 +1,8 @@
 use crate::inline_ui::{inline_confirm, inline_input, inline_multi_select, inline_select};
 use anyhow::{anyhow, Result};
 use decflow_core::{
-    parse_pack, replay_router_with_hooks, resolve_config, A2aPeerRef, AcpHarnessRef, ConfigOverrides,
-    DecflowSettings, HookChain, HookPolicyPack, McpServerRef, ResolvedConfig, SessionStore,
+    replay_router_with_hooks, resolve_config, A2aPeerRef, AcpHarnessRef, ConfigOverrides,
+    DecflowSettings, HookChain, McpServerRef, ResolvedConfig, SessionStore,
 };
 use decflow_providers::{
     env_config_overrides, fetch_agent_card, list_mcp_tools, CompositeHookHandler, ConfigStore,
@@ -10,7 +10,6 @@ use decflow_providers::{
 };
 use serde_json::{json, Value};
 use std::env;
-use std::fs;
 use std::path::Path;
 
 pub fn current_workspace() -> String {
@@ -29,6 +28,21 @@ pub fn load_resolved(flags: &ConfigOverrides) -> Result<(ConfigStore, DecflowSet
     Ok((store, user, resolved))
 }
 
+/// The full name of a config key given by its short one.
+fn canonical(key: &str) -> &str {
+    match key {
+        "profile" => "active_profile",
+        "provider" => "frontier_provider",
+        "model" => "frontier_model",
+        "url" => "frontier_url",
+        "auth_env" => "frontier_auth_env",
+        "effort" => "thinking_level",
+        "hooks" => "hooks_file",
+        "pack" => "default_pack",
+        other => other,
+    }
+}
+
 pub fn apply_setting(settings: &mut DecflowSettings, workspace: &str, per_workspace: bool, key: &str, val: &str) -> Result<()> {
     let opt_str = |s: &str| {
         if s.eq_ignore_ascii_case("none") || s.eq_ignore_ascii_case("unset") || s.is_empty() {
@@ -44,62 +58,62 @@ pub fn apply_setting(settings: &mut DecflowSettings, workspace: &str, per_worksp
             _ => Err(anyhow!("invalid boolean '{s}' (expected true|false)")),
         }
     };
+    let integer = |s: &str| s.parse::<usize>().map_err(|_| anyhow!("expected integer"));
+    let key = canonical(key);
 
+    // The global settings and a workspace's overrides are two types with these fields in common.
+    macro_rules! set {
+        ($target:expr, $kind:literal) => {
+            match key {
+                "active_profile" => $target.active_profile = opt_str(val),
+                "decision_model" => $target.decision_model = opt_str(val),
+                "frontier_provider" => $target.frontier_provider = opt_str(val),
+                "frontier_model" => $target.frontier_model = opt_str(val),
+                "frontier_url" => $target.frontier_url = opt_str(val),
+                "frontier_auth_env" => $target.frontier_auth_env = opt_str(val),
+                "thinking_level" => $target.thinking_level = opt_str(val),
+                "allow_mutating" => $target.allow_mutating = Some(parse_bool(val)?),
+                "hooks_file" => $target.hooks_file = opt_str(val),
+                "default_pack" => $target.default_pack = opt_str(val),
+                other => return Err(anyhow!(concat!("unknown ", $kind, "config key '{}'"), other)),
+            }
+        };
+    }
     if per_workspace {
-        let ws = settings.workspaces.entry(workspace.to_string()).or_default();
-        match key {
-            "active_profile" | "profile" => ws.active_profile = opt_str(val),
-            "decision_model" => ws.decision_model = opt_str(val),
-            "frontier_provider" | "provider" => ws.frontier_provider = opt_str(val),
-            "frontier_model" | "model" => ws.frontier_model = opt_str(val),
-            "frontier_url" | "url" => ws.frontier_url = opt_str(val),
-            "frontier_auth_env" | "auth_env" => ws.frontier_auth_env = opt_str(val),
-            "thinking_level" | "effort" => ws.thinking_level = opt_str(val),
-            "allow_mutating" => ws.allow_mutating = Some(parse_bool(val)?),
-            "hooks_file" | "hooks" => ws.hooks_file = opt_str(val),
-            "default_pack" | "pack" => ws.default_pack = opt_str(val),
-            other => return Err(anyhow!("unknown workspace config key '{other}'")),
-        }
+        set!(settings.workspaces.entry(workspace.to_string()).or_default(), "workspace ");
         return Ok(());
     }
-
     match key {
-        "active_profile" | "profile" => settings.active_profile = opt_str(val),
-        "decision_model" => settings.decision_model = opt_str(val),
-        "frontier_provider" | "provider" => settings.frontier_provider = opt_str(val),
-        "frontier_model" | "model" => settings.frontier_model = opt_str(val),
-        "frontier_url" | "url" => settings.frontier_url = opt_str(val),
-        "frontier_auth_env" | "auth_env" => settings.frontier_auth_env = opt_str(val),
-        "thinking_level" | "effort" => settings.thinking_level = opt_str(val),
-        "allow_mutating" => settings.allow_mutating = Some(parse_bool(val)?),
-        "slice_min_chars" => settings.slice_min_chars = Some(val.parse().map_err(|_| anyhow!("expected integer"))?),
-        "slice_neighbor_window" => settings.slice_neighbor_window = Some(val.parse().map_err(|_| anyhow!("expected integer"))?),
-        "hooks_file" | "hooks" => settings.hooks_file = opt_str(val),
-        "default_pack" | "pack" => settings.default_pack = opt_str(val),
-        other => return Err(anyhow!("unknown config key '{other}'")),
+        "slice_min_chars" => settings.slice_min_chars = Some(integer(val)?),
+        "slice_neighbor_window" => settings.slice_neighbor_window = Some(integer(val)?),
+        _ => set!(settings, ""),
     }
     Ok(())
 }
 
 pub fn get_config_value(res: &ResolvedConfig, key: &str) -> Result<Value> {
-    let v = match key {
-        "workspace" => json!({"value": res.workspace, "source": "runtime"}),
-        "workspace_trusted" => json!({"value": res.workspace_trusted, "source": "user"}),
-        "active_profile" | "profile" => json!(res.active_profile),
-        "decision_model" => json!(res.decision_model),
-        "frontier_provider" | "provider" => json!(res.frontier_provider),
-        "frontier_model" | "model" => json!(res.frontier_model),
-        "frontier_url" | "url" => json!(res.frontier_url),
-        "frontier_auth_env" | "auth_env" => json!(res.frontier_auth_env),
-        "thinking_level" | "effort" => json!(res.thinking_level),
-        "allow_mutating" => json!(res.allow_mutating),
-        "slice_min_chars" => json!(res.slice_min_chars),
-        "slice_neighbor_window" => json!(res.slice_neighbor_window),
-        "hooks_file" | "hooks" => json!(res.hooks_file),
-        "default_pack" | "pack" => json!(res.default_pack),
-        other => return Err(anyhow!("unknown config key '{other}'")),
-    };
-    Ok(v)
+    match key {
+        "workspace" => Ok(json!({"value": res.workspace, "source": "runtime"})),
+        "workspace_trusted" => Ok(json!({"value": res.workspace_trusted, "source": "user"})),
+        // Every setting serializes as a {value, source} object. `warnings` is not one.
+        _ => serde_json::to_value(res)?
+            .get(canonical(key))
+            .filter(|v| v.is_object())
+            .cloned()
+            .ok_or_else(|| anyhow!("unknown config key '{key}'")),
+    }
+}
+
+/// Trust, or stop trusting, the `.decflow.toml` committed in a workspace.
+pub fn set_trust(store: &ConfigStore, settings: &mut DecflowSettings, ws: &str, trust: bool) -> Result<()> {
+    if !trust {
+        settings.trusted_workspaces.retain(|p| p != ws);
+    } else if !settings.trusted_workspaces.iter().any(|p| p == ws) {
+        settings.trusted_workspaces.push(ws.to_string());
+    }
+    store.save_settings(settings).map_err(|e| anyhow!(e))?;
+    println!("{} {ws}", if trust { "trusted" } else { "revoked trust for" });
+    Ok(())
 }
 
 pub fn print_resolved_human(res: &ResolvedConfig) {
@@ -178,16 +192,13 @@ pub fn interactive_config(store: &ConfigStore) -> Result<()> {
             println!("saved allow_mutating={next}");
         }
         5 => {
-            if res.workspace_trusted {
-                if inline_confirm(&format!("Revoke trust for '{ws}'?"), false)? {
-                    settings.trusted_workspaces.retain(|p| p != &ws);
-                    store.save_settings(&settings).map_err(|e| anyhow!(e))?;
-                    println!("revoked trust for {ws}");
-                }
-            } else if inline_confirm(&format!("Trust repo config `.decflow.toml` in '{ws}'?"), false)? {
-                settings.trusted_workspaces.push(ws.clone());
-                store.save_settings(&settings).map_err(|e| anyhow!(e))?;
-                println!("trusted {ws}");
+            let prompt = if res.workspace_trusted {
+                format!("Revoke trust for '{ws}'?")
+            } else {
+                format!("Trust repo config `.decflow.toml` in '{ws}'?")
+            };
+            if inline_confirm(&prompt, false)? {
+                set_trust(store, &mut settings, &ws, !res.workspace_trusted)?;
             }
         }
         _ => print_resolved_human(&res),
@@ -451,7 +462,7 @@ pub fn interactive_acp(store: &ConfigStore, args: &str) -> Result<()> {
     Ok(())
 }
 
-/// Interactive `/hooks [show|test <session_id>|set <path>]` with shadow-mode replay preview!
+/// Interactive `/hooks [show|test <session_id>|set <path>]` with shadow-mode replay preview.
 pub fn interactive_hooks(store: &ConfigStore, args: &str) -> Result<()> {
     let parts: Vec<&str> = args.trim().split_whitespace().collect();
     let sub = parts.first().copied().unwrap_or("show");
@@ -484,10 +495,7 @@ pub fn interactive_hooks(store: &ConfigStore, args: &str) -> Result<()> {
                 .hooks_file
                 .clone()
                 .ok_or_else(|| anyhow!("no hooks_file configured; run `/hooks set <policy.toml>` first"))?;
-            let raw = fs::read_to_string(&hp)?;
-            let ext = Path::new(&hp).extension().and_then(|e| e.to_str()).unwrap_or("toml");
-            let pol: HookPolicyPack = parse_pack(&raw, ext).map_err(|e| anyhow!(e))?;
-            let chain = HookChain::new(pol.hooks);
+            let chain = HookChain::new(crate::load_hooks_file(Path::new(&hp))?);
             let handler = CompositeHookHandler::new()
                 .with_base_dir(Path::new(&hp).parent().unwrap_or_else(|| Path::new(".")));
             let sstore = JsonlSessionStore::open(&sid).map_err(|e| anyhow!(e))?;
@@ -564,8 +572,11 @@ pub fn interactive_profile(store: &ConfigStore, args: &str) -> Result<()> {
     Ok(())
 }
 
-fn key_badge(primary: &str, fallback: Option<&str>) -> &'static str {
-    let ok = env::var(primary).map(|v| !v.trim().is_empty()).unwrap_or(false)
-        || fallback.and_then(|f| env::var(f).ok()).map(|v| !v.trim().is_empty()).unwrap_or(false);
-    if ok { "set" } else { "unset" }
+/// Whether an environment variable holds something other than blanks.
+pub fn env_set(name: &str) -> bool {
+    env::var(name).map(|v| !v.trim().is_empty()).unwrap_or(false)
+}
+
+pub fn key_badge(primary: &str, fallback: Option<&str>) -> &'static str {
+    if env_set(primary) || fallback.is_some_and(env_set) { "set" } else { "unset" }
 }

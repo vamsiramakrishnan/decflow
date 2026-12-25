@@ -4,6 +4,7 @@
 //! from the same text are not independent. A rule set is settled when every way of filling in
 //! the unknown facts gives the same label.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_FACTS: usize = 12;
 
 /// Gives `label` when every listed fact has the listed value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FactRule {
     pub when: BTreeMap<String, bool>,
     pub label: String,

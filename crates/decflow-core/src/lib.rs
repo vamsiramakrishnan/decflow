@@ -7,19 +7,21 @@ pub mod eval;
 pub mod facts;
 pub mod hash;
 pub mod hooks;
+pub mod input;
 pub mod ledger;
 pub mod math;
 pub mod provider;
 pub mod refine;
 pub mod registry;
 pub mod router;
+pub mod search;
 pub mod session;
 pub mod spec;
 pub mod telemetry;
 
 pub use cascade::{run_cascade, CascadeResult, CheckOutcome, UNRESOLVED};
 pub use chunker::{
-    chunk_evidence_items, chunk_evidence_items_overlap, group_chunks_balanced,
+    chunk_evidence_items_overlap, group_chunks_balanced,
     select_neighbor_window, split_chunks, split_chunks_with_overlap,
 };
 pub use config::{
@@ -43,12 +45,13 @@ pub use hooks::{
     HookDecision, HookEventKind, HookFailMode, HookHandler, HookPolicyPack, HookSpec, HookVerdict,
     StaticHookHandler, HOOK_PROTOCOL,
 };
+pub use input::{ContentBlock, Media, Input};
 pub use ledger::{
     DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, DELEGATE_PROTOCOL,
     UNABLE_TO_DETERMINE,
 };
 pub use math::{
-    binary_normalized_entropy, normalized_entropy, permute_criteria, resolve_bipolar, top_margin,
+    binary_normalized_entropy, normalized_entropy, permute_criteria, resolve_bipolar, round4, top_margin,
     BipolarOutcome,
 };
 pub use provider::{
@@ -58,11 +61,13 @@ pub use provider::{
     ToolExecutor, ToolOutput,
 };
 pub use refine::{judge, parse_proposals, refine_prompt, Example, Proposals, Verdict};
-pub use registry::{parse_node_pack, ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
+pub use registry::{pack_schema, parse_node_pack, ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
 pub use router::{
+    fill_args,
     replay_router, replay_router_with_hooks, run_router, run_router_ctx, run_router_with_resume,
     RouterResult, RouterStep, ShadowHookEvent, ShadowReplayReport,
 };
+pub use search::{Judge, Outlook, Search, SearchSpec};
 pub use session::{MemorySessionStore, SessionEvent, SessionRecorder, SessionStore};
 pub use spec::{
     parse_pack, required_inputs_from_json_schema, AxisSpec, CascadeConfig, CascadePack, CheckSpec,

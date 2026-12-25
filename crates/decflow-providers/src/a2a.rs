@@ -4,6 +4,13 @@ use std::collections::BTreeMap;
 use std::env;
 use std::time::Duration;
 
+/// Add `Authorization: Bearer $auth_env`, if the tool or server names a variable.
+pub(crate) fn bearer(req: ureq::Request, auth_env: Option<&str>) -> Result<ureq::Request, ProviderError> {
+    let Some(var) = auth_env else { return Ok(req) };
+    let tok = env::var(var).map_err(|_| ProviderError::Auth(format!("env var '{var}' not set")))?;
+    Ok(req.set("Authorization", &format!("Bearer {tok}")))
+}
+
 /// Fetch a remote A2A Agent Card (`/.well-known/agent-card.json`, falling back to
 /// legacy ADK `/.well-known/agent.json`).
 pub fn fetch_agent_card(base_url: &str, auth_env: Option<&str>) -> Result<Value, ProviderError> {
@@ -17,18 +24,10 @@ pub fn fetch_agent_card(base_url: &str, auth_env: Option<&str>) -> Result<Value,
         ]
     };
 
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(30))
-        .build();
     let mut last_err = None;
 
     for url in candidates {
-        let mut req = agent.get(&url);
-        if let Some(var) = auth_env {
-            let tok = env::var(var).map_err(|_| ProviderError::Auth(format!("env var '{var}' not set")))?;
-            req = req.set("Authorization", &format!("Bearer {tok}"));
-        }
+        let req = bearer(crate::http::agent().get(&url).timeout(Duration::from_secs(30)), auth_env)?;
         match req.call() {
             Ok(r) => {
                 return r
@@ -51,22 +50,18 @@ pub fn fetch_agent_card(base_url: &str, auth_env: Option<&str>) -> Result<Value,
 
 /// Invoke a remote Agent2Agent peer (including Google ADK `to_a2a()` / `adk api_server --a2a`).
 ///
-/// Supports BOTH:
+/// Supports both:
 /// - **A2A v1.0** (`SendMessage`, `A2A-Version: 1.0`, `ROLE_USER`, `Part { text }` without `kind`)
 /// - **A2A v0.3 / legacy ADK** (`message/send`, `role: "user"`, `TextPart { kind: "text", text }`)
-/// Auto-falls back in `a2a_mode = "auto"` (default) and passes `contextId` for ADK session continuity!
 ///
-/// Privacy invariant: sends strictly `DelegateEnvelope` (Lane 1 + Lane 2 ONLY — zero Lane 3!).
+/// Auto-falls back in `a2a_mode = "auto"` (default) and passes `contextId` for ADK session continuity.
+///
+/// Privacy invariant: sends strictly `DelegateEnvelope` (Lane 1 + Lane 2 ONLY — no Lane 3).
 pub fn run_a2a_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<ToolOutput, ProviderError> {
     let url = tool.url.as_deref().ok_or_else(|| {
         ProviderError::Tool(tool.id.clone(), "A2A transport requires `url`".into())
     })?;
     let timeout = Duration::from_secs(tool.timeout_s.unwrap_or(60));
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(timeout)
-        .timeout_write(Duration::from_secs(30))
-        .build();
 
     let env_json = serde_json::to_string(envelope).unwrap_or_default();
     let text_part = match &tool.prompt {
@@ -102,14 +97,11 @@ pub fn run_a2a_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<Tool
                 }
             }
         });
-        let mut req = agent.post(url).set("Content-Type", "application/json");
+        let mut req = crate::http::agent().post(url).timeout(timeout).set("Content-Type", "application/json");
         if use_v1 {
             req = req.set("A2A-Version", "1.0");
         }
-        if let Some(var) = &tool.auth_env {
-            let tok = env::var(var).map_err(|_| ProviderError::Auth(format!("env var '{var}' not set")))?;
-            req = req.set("Authorization", &format!("Bearer {tok}"));
-        }
+        req = bearer(req, tool.auth_env.as_deref())?;
         let raw: Value = match req.send_json(body) {
             Ok(r) => r.into_json::<Value>().map_err(|e| ProviderError::Protocol(format!("invalid A2A JSON: {e}")))?,
             Err(ureq::Error::Status(code, r)) => {
@@ -178,7 +170,7 @@ pub fn run_a2a_tool(tool: &ToolSpec, envelope: &DelegateEnvelope) -> Result<Tool
     } else {
         Some(parts_text.join("\n"))
     };
-    Ok(ToolOutput { evidence, resolved })
+    Ok(ToolOutput { evidence, images: Vec::new(), resolved })
 }
 
 fn normalize_a2a_state(s: &str) -> String {

@@ -1,11 +1,45 @@
 use decflow_core::ProviderError;
 use serde_json::Value;
+use std::io::Read;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+const MAX_PAGE_BYTES: u64 = 20_000_000;
 const DEFAULT_MAX_RETRIES: u32 = 4;
 const BASE_DELAY: Duration = Duration::from_secs(1);
 const MAX_DELAY: Duration = Duration::from_secs(60);
+
+/// The crate's one connection pool. ureq 2 keeps a single idle connection per host unless told
+/// otherwise, so parallel workers would keep redoing TCP and TLS handshakes. The overall
+/// deadline is needed because ureq 2 drops the read timeout on a reused connection.
+pub(crate) fn agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout(Duration::from_secs(180))
+            .max_idle_connections_per_host(64)
+            .build()
+    })
+}
+
+/// The type and the bytes of a public web page or file.
+pub fn fetch(url: &str) -> Result<(String, Vec<u8>), String> {
+    let reply = agent().get(url).call().map_err(|e| match e {
+        ureq::Error::Status(code, _) => format!("HTTP {code}"),
+        ureq::Error::Transport(t) => t.to_string(),
+    })?;
+    let host = |u: &str| u.split('/').nth(2).unwrap_or("").trim_start_matches("www.").to_string();
+    let end = reply.get_url().to_string();
+    if host(&end) != host(url) || ["/login", "/signin", "/sign_in"].iter().any(|p| end.contains(p)) {
+        return Err(format!("it leads to {}, probably to sign in", host(&end)));
+    }
+    let mime = reply.content_type().to_string();
+    let mut bytes = Vec::new();
+    reply.into_reader().take(MAX_PAGE_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    Ok((mime, bytes))
+}
 
 /// Statuses that mean "try again later" rather than "this request is wrong".
 fn is_retryable(status: u16) -> bool {

@@ -4,6 +4,50 @@ Reproducible, VCR-cached Pareto benchmarks (quality / cost / latency + paired bo
 
 > Raw datasets (`benchmarks/data/`) and SHA-256 API response caches (`benchmarks/cache/`) are gitignored; result summaries live in `benchmarks/results/*.json`.
 
+## Across Formats and Fields
+
+One plain sentence per set, no examples, no tuning. `decflow draft` wrote the pack, `decflow tag` ran it as usual and with the large model alone (`bypass_above_chars = 0`). Run it with `python3 benchmarks/formats.py get`, then `run`; the sentences are at the top of that file, the numbers in `results/formats.json`.
+
+| Set | Format | Items | decflow | Large model | Gap in points, 95% | Per 1,000 | Large | Time | Large |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Support messages | text, 77 topics | 231 | 87% | 88% | -3 to +1 | $0.42 | $2.36 | 5 s | 30 s |
+| Terms of service | text, 9 kinds of clause | 215 | 88% | 87% | -1 to +4 | $0.11 | $1.12 | 4 s | 34 s |
+| Symptoms in patients' words | text, 22 diagnoses | 212 | 72% | 78% | -10 to -3 | $0.27 | $1.56 | 5 s | 30 s |
+| News stories | text, 4 desks | 200 | 90% | 88% | -1 to +4 | $0.08 | $0.98 | 3 s | 26 s |
+| Mail | text, spam or not | 200 | 100% | 99% | +0 to +2 | $0.09 | $1.17 | 3 s | 46 s |
+| Research papers | whole PDFs, 6 fields | 60 | 98% | 100% | -5 to +0 | $5.18 | $18.30 | 12 s | 27 s |
+| Old office papers | scanned pages, 16 kinds | 160 | 68% | 75% | -11 to -3 | $0.30 | $2.46 | 10 s | 28 s |
+| Animal photos | pictures, 37 breeds | 185 | 94% | 95% | -3 to +2 | $0.34 | $2.46 | 9 s | 31 s |
+| Calls to a bank | recordings, 14 reasons | 196 | 95% | 96% | -4 to +0 | $0.16 | $1.13 | 6 s | 24 s |
+| Video clips | video, 10 activities | 120 | 92% | 92% | +0 to +0 | $0.14 | $1.45 | 7 s | 24 s |
+
+- Level within chance on eight sets. Clearly behind on symptoms and on old scans.
+- One PDF was refused by Google's content filter in the small model. It counts as wrong.
+- The sets are public, so either model may have seen some of them in training. Mail (Enron) and photos (Oxford pets) are old favourites.
+- Dollars are decflow's own estimate from token counts, not a bill.
+
+**Open requests.** `open_requests.py` gives `draft` twenty requests as people would say them. Ten should become questions, five only in part, five not at all. Eighteen came out as expected. "Are these invoices ok to pay?" came out in part, since it noted that it cannot check the sums. "Tag these user interviews by what people struggle with" was refused because it names no labels; the instructions to the model now cover that, and the results file is from before that change. This shows that requests are sorted sensibly, not that the questions are the best ones.
+
+## Choosing the Command
+
+`decflow do` lets the decision model pick the command in one or two decisions: what kind of request is this, and does a saved pack already answer it? `python3 benchmarks/routing.py` runs 120 requests for made-up office workers (`routing.jsonl`) with three saved packs present. A language model wrote them, with what each one needs, without seeing how decflow chooses. Eight ask for something close to a saved pack that it does not hold.
+
+All 120 took the right route: 25 single questions, 30 writing tasks, 25 that need a new pack, 20 that a saved pack covers, 20 that need a tool or an agent. The last 40 requests were written after that fifth route was built, and only the choice is tested, not the work.
+
+An earlier set of 80 shaped the design. It scored 78 with one decision instead of two, though that version often drafted a new pack where a saved one would do. The final version scores 79 on it. The requests are clear ones: expect more mistakes on vague requests, and with many similar packs.
+
+## Several Items in One Call
+
+`--batch 10` lets up to ten short texts share a call. The items below were labelled with 16 calls at a time, each pack over a pile of 600 (news: 2,000) made by repeating the test items.
+
+| Pile | Seconds, one by one | Seconds, `--batch 10` | Right, one by one | Right, `--batch 10` |
+|---|---|---|---|---|
+| news | 22.0 | 6.6 | 90% | 91% |
+| law | 14.3 | 4.7 | 88% | 86% |
+| medicine | 9.7 | 5.4 | 71% | 74% |
+
+News is one run, the others the mean of two. The rest of the time goes to the few items that a large model has to settle. Token use hardly changes. A text that tells the model how to label its neighbours did not change any of them in 800 tries (two such texts, news and mail, groups of 5 and 10). That is no proof that none ever will, so the default is one item per call.
+
 ## Authoritative Rust-Binary Results (`bb5f914`, `./target/release/decflow`)
 
 Every row below runs directly through `./target/release/decflow eval` or `./target/release/decflow route` (zero Python LLM/decision calls). For `eval` suites, `large_only` sets `bypass_above_chars = 0` inside the same Rust binary so both arms share identical full question text and label meanings (`cb28307`). Every `eval` arm had **`0` unresolved answers**.

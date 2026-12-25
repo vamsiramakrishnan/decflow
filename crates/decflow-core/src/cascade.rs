@@ -2,8 +2,9 @@ use crate::chunker::{
     chunk_evidence_items_overlap, group_chunks_balanced, select_neighbor_window,
 };
 use crate::facts::{apply_rules, Facts, RuleOutcome};
+use crate::input::Input;
 use crate::ledger::{lane1_heading, safe_source_label, wrap_by_trust, EvidenceItem, EvidenceTrust, ProvenanceLedger};
-use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, top_margin};
+use crate::math::{normalized_entropy, permute_criteria, resolve_bipolar, round4, top_margin};
 use crate::provider::{
     DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, FrontierProvider,
     FrontierRequest, ProviderError,
@@ -63,13 +64,7 @@ pub struct CascadeResult {
     pub trace: Vec<serde_json::Value>,
 }
 
-/// Execute a declarative `CascadePack` in **1 batched fast call** + **at most 1 frontier call**.
-///
-/// Embodies all empirically validated defaults:
-/// - `slice_min_chars = 16000` (keep full context for medium documents!)
-/// - `slice_neighbor_window = 1` (preserve adjacent definitions/carve-outs on `>16k` docs!)
-/// - `thinking_level = "low"` (slashes reasoning tokens without hurting structured F1!)
-/// - Optional `bypass_above_chars` to skip the fast gate altogether on extreme inputs.
+/// Run a `CascadePack` with one batched fast call and at most one frontier call.
 pub fn run_cascade(
     pack: &CascadePack,
     ledger: &mut ProvenanceLedger,
@@ -77,25 +72,14 @@ pub fn run_cascade(
     frontier_provider: &dyn FrontierProvider,
 ) -> Result<CascadeResult, ProviderError> {
     let cfg = &pack.config;
-    for ch in &pack.checks {
-        ch.validate().map_err(ProviderError::Protocol)?;
-    }
-    if let Some(k) = cfg.min_confidence.keys().find(|k| !pack.checks.iter().any(|c| c.key() == k.as_str())) {
-        return Err(ProviderError::Protocol(format!("min_confidence names '{k}', which is not a check in '{}'", pack.name)));
-    }
-    if let Some(k) = cfg.escalation_policy.keys().find(|k| !pack.checks.iter().any(|c| c.key() == k.as_str())) {
-        return Err(ProviderError::Protocol(format!("escalation_policy names '{k}', which is not a check in '{}'", pack.name)));
-    }
+    pack.validate().map_err(|e| ProviderError::Protocol(format!("pack '{}' {e}", pack.name)))?;
     let mut telemetry = Telemetry::default();
     let raw_ev_chars = ledger.total_evidence_chars();
     let bypassed = cfg.bypass_above_chars.map(|lim| raw_ev_chars > lim).unwrap_or(false);
 
     let mut outcomes: BTreeMap<String, CheckOutcome> = BTreeMap::new();
     let mut flagged: Vec<String> = Vec::new();
-    let mut check_map: BTreeMap<&str, &CheckSpec> = BTreeMap::new();
-    for ch in &pack.checks {
-        check_map.insert(ch.key(), ch);
-    }
+    let check_map: BTreeMap<&str, &CheckSpec> = pack.checks.iter().map(|ch| (ch.key(), ch)).collect();
 
     if bypassed {
         for ch in &pack.checks {
@@ -122,7 +106,7 @@ pub fn run_cascade(
 
         let req = DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: ledger.render_for_model(),
+            input: ledger.render_input(),
             questions,
         };
         let res = decision_provider.decide(&req)?;
@@ -247,16 +231,15 @@ pub fn run_cascade(
 
     if !flagged.is_empty() {
         let (context_text, was_sliced) = if bypassed {
-            let full = ledger.render_for_model();
-            raw_chars = full.chars().count();
             sent_chars = raw_chars;
-            (full, false)
+            (ledger.render_input(), false)
         } else {
             let (sliced, rc, sc, ws) =
                 slice_evidence(ledger, &flagged, &check_map, cfg, decision_provider, &mut telemetry)?;
             raw_chars = rc;
             sent_chars = sc;
-            (sliced, ws)
+            // Slicing drops text no check needs. Pictures cannot be cut that way, so all are kept.
+            (if ws { Input::from(sliced) } else { ledger.render_input() }, ws)
         };
 
         let mut hyp_lines = Vec::with_capacity(flagged.len());
@@ -281,10 +264,9 @@ pub fn run_cascade(
             ""
         };
         let allowed_desc = build_allowed_labels_block(&flagged, &check_map);
-        let prompt = format!(
-            "{preamble}\n\n{slice_guard}{allowed_desc}\nEXCERPTS:\n{context_text}\n\nCHECKS:\n{{\n{}\n}}\n\nOutput ONLY valid JSON.",
-            hyp_lines.join("\n")
-        );
+        let mut prompt = Input::from(format!("{preamble}\n\n{slice_guard}{allowed_desc}\nEXCERPTS:\n"));
+        prompt.append(context_text);
+        prompt.push_text(&format!("\n\nCHECKS:\n{{\n{}\n}}\n\nOutput ONLY valid JSON.", hyp_lines.join("\n")));
 
         let fresp = frontier_provider.generate(&FrontierRequest {
             model: cfg.frontier_model.clone(),
@@ -659,7 +641,7 @@ fn slice_evidence(
     let raw_ev_chars = ledger.total_evidence_chars();
     let full = ledger.render_for_model();
 
-    if !cfg.slice_chunks || raw_ev_chars <= cfg.slice_min_chars || chunks.len() <= 3 {
+    if !cfg.slice_chunks || ledger.has_images() || raw_ev_chars <= cfg.slice_min_chars || chunks.len() <= 3 {
         let len = full.chars().count();
         return Ok((full, len, len, false));
     }
@@ -678,7 +660,7 @@ fn slice_evidence(
         .collect();
 
     // Stage A: Use fine chunks directly when within budget, else group into balanced
-    // FULL-TEXT sections (zero character truncation!).
+    // full-text sections, with nothing truncated.
     let groups: Vec<(Vec<usize>, String)> = if chunks.len() <= max_q {
         chunks
             .iter()
@@ -716,7 +698,7 @@ fn slice_evidence(
             }
             let res = decision_provider.decide(&DecisionRequest {
                 model: cfg.decision_model.clone(),
-                input: coarse_input.clone(),
+                input: coarse_input.clone().into(),
                 questions,
             })?;
             telemetry.record_decision(&cfg.decision_model, &res.usage);
@@ -782,7 +764,7 @@ fn slice_evidence(
         }
         let res = decision_provider.decide(&DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: coarse_input,
+            input: coarse_input.into(),
             questions,
         })?;
         telemetry.record_decision(&cfg.decision_model, &res.usage);
@@ -810,7 +792,7 @@ fn slice_evidence(
 
     // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
     // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
-    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs!).
+    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs).
     let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
     if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
         let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
@@ -966,9 +948,6 @@ fn refine_chunks_recursive(
         final_seeds = next_set;
     }
 
-    if final_seeds.is_empty() {
-        return Ok((BTreeSet::new(), rounds));
-    }
     let mut expanded = BTreeSet::new();
     for s in final_seeds {
         let lo = s.saturating_sub(cfg.slice_neighbor_window);
@@ -1015,7 +994,7 @@ fn score_fine_batch_raw(
         }
         let res = decision_provider.decide(&DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: fine_input.clone(),
+            input: fine_input.clone().into(),
             questions,
         })?;
         telemetry.record_decision(&cfg.decision_model, &res.usage);
@@ -1121,10 +1100,6 @@ pub fn extract_json_object(raw: &str) -> Option<serde_json::Map<String, serde_js
     serde_json::from_str::<serde_json::Value>(slice)
         .ok()
         .and_then(|v| v.as_object().cloned())
-}
-
-fn round4(x: f64) -> f64 {
-    (x * 10000.0).round() / 10000.0
 }
 
 #[cfg(test)]
@@ -1244,7 +1219,7 @@ mod tests {
         struct CaptureFront { seen: RefCell<String> }
         impl FrontierProvider for CaptureFront {
             fn generate(&self, req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
-                *self.seen.borrow_mut() = req.input.clone();
+                *self.seen.borrow_mut() = req.input.text();
                 Ok(FrontierResponse {
                     text: r#"{"common":"yes","rare":"yes"}"#.into(),
                     usage: ApiUsage::default(),
@@ -1464,7 +1439,7 @@ mod tests {
         }
         impl FrontierProvider for CaptureFront {
             fn generate(&self, req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {
-                *self.seen.borrow_mut() = req.input.clone();
+                *self.seen.borrow_mut() = req.input.text();
                 Ok(FrontierResponse {
                     text: r#"{"audit":"yes"}"#.into(),
                     usage: ApiUsage::default(),

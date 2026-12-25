@@ -1,19 +1,21 @@
-use crate::cascade::{run_cascade, UNRESOLVED};
+use crate::cascade::{extract_json_object, run_cascade, UNRESOLVED};
 use crate::dag::run_dag;
 use crate::engine::run_domain_pack;
 use crate::hash::compute_execution_id;
 use crate::hooks::{
     HookAction, HookChain, HookContext, HookEventKind, HookHandler, StaticHookHandler,
 };
+use crate::input::{Media, Input};
 use crate::ledger::{DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, UNABLE_TO_DETERMINE};
 use crate::provider::{
     Criteria, DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
-    FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
+    FrontierProvider, FrontierRequest, ProviderError, ToolExecutor, ToolOutput,
 };
 use crate::registry::{ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
+use crate::search::{Judge, Outlook, Search, SearchSpec};
 use crate::session::{SessionEvent, SessionRecorder};
-use crate::spec::{AxisSpec, CascadePack, RouterPack, SlotSpec, ToolKind, ToolSpec};
-use crate::telemetry::Telemetry;
+use crate::spec::{AxisSpec, CascadePack, RouterPack, SlotSpec, ToolKind, ToolSpec, ToolTransport};
+use crate::telemetry::{ApiUsage, Telemetry};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -74,12 +76,11 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
     let mut telemetry = Telemetry::default();
 
     for ev in events {
+        let text = |key: &str| ev.payload.get(key).and_then(|v| v.as_str());
+        let number = |key: &str| ev.payload.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
         match ev.kind.as_str() {
             "router_step" => {
-                let p_done = ev.payload.get("p_goal_done").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let chosen = ev.payload.get("chosen_tool").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let conf = ev.payload.get("conf").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let stop_reason = ev.payload.get("stop_reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let stop_reason = text("stop_reason").map(str::to_string);
                 let step = ev.payload.get("step").and_then(|v| v.as_u64()).unwrap_or(steps.len() as u64) as usize;
                 let wave_tools = ev
                     .payload
@@ -95,22 +96,22 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 }
                 steps.push(RouterStep {
                     step,
-                    p_goal_done: p_done,
-                    chosen_tool: chosen,
-                    conf,
+                    p_goal_done: number("p_goal_done"),
+                    chosen_tool: text("chosen_tool").unwrap_or("").to_string(),
+                    conf: number("conf"),
                     stop_reason,
                     wave_tools,
                 });
             }
             "tool_completed" => {
-                if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                if let Some(tid) = text("tool") {
                     tool_path.push(tid.to_string());
                     telemetry.tool_calls += 1;
                     if ev.payload.get("is_agent").and_then(|v| v.as_bool()).unwrap_or(false) {
                         telemetry.agent_calls += 1;
                     }
                     let withheld = ev.payload.get("withheld").is_some_and(|v| !v.is_null());
-                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()).filter(|_| !withheld) {
+                    if let Some(src) = text("source").filter(|_| !withheld) {
                         evidence_sources.push(src.to_string());
                     }
                 }
@@ -122,13 +123,13 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
             }
             "self_recurse_completed" => {
                 escalated.extend(output_escalations(ev));
-                if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                if let Some(tid) = text("tool") {
                     tool_path.push(tid.to_string());
                     telemetry.tool_calls += 1;
                     if let Some(sum) = ev.payload.get("summary") {
                         resolved.insert(tid.to_string(), sum.clone());
                     }
-                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()) {
+                    if let Some(src) = text("source") {
                         evidence_sources.push(src.to_string());
                     }
                 }
@@ -141,13 +142,13 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 }
             }
             "frontier_completed" => {
-                if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                if let Some(tid) = text("tool") {
                     tool_path.push(tid.to_string());
                     telemetry.tool_calls += 1;
                     if let Some(txt) = ev.payload.get("text") {
                         resolved.insert(tid.to_string(), txt.clone());
                     }
-                    if let Some(src) = ev.payload.get("source").and_then(|v| v.as_str()) {
+                    if let Some(src) = text("source") {
                         evidence_sources.push(src.to_string());
                     }
                 }
@@ -156,20 +157,10 @@ pub fn replay_router(pack_name: &str, events: &[SessionEvent]) -> RouterResult {
                 }
             }
             "resume_escalated" => {
-                let field = |k: &str| ev.payload.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                let field = |key| text(key).unwrap_or("");
                 escalated.push(format!("{}:interrupted({})", field("tool"), field("execution_id")));
             }
-            "hook_denied" | "hook_escalated" => {
-                if ev.kind == "hook_escalated" {
-                    escalated.push(
-                        ev.payload
-                            .get("tool")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(pack_name)
-                            .to_string(),
-                    );
-                }
-            }
+            "hook_escalated" => escalated.push(text("tool").unwrap_or(pack_name).to_string()),
             _ => {}
         }
     }
@@ -282,11 +273,17 @@ pub fn replay_router_with_hooks(
 /// Logs written before `trust` was recorded get the least trust the event kind can carry:
 /// tool output, and routers that may relay it, are untrusted; other results are model-written.
 fn logged_evidence(ev: &SessionEvent, default_source: &str) -> Option<EvidenceItem> {
+    let images: Vec<Media> = ev
+        .payload
+        .get("images")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
     let text = ev
         .payload
         .get("evidence")
         .or_else(|| ev.payload.get("text"))
-        .and_then(|v| v.as_str())?;
+        .and_then(|v| v.as_str())
+        .or(if images.is_empty() { None } else { Some("") })?;
     let source = ev.payload.get("source").and_then(|v| v.as_str()).unwrap_or(default_source);
     let trust = ev
         .payload
@@ -297,7 +294,7 @@ fn logged_evidence(ev: &SessionEvent, default_source: &str) -> Option<EvidenceIt
             "self_recurse_completed" if !source.starts_with("self_recurse:router:") => EvidenceTrust::ModelDerived,
             _ => EvidenceTrust::ExternalUntrusted,
         });
-    Some(EvidenceItem::new(source, text).with_trust(trust))
+    Some(EvidenceItem::new(source, text).with_images(images).with_trust(trust))
 }
 
 /// Escalations of tool output this event records, as they appear in `RouterResult::escalated`.
@@ -412,20 +409,14 @@ pub fn run_router_with_resume(
     run_router_ctx(pack, input_id, ledger, resume_events, &mut ctx)
 }
 
-/// Full modular, hook-aware, slot-extracting, parallel-wave `ToolRouter` over `RuntimeContext`.
+/// Run a `RouterPack` over `RuntimeContext`.
 ///
-/// Architectural guarantees:
-/// 1. Strict 3-lane provenance (`DelegateEnvelope` never carries Lane 3).
-/// 2. Append-only prefix-stable prompt layout (immutable Lane 1 first, dynamic state last)
-///    for maximum Gemini prefix caching (`cached_tokens`).
-/// 3. Closed-set typed `slots` extracted inside the SAME batched `gemini-decision-2` call.
-/// 4. Dynamic fail-closed lifecycle hooks (`pre_tool_call`, `on_permission_request`,
-///    `post_tool_call`, `pre_stop`, `on_step`) across ALL transports.
-/// 5. Deterministic `execution_id = sha256(session, step, tool, args)`, logged in `tool_started`
-///    before the tool runs. Resume re-runs an interrupted idempotent tool under the same id and
-///    escalates an interrupted non-idempotent tool instead of running it again.
-/// 6. Optional speculative parallel read-only `VoI` waves (`idempotent && !mutating`).
-/// 7. Unified recursive `NodeRef` subgraphs (`Cascade | Router | Domain | Dag`) with cycle detection.
+/// Guarantees:
+/// - `DelegateEnvelope` never carries Lane 3.
+/// - The prompt is prefix-stable (Lane 1 first, changing state last), so Gemini can cache it.
+/// - `execution_id = sha256(session, step, tool, args)` is logged in `tool_started` before the
+///   tool runs. Resume re-runs an interrupted idempotent tool under the same id and escalates
+///   an interrupted non-idempotent one instead of running it again.
 pub fn run_router_ctx(
     pack: &RouterPack,
     input_id: &str,
@@ -452,13 +443,19 @@ fn run_router_tracked(
     resume_events: &[SessionEvent],
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Result<TrackedRun, ProviderError> {
+    pack.validate().map_err(|e| ProviderError::Protocol(format!("router '{}' {e}", pack.name)))?;
     let mut st = RunState {
         remaining_budget: pack.budget,
+        given: ledger.evidence().len(),
         ..Default::default()
     };
+    if pack.search.is_some() {
+        st.search_spec = pack.search.clone();
+        st.search = Some(Search::new(pack).map_err(ProviderError::Protocol)?);
+    }
     let mut steps: Vec<RouterStep> = Vec::new();
 
-    // Fast-forward durable events on --resume (never re-runs completed tools!).
+    // Fast-forward durable events on --resume (never re-runs completed tools).
     for (i, ev) in resume_events.iter().enumerate() {
         let escalations = output_escalations(ev);
         if !escalations.is_empty() {
@@ -497,6 +494,10 @@ fn run_router_tracked(
             }
             "tool_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
+                    if let (Some(s), Some(worked)) = (&mut st.search, ev.payload.get("worked").and_then(|v| v.as_bool())) {
+                        s.record(tid, worked);
+                    }
+                    st.goal_reached = ev.payload.get("goal_reached") == Some(&Value::Bool(true));
                     st.visited.insert(tid.to_string());
                     st.history.push(tid.to_string());
                     if let Some(t) = pack.tools.iter().find(|x| x.id == tid) {
@@ -560,6 +561,14 @@ fn run_router_tracked(
                     }
                 }
             }
+            "search_expanded" => {
+                if let (Some(s), Some(o)) = (&mut st.search, ev.payload.get("outlook")) {
+                    s.expand(serde_json::from_value(o.clone()).unwrap_or_default());
+                }
+                if let Some(u) = ev.payload.get("usage") {
+                    merge_usage_json(&mut st.telemetry, false, u);
+                }
+            }
             "frontier_completed" => {
                 if let Some(tid) = ev.payload.get("tool").and_then(|v| v.as_str()) {
                     st.visited.insert(tid.to_string());
@@ -611,6 +620,15 @@ fn run_router_tracked(
             break;
         }
 
+        if let Some(spec) = &pack.search {
+            let (done, flow) = search_step(pack, spec, input_id, step, &legal, ledger, &mut st, ctx)?;
+            steps.push(done);
+            if flow == Flow::Stop {
+                break;
+            }
+            continue;
+        }
+
         let mut criteria = Criteria::new();
         for t in &legal {
             criteria.insert(
@@ -629,13 +647,14 @@ fn run_router_tracked(
                 .to_string()
         });
 
-        let hist_str = if st.history.is_empty() {
+        let recent = pack.evidence_window.map_or(0, |n| st.history.len().saturating_sub(n));
+        let hist_str = if st.history[recent..].is_empty() {
             "(none)".to_string()
         } else {
-            st.history.join(", ")
+            st.history[recent..].join(", ")
         };
 
-        // Single-prefill coalesced batch: __goal_done__ + __next_tool__ + closed-set parameter slots!
+        // Single-prefill coalesced batch: __goal_done__ + __next_tool__ + closed-set parameter slots.
         let mut questions = BTreeMap::new();
         questions.insert(
             "__goal_done__".to_string(),
@@ -678,11 +697,8 @@ fn run_router_tracked(
         }
 
         // Prefix-stable prompt: immutable Lane 1/Lane 2 first, tiny dynamic router tail last.
-        let stable_input = format!(
-            "{}\n\nROUTER_GOAL: {}\nROUTER_EXECUTED: {hist_str}",
-            ledger.render_for_model(),
-            pack.goal
-        );
+        let mut stable_input = render_recent(pack, ledger, &st);
+        stable_input.push_text(&format!("\n\nROUTER_GOAL: {}\nROUTER_EXECUTED: {hist_str}", pack.goal));
         let res = ctx.decision.decide(&DecisionRequest {
             model: pack.decision_model.clone(),
             input: stable_input,
@@ -719,23 +735,8 @@ fn run_router_tracked(
         if matches!(stop_reason.as_deref(), Some("goal_satisfied") | Some("tool_stop"))
             && ctx.hooks.has_matching(HookEventKind::PreStop, None, None, false)
         {
-            let env = ledger.delegate_envelope(input_id, "readonly", &st.resolved);
-            let hctx = HookContext::new(
-                HookEventKind::PreStop,
-                None,
-                None,
-                false,
-                None,
-                json!({"stop_reason": stop_reason, "executed": st.history, "p_goal_done": p_done}),
-                env,
-            );
-            let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
-            hdec.merge_telemetry(&mut st.telemetry);
-            match hdec.action {
+            match pre_stop_action(input_id, stop_reason.as_deref(), p_done, ledger, &mut st, ctx) {
                 HookAction::Deny => {
-                    let ev = json!({"hook_event": "pre_stop", "action": "deny", "decided_by": hdec.decided_by, "reason": hdec.reason});
-                    ledger.log(ev.clone());
-                    let _ = record(ctx, ledger, "hook_denied", ev);
                     stop_reason = None;
                     if chosen_id == "stop" || !legal.iter().any(|t| t.id == chosen_id) {
                         // Pick highest-probability non-stop legal tool if available.
@@ -776,7 +777,7 @@ fn run_router_tracked(
             }
         }
 
-        // Optional speculative parallel read-only VoI wave!
+        // Optional speculative parallel read-only VoI wave.
         let mut selected: Vec<&ToolSpec> = Vec::new();
         if stop_reason.is_none() {
             if let Some(primary) = legal.iter().copied().find(|t| t.id == chosen_id) {
@@ -887,6 +888,250 @@ fn run_router_tracked(
     })
 }
 
+/// The evidence for one decision. With `evidence_window`, only the newest results. What the run was
+/// given counts as one result, however many files it has.
+fn render_recent(pack: &RouterPack, ledger: &ProvenanceLedger, st: &RunState) -> crate::input::Input {
+    let results = ledger.evidence().len().saturating_sub(st.given);
+    ledger.render_from(match pack.evidence_window {
+        Some(n) if results >= n => st.given + results - n,
+        _ => 0,
+    })
+}
+
+/// What the `pre_stop` hooks say about ending the run here.
+fn pre_stop_action(
+    input_id: &str,
+    stop_reason: Option<&str>,
+    p_done: f64,
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> HookAction {
+    if !ctx.hooks.has_matching(HookEventKind::PreStop, None, None, false) {
+        return HookAction::Allow;
+    }
+    let env = ledger.delegate_envelope(input_id, "readonly", &st.resolved);
+    let payload = json!({"stop_reason": stop_reason, "executed": st.history, "p_goal_done": p_done});
+    let hctx = HookContext::new(HookEventKind::PreStop, None, None, false, None, payload, env);
+    let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
+    hdec.merge_telemetry(&mut st.telemetry);
+    if hdec.action != HookAction::Deny {
+        return hdec.action;
+    }
+    let ev = json!({"hook_event": "pre_stop", "action": "deny", "decided_by": hdec.decided_by, "reason": hdec.reason});
+    ledger.log(ev.clone());
+    let _ = record(ctx, ledger, "hook_denied", ev);
+    HookAction::Deny
+}
+
+/// The stop reason once the goal looks reached, or `None` if a `pre_stop` hook refuses.
+fn stop_at_goal(
+    pack: &RouterPack,
+    input_id: &str,
+    p_done: f64,
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Option<&'static str> {
+    match pre_stop_action(input_id, Some("goal_satisfied"), p_done, ledger, st, ctx) {
+        HookAction::Deny => None,
+        HookAction::EscalateHuman => {
+            st.escalated.push(pack.name.clone());
+            Some("escalate_human")
+        }
+        HookAction::Allow | HookAction::Defer => Some("goal_satisfied"),
+    }
+}
+
+/// One step of a `[search]` pack: judge the state if it is new, then run the tool that
+/// `Search::next` picks. Going back over known ground asks no model.
+#[allow(clippy::too_many_arguments)]
+fn search_step(
+    pack: &RouterPack,
+    spec: &SearchSpec,
+    input_id: &str,
+    step: usize,
+    legal: &[&ToolSpec],
+    ledger: &mut ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<(RouterStep, Flow), ProviderError> {
+    let mut p_done = 0.0;
+    let mut usage = Value::Null;
+    let mut end = None;
+    if st.goal_reached {
+        p_done = 1.0;
+        end = stop_at_goal(pack, input_id, p_done, ledger, st, ctx);
+    }
+    if end.is_none() && st.search.as_ref().is_some_and(Search::is_new_state) {
+        let mut judged = judge_state(pack, legal, ledger, st, ctx)?;
+        usage = judged.usage.take();
+        if !st.goal_reached {
+            p_done = judged.p_done;
+            if p_done >= pack.th_stop {
+                end = stop_at_goal(pack, input_id, p_done, ledger, st, ctx);
+            }
+        }
+        if end.is_none() {
+            let (frontier_usage, reply) = ask_frontier(pack, spec, legal, &mut judged, ledger, st, ctx)?;
+            let ev = json!({"step": step, "outlook": judged.outlook, "judged_by": spec, "usage": frontier_usage, "reply": reply});
+            if let Some(s) = &mut st.search {
+                s.expand(judged.outlook);
+            }
+            ledger.log(ev.clone());
+            let _ = record(ctx, ledger, "search_expanded", ev);
+        }
+    }
+    let allowed = |id: &str| legal.iter().any(|t| t.id == id);
+    let next = st.search.as_ref().and_then(|s| s.next(&allowed));
+    let stop_reason = if end.is_some() {
+        end
+    } else if next.is_none() {
+        Some("nothing_left_to_try")
+    } else {
+        None
+    };
+    let chosen = next.filter(|_| stop_reason.is_none());
+    let done = RouterStep {
+        step,
+        p_goal_done: round3(p_done),
+        chosen_tool: chosen.clone().unwrap_or_else(|| "stop".into()),
+        conf: 0.0,
+        stop_reason: stop_reason.map(str::to_string),
+        wave_tools: chosen.iter().cloned().collect(),
+    };
+    let mut ev = json!({
+        "node": "ToolRouterSearch",
+        "step": step,
+        "p_goal_done": done.p_goal_done,
+        "chosen_tool": done.chosen_tool,
+        "conf": 0.0,
+        "stop_reason": done.stop_reason,
+        "wave_tools": done.wave_tools,
+    });
+    if !usage.is_null() {
+        ev["usage"] = usage;
+    }
+    ledger.log(ev.clone());
+    let _ = record(ctx, ledger, "router_step", ev);
+    let Some(tool) = chosen.and_then(|id| legal.iter().find(|t| t.id == id)) else {
+        return Ok((done, Flow::Stop));
+    };
+    let calls = vec![ToolCall::new(&ctx.session_id, step, tool, &BTreeMap::new())];
+    let flow = dispatch_tools(pack, input_id, step, calls, ledger, st, ctx)?;
+    Ok((done, flow))
+}
+
+struct Judged {
+    p_done: f64,
+    outlook: BTreeMap<String, Outlook>,
+    usage: Value,
+}
+
+fn works_if(t: &ToolSpec) -> String {
+    t.works_if.clone().unwrap_or_else(|| format!("Would `{}` ({}) work in the current state?", t.id, t.description))
+}
+
+fn direction(pack: &RouterPack) -> String {
+    format!("GOAL: {}\nChoose the SINGLE best next tool.", pack.goal)
+}
+
+/// Ask the decision model about a state seen for the first time, all in one call.
+fn judge_state(
+    pack: &RouterPack,
+    legal: &[&ToolSpec],
+    ledger: &ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<Judged, ProviderError> {
+    let mut questions = BTreeMap::from([
+        (
+            "__goal_done__".to_string(),
+            DecisionQuestion::Noul {
+                instructions: format!("GOAL: {}\nDoes the evidence show that the GOAL is already reached?", pack.goal),
+            },
+        ),
+        (
+            "__next_tool__".to_string(),
+            DecisionQuestion::Choice {
+                instructions: direction(pack),
+                criteria: legal.iter().map(|t| (t.id.clone(), t.description.clone())).collect(),
+            },
+        ),
+    ]);
+    for t in legal {
+        questions.insert(format!("{}__works", t.id), DecisionQuestion::Noul { instructions: works_if(t) });
+    }
+    let res = ctx.decision.decide(&DecisionRequest {
+        model: pack.decision_model.clone(),
+        input: render_recent(pack, ledger, st),
+        questions,
+    })?;
+    let usage = json!(st.telemetry.record_decision(&pack.decision_model, &res.usage));
+    let noul = |k: &str| res.answers.get(k).map_or(0.0, |a| a.as_noul());
+    let best = |id: &str| match res.answers.get("__next_tool__") {
+        Some(DecisionAnswer::Choice { probabilities, choice, .. }) => {
+            probabilities.get(id).copied().unwrap_or(if choice == id { 1.0 } else { 0.0 })
+        }
+        _ => 0.0,
+    };
+    Ok(Judged {
+        p_done: noul("__goal_done__"),
+        outlook: legal
+            .iter()
+            .map(|t| (t.id.clone(), Outlook { works: noul(&format!("{}__works", t.id)), best: best(&t.id) }))
+            .collect(),
+        usage,
+    })
+}
+
+/// Where the pack names the frontier model as judge, let its answers replace the decision
+/// model's. A question it does not answer keeps the answer it had. Returns usage and reply.
+fn ask_frontier(
+    pack: &RouterPack,
+    spec: &SearchSpec,
+    legal: &[&ToolSpec],
+    judged: &mut Judged,
+    ledger: &ProvenanceLedger,
+    st: &mut RunState,
+    ctx: &mut RuntimeContext<'_, '_>,
+) -> Result<(Value, Option<String>), ProviderError> {
+    let (ask_works, ask_direction) = (spec.works == Judge::Frontier, spec.direction == Judge::Frontier);
+    if !(ask_works || ask_direction) {
+        return Ok((Value::Null, None));
+    }
+    let mut lines = Vec::new();
+    if ask_works {
+        lines.extend(legal.iter().map(|t| format!("{}: true or false. {}", json!(t.id), works_if(t))));
+    }
+    if ask_direction {
+        let menu: Vec<String> = legal.iter().map(|t| format!("{} ({})", json!(t.id), t.description)).collect();
+        lines.push(format!("\"next_tool\": one of {}. {}", menu.join(", "), direction(pack)));
+    }
+    let mut prompt = render_recent(pack, ledger, st);
+    prompt.push_text(&format!("\n\nAnswer from the evidence above, with ONLY a JSON object holding these keys:\n{}", lines.join("\n")));
+    let reply = ctx.frontier.generate(&FrontierRequest {
+        model: pack.frontier_model.clone(),
+        input: prompt,
+        thinking_level: Some("low".into()),
+        provider: pack.frontier_provider.clone(),
+        base_url: pack.frontier_url.clone(),
+        auth_env: pack.frontier_auth_env.clone(),
+    })?;
+    let usage = json!(st.telemetry.record_frontier(&pack.frontier_model, &reply.usage));
+    let answers = extract_json_object(&reply.text).unwrap_or_default();
+    let next = answers.get("next_tool").and_then(|v| v.as_str()).filter(|n| judged.outlook.contains_key(*n));
+    for (id, o) in &mut judged.outlook {
+        if let (true, Some(works)) = (ask_works, answers.get(id).and_then(|v| v.as_bool())) {
+            o.works = if works { 1.0 } else { 0.0 };
+        }
+        if let (true, Some(next)) = (ask_direction, next) {
+            o.best = if next == id { 1.0 } else { 0.0 };
+        }
+    }
+    Ok((usage, Some(reply.text)))
+}
+
 fn extract_slots(tool: &ToolSpec, answers: &BTreeMap<String, DecisionAnswer>) -> BTreeMap<String, Value> {
     let mut args = BTreeMap::new();
     for (sname, slot) in &tool.slots {
@@ -949,12 +1194,8 @@ fn verify_tool_preconditions(
     if questions.is_empty() {
         return Ok(PreconditionOutcome { missing: Vec::new(), scores: BTreeMap::new(), min_score: None });
     }
-    let input = format!(
-        "{}\n\nCANDIDATE_TOOL: {}\nROUTER_GOAL: {}",
-        ledger.render_for_model(),
-        tool.id,
-        pack.goal
-    );
+    let mut input = ledger.render_input();
+    input.push_text(&format!("\n\nCANDIDATE_TOOL: {}\nROUTER_GOAL: {}", tool.id, pack.goal));
     let res = ctx.decision.decide(&DecisionRequest {
         model: pack.decision_model.clone(),
         input,
@@ -988,6 +1229,54 @@ fn verify_tool_preconditions(
     Ok(PreconditionOutcome { missing, scores, min_score })
 }
 
+/// Let the large model write the arguments of a tool, and check them against its schema.
+/// The inner error says what is missing or wrong. `request.input` holds the goal and the evidence.
+#[allow(clippy::type_complexity)]
+pub fn fill_args(
+    description: &str,
+    schema: &Value,
+    mut request: FrontierRequest,
+    frontier: &dyn FrontierProvider,
+) -> Result<(Result<BTreeMap<String, Value>, String>, ApiUsage), ProviderError> {
+    request.input.push_text(&format!(
+        "\n\nWrite the arguments for one call of this tool, as the next step towards the goal.\nTOOL: {description}\nSCHEMA: {schema}\n\
+         Reply with ONLY a JSON object. Take names, numbers and links from the goal and the evidence, never invent them. \
+         Leave out optional arguments that are not needed. If a required one is not known, reply {{\"UNKNOWN\": \"its name\"}}."
+    ));
+    let reply = frontier.generate(&request)?;
+    let args: BTreeMap<String, Value> = match extract_json_object(&reply.text) {
+        Some(o) => o.into_iter().collect(),
+        None => return Ok((Err("arguments that are JSON".into()), reply.usage)),
+    };
+    Ok((check_args(schema, &args).map(|()| args), reply.usage))
+}
+
+fn check_args(schema: &Value, args: &BTreeMap<String, Value>) -> Result<(), String> {
+    if let Some(name) = args.get("UNKNOWN") {
+        return Err(name.as_str().unwrap_or("an argument").to_string());
+    }
+    let required = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    if let Some(name) = required.into_iter().find(|r| !args.contains_key(*r)) {
+        return Err(name.to_string());
+    }
+    for (name, value) in args {
+        let spec = &schema["properties"][name];
+        let fits = match spec["type"].as_str() {
+            Some("string") => value.is_string(),
+            Some("integer") => value.is_i64() || value.is_u64(),
+            Some("number") => value.is_number(),
+            Some("boolean") => value.is_boolean(),
+            Some("array") => value.is_array(),
+            Some("object") => value.is_object(),
+            _ => !spec.is_null(),
+        };
+        if !fits || spec["enum"].as_array().is_some_and(|e| !e.contains(value)) {
+            return Err(format!("a valid {name}"));
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn finalize_tool_output(
     tool: &ToolSpec,
@@ -999,9 +1288,14 @@ fn finalize_tool_output(
     st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
 ) -> Flow {
+    if let Some(k) = st.search_spec.as_ref().and_then(|s| s.done_key.as_ref()) {
+        st.goal_reached = out.resolved.get(k) == Some(&Value::Bool(true));
+    }
+    let worked = st.search_spec.as_ref().map(|s| out.resolved.get(&s.worked_key) != Some(&Value::Bool(false)));
     let mut withheld: Option<&str> = None;
     let mut evidence_opt = out.evidence;
     let mut out_resolved = out.resolved;
+    let mut images = out.images;
     let is_agent = tool.kind == ToolKind::CodingAgent;
     let src = format!(
         "{}:{}",
@@ -1015,13 +1309,17 @@ fn finalize_tool_output(
         Some(&tool.transport),
         tool.mutating,
     ) {
+        let mut payload = json!({"evidence": evidence_opt, "resolved": out_resolved, "args": args});
+        if !images.is_empty() {
+            payload["images"] = json!(images);
+        }
         let hctx = HookContext::new(
             HookEventKind::PostToolCall,
             Some(tool.id.clone()),
             Some(tool.transport.clone()),
             tool.mutating,
             Some(exec_id.to_string()),
-            json!({"evidence": evidence_opt, "resolved": out_resolved, "args": args}),
+            payload,
             env.clone(),
         );
         let hdec = ctx.hooks.evaluate(&hctx, ctx.hook_handler);
@@ -1040,6 +1338,9 @@ fn finalize_tool_output(
                 ledger.log(ev.clone());
                 // The reviewer needs the flagged output. It is kept in the session log only.
                 ev["withheld_output"] = json!({"evidence": evidence_opt, "resolved": out_resolved});
+                if !images.is_empty() {
+                    ev["withheld_output"]["images"] = json!(images);
+                }
                 let _ = record(ctx, ledger, "hook_escalated", ev);
                 withheld = Some("escalated");
             }
@@ -1047,6 +1348,9 @@ fn finalize_tool_output(
                 if let Some(mp) = hdec.modified_payload {
                     if let Some(ev_txt) = mp.get("evidence").and_then(|v| v.as_str()) {
                         evidence_opt = Some(ev_txt.to_string());
+                    }
+                    if let Some(new) = mp.get("images").and_then(|v| serde_json::from_value(v.clone()).ok()) {
+                        images = new;
                     }
                     if let Some(Value::Object(rmap)) = mp.get("resolved") {
                         out_resolved = rmap.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -1058,6 +1362,7 @@ fn finalize_tool_output(
 
     if withheld.is_some() {
         evidence_opt = None;
+        images.clear();
         out_resolved.clear();
     }
     if !out_resolved.is_empty() {
@@ -1066,10 +1371,11 @@ fn finalize_tool_output(
     for (k, v) in &out_resolved {
         st.resolved.insert(k.clone(), v.clone());
     }
-    if let Some(text) = &evidence_opt {
-        ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text.clone()).with_hint(tool.id.clone()));
+    if evidence_opt.is_some() || !images.is_empty() {
+        let text = evidence_opt.clone().unwrap_or_default();
+        ledger.add_evidence(EvidenceItem::new_untrusted(src.clone(), text).with_images(images.clone()).with_hint(tool.id.clone()));
     }
-    let _ = record(ctx, ledger, "tool_completed", json!({
+    let mut done = json!({
         "tool": tool.id,
         "transport": tool.transport,
         "is_agent": is_agent,
@@ -1081,7 +1387,16 @@ fn finalize_tool_output(
         "evidence": evidence_opt,
         "resolved": out_resolved,
         "withheld": withheld,
-    }));
+    });
+    if !images.is_empty() {
+        done["images"] = json!(images);
+    }
+    if let (Some(s), Some(worked)) = (&mut st.search, worked) {
+        s.record(&tool.id, worked);
+        done["worked"] = json!(worked);
+        done["goal_reached"] = json!(st.goal_reached);
+    }
+    let _ = record(ctx, ledger, "tool_completed", done);
     if withheld == Some("escalated") {
         Flow::Stop
     } else {
@@ -1093,6 +1408,8 @@ fn finalize_tool_output(
 #[derive(Default)]
 struct RunState {
     visited: BTreeSet<String>,
+    /// Calls whose arguments were filled in, so that none is made twice.
+    calls: BTreeSet<String>,
     blocked_tools: BTreeSet<String>,
     history: Vec<String>,
     resolved: BTreeMap<String, Value>,
@@ -1103,6 +1420,13 @@ struct RunState {
     remaining_budget: f64,
     /// A `post_tool_call` hook sent a tool's output to a human, here or in a nested router.
     halted: bool,
+    /// Evidence items the run was given. The rest came from tools.
+    given: usize,
+    /// What was tried where, when the pack has `[search]`.
+    search: Option<Search>,
+    search_spec: Option<SearchSpec>,
+    /// The last tool said the goal is reached (`done_key`).
+    goal_reached: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1179,7 +1503,7 @@ fn authorize_call<'t>(
     pack: &RouterPack,
     input_id: &str,
     step: usize,
-    call: ToolCall<'t>,
+    mut call: ToolCall<'t>,
     ledger: &mut ProvenanceLedger,
     st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
@@ -1199,7 +1523,32 @@ fn authorize_call<'t>(
         ledger.log(ev.clone());
         let _ = record(ctx, ledger, "precondition_checked", ev);
     }
-    let missing = precond.missing;
+    let mut missing = precond.missing;
+    // A resumed call keeps the arguments it started with.
+    if let (true, true, Some(schema)) = (missing.is_empty(), call.args.is_empty(), &tool.input_schema) {
+        let mut evidence = ledger.render_input();
+        evidence.push_text(&format!("\n\nGOAL: {}", pack.goal));
+        let request = FrontierRequest {
+            model: pack.frontier_model.clone(),
+            input: evidence,
+            thinking_level: Some("low".into()),
+            provider: pack.frontier_provider.clone(),
+            base_url: pack.frontier_url.clone(),
+            auth_env: pack.frontier_auth_env.clone(),
+        };
+        let (args, usage) = fill_args(&tool.description, schema, request, ctx.frontier)?;
+        st.telemetry.record_frontier(&pack.frontier_model, &usage);
+        match args {
+            Ok(args) => call.args = args,
+            Err(why) => missing.push(why),
+        }
+        let written = json!([tool.id, call.args]).to_string();
+        if missing.is_empty() && !st.calls.insert(written) {
+            // The same question gets the same answer: offer the other tools instead.
+            st.blocked_tools.insert(tool.id.clone());
+            return Ok(Gate::Skip);
+        }
+    }
     if !missing.is_empty() {
         let ev = json!({
             "node": "ToolRouterPrecondition",
@@ -1222,7 +1571,8 @@ fn authorize_call<'t>(
     let env = ledger
         .delegate_envelope(
             input_id,
-            if tool.mutating { "mutating" } else { "readonly" },
+            // An ACP agent does what the mode says, and asks before each change.
+            if tool.mutating || (tool.transport == ToolTransport::Acp && pack.allow_mutating) { "mutating" } else { "readonly" },
             &st.resolved,
         )
         .with_execution_id(call.execution_id.clone())
@@ -1355,8 +1705,7 @@ fn node_effects(node: &NodeRef, allow_mutating: bool, loader: &dyn NodeLoader, d
     for t in router.tools.iter().filter(|t| allow_mutating || !t.mutating) {
         effects = effects.and(Effects { mutating: t.mutating, idempotent: t.idempotent && !t.mutating });
         if t.kind == ToolKind::SelfRecurse {
-            let nested = t.node_pack.as_deref().or(t.cascade_pack.as_deref());
-            effects = effects.and(match nested.map(|path| loader.load_node(path)) {
+            effects = effects.and(match t.called_pack().map(|path| loader.load_node(path)) {
                 Some(Ok(n)) if depth > 0 => node_effects(&n, allow_mutating, loader, depth - 1),
                 _ => Effects { mutating: true, idempotent: false },
             });
@@ -1375,9 +1724,7 @@ fn resolve_node(
         return Ok(None);
     }
     let path = tool
-        .node_pack
-        .as_deref()
-        .or(tool.cascade_pack.as_deref())
+        .called_pack()
         .ok_or_else(|| ProviderError::Tool(tool.id.clone(), "missing node_pack / cascade_pack path".into()))?;
     if ctx.depth >= pack.max_recurse_depth {
         return Err(ProviderError::Tool(
@@ -1543,7 +1890,11 @@ fn execute_single_tool(
                 hooks: ctx.hooks,
                 hook_handler: ctx.hook_handler,
             };
-            let out = ctx.executor.execute_with_context(tool, &env, &exec_ctx)?;
+            let out = match ctx.executor.execute_with_context(tool, &env, &exec_ctx) {
+                // What went wrong is evidence too: the next step can correct it.
+                Err(e) if pack.continue_on_error => ToolOutput { evidence: Some(format!("FAILED: {e}")), ..Default::default() },
+                out => out?,
+            };
             return Ok(finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, st, ctx));
         }
         ToolKind::SelfRecurse => {
@@ -1577,6 +1928,9 @@ fn execute_single_tool(
                     (serde_json::to_value(&sub_summary).unwrap_or(Value::Null), ev_t, EvidenceTrust::ModelDerived, sub_res.telemetry)
                 }
                 NodeRef::Domain(dom_pack) => {
+                    if ledger.has_images() {
+                        return Err(ProviderError::Tool(tool.id.clone(), "domain packs read text only, and the ledger holds pictures".into()));
+                    }
                     let raw = ledger.render_for_model();
                     let noop_oracle = |_ax: &AxisSpec| UNABLE_TO_DETERMINE.to_string();
                     let sub_res = run_domain_pack(&dom_pack, input_id, &raw, ctx.decision, &noop_oracle)?;
@@ -1590,11 +1944,13 @@ fn execute_single_tool(
                     sub_router.allow_mutating = sub_router.allow_mutating && pack.allow_mutating;
                     let mut child_active = ctx.active_packs.clone();
                     child_active.insert(sub_router.name.clone());
+                    // The caller's hooks decide first, so a nested pack can add limits but not lift any.
+                    let hooks = HookChain::new([ctx.hooks.hooks(), &sub_router.hooks].concat());
                     let mut child_ctx = RuntimeContext {
                         decision: ctx.decision,
                         frontier: ctx.frontier,
                         executor: ctx.executor,
-                        hooks: ctx.hooks,
+                        hooks: &hooks,
                         hook_handler: ctx.hook_handler,
                         node_loader: ctx.node_loader,
                         recorder: None,
@@ -1640,7 +1996,8 @@ fn execute_single_tool(
                 "Synthesize a concise, grounded summary using ONLY the evidence below. Do not invent facts.",
             );
             let target_model = tool.model.as_deref().unwrap_or(&pack.frontier_model);
-            let full_prompt = format!("{prompt_tmpl}\n\n{}", ledger.render_for_model());
+            let mut full_prompt = Input::from(format!("{prompt_tmpl}\n\n"));
+            full_prompt.append(ledger.render_input());
             let fresp = ctx.frontier.generate(&FrontierRequest {
                 model: target_model.to_string(),
                 input: full_prompt,
@@ -1689,39 +2046,8 @@ mod tests {
     use std::cell::RefCell;
 
     fn mk_tool(id: &str, mutating: bool, cost: f64) -> ToolSpec {
-        ToolSpec {
-            id: id.into(),
-            description: id.into(),
-            kind: ToolKind::Tool,
-            transport: ToolTransport::Subprocess,
-            cost,
-            mutating,
-            idempotent: !mutating,
-            repeatable: false,
-            cmd: vec![],
-            command: None,
-            url: None,
-            mcp_tool: None,
-            mcp_args: None,
-            mcp_mode: None,
-            slots: BTreeMap::new(),
-            cwd: None,
-            auth_env: None,
-            prompt: None,
-            timeout_s: None,
-            cascade_pack: None,
-            node_pack: None,
-            requires_tools: vec![],
-            min_prior_tools: 0,
-            thinking_level: None,
-            model: None,
-            llm_provider: None,
-            a2a_mode: None,
-            a2a_context_id: None,
-            required_inputs: vec![],
-            verify_exact_fit: false,
-            precondition_threshold: None,
-        }
+        let tool = ToolSpec::new(id.into(), id.into(), ToolKind::Tool, ToolTransport::Subprocess, cost);
+        ToolSpec { mutating, idempotent: !mutating, ..tool }
     }
 
     struct MenuDec;
@@ -1778,6 +2104,7 @@ mod tests {
             *self.last_env_arg.borrow_mut() = env.args.get("env").and_then(|v| v.as_str()).map(|s| s.to_string());
             Ok(ToolOutput {
                 evidence: Some("shortfall=720000".into()),
+                images: Vec::new(),
                 resolved: BTreeMap::new(),
             })
         }
@@ -1795,6 +2122,7 @@ mod tests {
         );
         let pack = RouterPack {
             name: "test".into(),
+            description: String::new(),
             goal: "check cap".into(),
             decision_model: "gemini-decision-2".into(),
             frontier_model: "gemini-4-helium".into(),
@@ -1812,6 +2140,9 @@ mod tests {
             precondition_threshold: 0.5,
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
+            evidence_window: None,
+            continue_on_error: false,
+            search: None,
             tools: vec![calc, mk_tool("nuke_db", true, 0.1)],
         };
         let mut ledger = ProvenanceLedger::new();
@@ -1904,6 +2235,7 @@ mod tests {
         }
         let pack = RouterPack {
             name: "wave".into(),
+            description: String::new(),
             goal: "gather a and b".into(),
             decision_model: "gemini-decision-2".into(),
             frontier_model: "gemini-4-helium".into(),
@@ -1921,6 +2253,9 @@ mod tests {
             precondition_threshold: 0.5,
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
+            evidence_window: None,
+            continue_on_error: false,
+            search: None,
             tools: vec![mk_tool("a", false, 1.0), mk_tool("b", false, 1.0)],
         };
         let mut ledger = ProvenanceLedger::new();
@@ -1966,6 +2301,7 @@ mod tests {
         t.verify_exact_fit = true;
         let pack = RouterPack {
             name: "precond".into(),
+            description: String::new(),
             goal: "find me a train from Boston".into(),
             decision_model: "gemini-decision-2".into(),
             frontier_model: "gemini-4-helium".into(),
@@ -1983,6 +2319,9 @@ mod tests {
             precondition_threshold: 0.5,
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
+            evidence_window: None,
+            continue_on_error: false,
+            search: None,
             tools: vec![t],
         };
         let mut ledger = ProvenanceLedger::new();

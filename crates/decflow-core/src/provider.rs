@@ -1,3 +1,4 @@
+use crate::input::{Media, Input};
 use crate::ledger::DelegateEnvelope;
 use crate::spec::ToolSpec;
 use crate::telemetry::ApiUsage;
@@ -71,7 +72,7 @@ impl DecisionAnswer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DecisionRequest {
     pub model: String,
-    pub input: String,
+    pub input: Input,
     pub questions: BTreeMap<String, DecisionQuestion>,
 }
 
@@ -85,7 +86,7 @@ pub struct DecisionResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrontierRequest {
     pub model: String,
-    pub input: String,
+    pub input: Input,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<String>,
     /// Optional provider backend override: `"gemini"`, `"openai"` (incl. OpenRouter/vLLM/Ollama), or `"anthropic"`.
@@ -94,7 +95,7 @@ pub struct FrontierRequest {
     /// Optional endpoint base URL override (e.g. `http://localhost:11434/v1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
-    /// Optional env var name holding the API key for this request (never hardcoded!).
+    /// Optional env var name holding the API key for this request (never hardcoded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_env: Option<String>,
 }
@@ -108,9 +109,12 @@ pub struct FrontierResponse {
     pub model: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ToolOutput {
     pub evidence: Option<String>,
+    /// Pictures that belong with `evidence`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Media>,
     #[serde(default)]
     pub resolved: BTreeMap<String, Value>,
 }

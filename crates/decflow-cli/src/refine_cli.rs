@@ -6,7 +6,7 @@ use decflow_core::{
     judge, parse_proposals, refine_prompt, sha256_hex, CascadePack, CheckSpec, DecisionProvider, Example,
     FrontierProvider, FrontierRequest, NodeRef, Telemetry, Verdict,
 };
-use decflow_providers::{MultiFrontierProvider, VcrMode, VcrProvider};
+use decflow_providers::MultiFrontierProvider;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -20,19 +20,37 @@ const MAX_WRONG_SHOWN: usize = 8;
 const MAX_RIGHT_SHOWN: usize = 6;
 const MAX_PROMPT_CHARS: usize = 80_000;
 
+#[derive(clap::Args)]
 pub struct RefineArgs {
+    #[arg(long)]
     pub pack: PathBuf,
+    /// Labelled JSONL, as for `eval`. Keep your final test data out of it.
+    #[arg(long)]
     pub dataset: PathBuf,
+    /// Where to write the new pack.
+    #[arg(long)]
     pub out: PathBuf,
-    /// Checks to work on. The ones with the most errors if empty.
+    /// Check to work on. Repeat for several. Default: the ones with the most errors.
+    #[arg(long = "check")]
     pub checks: Vec<String>,
+    #[arg(long, default_value_t = 3)]
     pub max_checks: usize,
+    /// Proposals to ask for, for each check.
+    #[arg(long, default_value_t = 3)]
     pub candidates: usize,
+    /// Model that writes the proposals. Default: the pack's frontier model.
+    #[arg(long)]
     pub model: Option<String>,
+    /// Thinking level for writing proposals. The pack's own level is not changed.
+    #[arg(long, default_value = "high")]
     pub thinking: String,
-    pub vcr_mode: VcrMode,
-    pub vcr_dir: PathBuf,
+    #[arg(long, default_value = "auto", value_parser = ["off", "read", "record", "auto"])]
+    pub vcr: String,
+    #[arg(long)]
+    pub vcr_dir: Option<PathBuf>,
+    #[arg(long, default_value_t = 4)]
     pub jobs: usize,
+    #[arg(long)]
     pub progress: bool,
 }
 
@@ -112,7 +130,7 @@ pub fn exec_refine(args: RefineArgs) -> Result<Value> {
     }
     let kept: BTreeMap<String, BTreeSet<String>> =
         pack.checks.iter().map(|c| (c.key().to_string(), kept_back(&rows, c.key()))).collect();
-    let provider = VcrProvider::new(MultiFrontierProvider::from_env(), args.vcr_dir.clone(), args.vcr_mode);
+    let provider = crate::open_vcr(MultiFrontierProvider::from_env(), &args.vcr, &args.vcr_dir);
 
     if args.progress {
         eprintln!("running {} as it is", pack.name);
@@ -223,7 +241,7 @@ where
     let model = args.model.clone().unwrap_or_else(|| cfg.frontier_model.clone());
     let reply = provider.generate(&FrontierRequest {
         model: model.clone(),
-        input: refine_prompt(check, &wrong, &right, args.candidates),
+        input: refine_prompt(check, &wrong, &right, args.candidates).into(),
         thinking_level: Some(args.thinking.clone()),
         provider: cfg.frontier_provider.clone(),
         base_url: cfg.frontier_url.clone(),
