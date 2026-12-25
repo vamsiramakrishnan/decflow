@@ -241,6 +241,10 @@ pub struct CascadeConfig {
     pub slice_threshold: f64,
     #[serde(default = "default_max_slice_chunks")]
     pub max_slice_chunks: usize,
+    /// Texts up to this many bytes are read whole. In a longer one the decision model first finds
+    /// the passages that bear on the checks, and only those are judged.
+    #[serde(default = "default_read_bytes")]
+    pub read_bytes: usize,
     /// Expand each semantic chunk hit by ±1 neighbor chunk to preserve carve-outs/definitions.
     #[serde(default = "default_neighbor_window")]
     pub slice_neighbor_window: usize,
@@ -325,6 +329,7 @@ impl Default for CascadeConfig {
             slice_min_chars: default_slice_min_chars(),
             slice_threshold: default_slice_threshold(),
             max_slice_chunks: default_max_slice_chunks(),
+            read_bytes: default_read_bytes(),
             slice_neighbor_window: default_neighbor_window(),
             doc_ev_threshold: None,
             bypass_above_chars: None,
@@ -889,6 +894,8 @@ fn default_min_tension() -> f64 { 0.25 }
 fn default_max_ne() -> f64 { 0.70 }
 fn default_slice_min_chars() -> usize { 16_000 }
 fn default_slice_threshold() -> f64 { 0.20 }
+/// Under the 262,144 tokens that `gemini-decision-2` accepts, at 2.3 bytes a token or more.
+fn default_read_bytes() -> usize { 600_000 }
 fn default_max_slice_chunks() -> usize { 6 }
 fn default_neighbor_window() -> usize { 1 }
 fn default_max_steps() -> usize { 6 }

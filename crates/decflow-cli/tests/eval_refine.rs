@@ -261,6 +261,37 @@ fn a_filter_stops_early_when_nothing_works() {
 }
 
 #[test]
+fn a_big_pile_is_read_in_full_and_paid_for_once() {
+    let lab = Lab::new("pile", json!({}));
+    let limited = "limited, only for clauses (a)";
+    for folder in ["pile/sub", "pile/.hidden"] {
+        fs::create_dir_all(lab.path(folder)).unwrap();
+    }
+    for i in 0..60 {
+        lab.write(&format!("pile/{}{i:02}.txt", if i % 2 == 0 { "sub/" } else { "" }), &format!("Contract {i} is {}", if i < 50 { limited } else { "general" }));
+    }
+    fs::write(lab.path("pile/scan.bin"), [0xff, 0xfe]).unwrap();
+    let run = |args: &[&str]| {
+        let calls = lab.calls.load(Ordering::SeqCst);
+        let out = lab.command(&[&["is", "Is the promise limited?"], args].concat()).output().unwrap();
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap(), lab.calls.load(Ordering::SeqCst) - calls)
+    };
+    let (told, _, calls) = run(&["pile", "--estimate"]);
+    assert!(told.contains("61 items") && told.contains("all of them: about $") && told.contains("tried 50"), "{told}");
+    let (out, err, rest) = run(&["pile"]);
+    assert!(out.lines().count() == 50 && out.contains("pile/sub/00.txt") && err.contains("scan.bin"), "{out}{err}");
+    assert!(calls >= 49 && calls + rest == 60, "what the estimate tried is not asked again: {calls} {rest}");
+    assert_eq!(run(&["pile"]), (out, err, 0));
+    assert_eq!(run(&["pile", "--fresh"]).2, 60);
+    assert_eq!(run(&["pile/sub/00.txt", "--where"]).0, format!("pile/sub/00.txt:1: Contract 0 is {limited}\n"));
+
+    // A pack that judges a folder as one item gets all of it, too.
+    let out = lab.command(&["cascade", "--pack", "pack.toml", "--input", "pile"]).output().unwrap();
+    let (result, err): (Value, _) = (serde_json::from_slice(&out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap());
+    assert!(result["result"]["raw_chars"].as_u64().unwrap() > 60 * 20 && err.contains("not read") && err.contains("scan.bin"), "{result}{err}");
+}
+
+#[test]
 fn a_filter_reports_a_bad_item_and_goes_on() {
     let lab = Lab::new("filter_bad_items", json!({}));
     let limited = "limited, only for clauses (a)";
@@ -274,8 +305,8 @@ fn a_filter_reports_a_bad_item_and_goes_on() {
         let out = lab.command(&[&["is", "Is the promise limited?"], args].concat()).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
-    let (code, out, err) = run(&["binary", "empty", ".", "limited, only for clauses", "binary", "binary", "good"]);
-    assert_eq!((code, out.as_str(), err.lines().count()), (2, "good\n", 6), "{err}");
+    let (code, out, err) = run(&["binary", "empty", "limited, only for clauses", "binary", "binary", "good"]);
+    assert_eq!((code, out.as_str(), err.lines().count()), (2, "good\n", 5), "{err}");
     let (code, out, err) = run(&["-l", "--json", "taken.jsonl", "nowhere", "big.jsonl"]);
     assert_eq!((code, out), (2, format!("{},\"answer\":\"yes\"}}\n", big.strip_suffix('}').unwrap())));
     assert!(err.contains("already has a field 'answer'") && err.contains("nowhere"), "{err}");
@@ -345,7 +376,7 @@ fn a_request_finds_its_command_and_a_drafted_pack_is_used_again() {
     let calls = lab.calls.load(Ordering::SeqCst);
     let (second, told) = run("sort these clauses");
     assert!(second == first && told.contains("packs/p.toml") && !told.contains("new"), "{told}");
-    assert_eq!(lab.calls.load(Ordering::SeqCst) - calls, 4, "two for the route, one for each line, none to a large model");
+    assert_eq!(lab.calls.load(Ordering::SeqCst) - calls, 1, "the route, which now has a saved pack to choose. The lines have their answers");
     let foreign = format!("{PACK}[config]\nfrontier_url = \"http://127.0.0.1:1\"\n");
     fs::write(lab.path(".decflow/packs/p.toml"), foreign).unwrap();
     assert!(run("sort these clauses").1.contains("skipped .decflow/packs/p.toml"));

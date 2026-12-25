@@ -70,6 +70,7 @@ All primary rows below run directly through `./target/release/decflow` (`eval` o
 ## Empirically Validated Defaults
 - Single-prefill coalescing (`Noul`, `BipolarAsk`, `PermutedChoice` + optional paired tension probes, and closed-set `slots` in **1** fast call).
 - `slice_min_chars = 16000` (full context on medium docs; zero premature slicing).
+- `read_bytes = 600000` (a longer text is searched in windows of this size, and the small model judges the passages found, not the whole).
 - Hierarchical zero-truncation slicing above `16k`: `slice_chunk_chars = 1400`, `slice_overlap_chars = 150`, `slice_per_check = true` (`k=3`), recursive Stage-B tournament refinement (`depth ≤ 4`), `slice_neighbor_window = 1`, `slice_preamble_anchor = true` (`CHUNK 0` + partial-excerpt anti-FP guard).
 - `precondition_threshold = 0.50` with atomic `required_inputs` (`verify_exact_fit = false`).
 - `thinking_level = "low"` on frontier leaves.

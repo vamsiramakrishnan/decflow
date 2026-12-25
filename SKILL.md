@@ -20,7 +20,7 @@ decflow teach triage.toml mail.txt team=billing              # keep a correction
 decflow "fix the date bug" --allow-mutating --check "cargo test"   # works through connected tools and agents (`decflow acp add claude`)
 ```
 
-stdout holds results only. `--json` gives one JSON line per item, in order. `--jobs` sets how many run at once (16), `--batch 10` judges ten short texts per call.
+stdout holds results only. `--json` gives one JSON line per item, in order. `--jobs` sets how many run at once (16), `--batch 10` judges ten short texts per call. Folders work as files do. Before a big pile use `--estimate`. A stopped run continues if you run it again. `--where` shows the line behind each answer.
 Ask about one thing per question, and say what counts as yes.
 
 For everything else there is:

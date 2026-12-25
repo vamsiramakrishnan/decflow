@@ -9,6 +9,7 @@ pub mod hash;
 pub mod hooks;
 pub mod input;
 pub mod ledger;
+pub mod locate;
 pub mod math;
 pub mod provider;
 pub mod refine;
@@ -47,6 +48,7 @@ pub use hooks::{
     StaticHookHandler, HOOK_PROTOCOL,
 };
 pub use input::{ContentBlock, Media, Input};
+pub use locate::{locate, Place};
 pub use ledger::{
     DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, DELEGATE_PROTOCOL,
     UNABLE_TO_DETERMINE,

@@ -193,7 +193,8 @@ footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
 <p>decflow takes text, PDFs, scans, photos, calls and video, from a file, a pipe or a link.</p>
 <div>
 <details><summary><b>How does it open a link?</b></summary><div><p>With the tools you already have: the GitHub command, a server you connected, or the open web. It remembers the way that worked.</p><code>decflow is "Do we have to act on this?" https://github.com/acme/app/issues/412</code></div></details>
-<details><summary><b>What about a very long contract?</b></summary><div><p>decflow finds the passages that bear on your question and reads those with their neighbours. It cut one contract of 300,000 characters from 77 passages to 7. It does not cut the end off.</p></div></details>
+<details><summary><b>What about a very long contract?</b></summary><div><p>The small model reads up to 600 KB in one go. In a longer file it first searches all of it for the passages that bear on your question. A large model never gets the whole contract: for one of 300,000 characters, decflow passed on 7 of 77 passages.</p></div></details>
+<details><summary><b>And a folder with thousands of files?</b></summary><div><p>decflow reads every file, and names any it cannot read. It keeps each answer, so a run that stops halfway goes on from there, and next month only the new files cost anything.</p><code>decflow is "Does it renew by itself?" contracts/ --estimate</code><p><code>--where</code> shows the line behind each answer.</p></div></details>
 </div>
 </div>
 

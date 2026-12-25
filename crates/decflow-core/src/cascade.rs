@@ -79,6 +79,8 @@ pub fn run_cascade(
 
     let mut outcomes: BTreeMap<String, CheckOutcome> = BTreeMap::new();
     let mut flagged: Vec<String> = Vec::new();
+    // What was read of a text that is too long to read at once.
+    let mut found = None;
     let check_map: BTreeMap<&str, &CheckSpec> = pack.checks.iter().map(|ch| (ch.key(), ch)).collect();
 
     if bypassed {
@@ -107,9 +109,13 @@ pub fn run_cascade(
             questions.extend(fast_questions(wording).into_iter().map(|(id, q)| (format!("{id}__w{i}"), q)));
         }
 
+        if cfg.slice_chunks && !ledger.has_images() && ledger.evidence().iter().map(|e| e.text.len()).sum::<usize>() > cfg.read_bytes {
+            let keys: Vec<String> = pack.checks.iter().map(|c| c.key().to_string()).collect();
+            found = Some(slice_evidence(ledger, &keys, &check_map, cfg, decision_provider, &mut telemetry)?);
+        }
         let req = DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: ledger.render_input(),
+            input: found.as_ref().map_or_else(|| ledger.render_input(), |(passages, ..)| Input::from(passages.clone())),
             questions,
         };
         let res = decision_provider.decide(&req)?;
@@ -240,8 +246,10 @@ pub fn run_cascade(
             sent_chars = raw_chars;
             (ledger.render_input(), false)
         } else {
-            let (sliced, rc, sc, ws) =
-                slice_evidence(ledger, &flagged, &check_map, cfg, decision_provider, &mut telemetry)?;
+            let (sliced, rc, sc, ws) = match found {
+                Some(passages) => passages,
+                None => slice_evidence(ledger, &flagged, &check_map, cfg, decision_provider, &mut telemetry)?,
+            };
             raw_chars = rc;
             sent_chars = sc;
             // Slicing drops text no check needs. Pictures cannot be cut that way, so all are kept.
@@ -683,6 +691,79 @@ fn slice_evidence(
         })
         .collect();
 
+    // One window at a time, each as much as the decision model can read at once.
+    let mut keep_chunks: BTreeSet<usize> = BTreeSet::new();
+    let mut start = 0;
+    while start < chunks.len() {
+        let mut bytes = 0;
+        let fits = chunks[start..].iter().take_while(|(_, c)| { bytes += c.len(); bytes <= cfg.read_bytes }).count();
+        let end = start + fits.max(1);
+        let kept = keep_sections(&chunks[start..end], &hints, per_check, max_q, cfg, decision_provider, telemetry)?;
+        keep_chunks.extend(kept.into_iter().map(|i| start + i));
+        start = end;
+    }
+
+    // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
+    // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
+    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs).
+    let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
+    if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
+        let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
+        let (refined, rounds) = refine_chunks_recursive(
+            fine_list,
+            chunks.as_slice(),
+            &hints,
+            cfg,
+            max_q,
+            decision_provider,
+            telemetry,
+        )?;
+        if !refined.is_empty() {
+            ledger.log(json!({
+                "node": "CascadeStageB",
+                "candidates_in": keep_chunks.len(),
+                "chunks_out": refined.len(),
+                "rounds": rounds,
+                "max_q": max_q,
+            }));
+            keep_chunks = refined;
+        }
+    }
+
+    let was_sliced = keep_chunks.len() < chunks.len();
+    let mut parts: Vec<String> = Vec::with_capacity(keep_chunks.len() + 3);
+    if ledger.evidence().iter().any(|e| e.trust != EvidenceTrust::Trusted) {
+        parts.push(lane1_heading(ledger.evidence()));
+    }
+    if was_sliced && cfg.slice_preamble_anchor && !keep_chunks.contains(&0) && !chunks.is_empty() {
+        parts.push(format!("[DOC PREAMBLE / CHUNK 0 | source={}]\n{}", chunks[0].0, chunks[0].1));
+    }
+    for i in keep_chunks {
+        parts.push(format!("[CHUNK {i} | source={}]\n{}", chunks[i].0, chunks[i].1));
+    }
+    let lane2_extra = if lane2.is_empty() { 0 } else { lane2.chars().count() + 2 };
+    if !lane2.is_empty() {
+        parts.push(lane2);
+    }
+    let sliced = parts.join("\n\n");
+    let raw_total = raw_ev_chars + lane2_extra;
+    let sent_total = sliced.chars().count();
+    Ok((sliced, raw_total, sent_total, was_sliced))
+}
+
+/// The chunks of one window that bear on the checks, found by asking about at most `max_q` sections of it.
+#[allow(clippy::too_many_arguments)]
+fn keep_sections(
+    chunks: &[(String, String)],
+    hints: &[(String, String)],
+    per_check: bool,
+    max_q: usize,
+    cfg: &crate::spec::CascadeConfig,
+    decision_provider: &dyn DecisionProvider,
+    telemetry: &mut Telemetry,
+) -> Result<std::collections::BTreeSet<usize>, ProviderError> {
+    use std::collections::BTreeSet;
+
     // Stage A: Use fine chunks directly when within budget, else group into balanced
     // full-text sections, with nothing truncated.
     let groups: Vec<(Vec<usize>, String)> = if chunks.len() <= max_q {
@@ -692,7 +773,7 @@ fn slice_evidence(
             .map(|(i, (src, ch))| (vec![i], format!("[CHUNK {i} | source={src}]\n{ch}")))
             .collect()
     } else {
-        group_chunks_balanced(&chunks, max_q)
+        group_chunks_balanced(chunks, max_q)
     };
     let coarse_input = groups
         .iter()
@@ -807,59 +888,7 @@ fn slice_evidence(
         .collect()
     };
 
-    let mut keep_chunks: BTreeSet<usize> = BTreeSet::new();
-    for gi in &keep_groups {
-        for &ci in &groups[*gi].0 {
-            keep_chunks.insert(ci);
-        }
-    }
-
-    // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
-    // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
-    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs).
-    let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
-    if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
-        let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
-        let (refined, rounds) = refine_chunks_recursive(
-            fine_list,
-            chunks.as_slice(),
-            &hints,
-            cfg,
-            max_q,
-            decision_provider,
-            telemetry,
-        )?;
-        if !refined.is_empty() {
-            ledger.log(json!({
-                "node": "CascadeStageB",
-                "candidates_in": keep_chunks.len(),
-                "chunks_out": refined.len(),
-                "rounds": rounds,
-                "max_q": max_q,
-            }));
-            keep_chunks = refined;
-        }
-    }
-
-    let was_sliced = keep_chunks.len() < chunks.len();
-    let mut parts: Vec<String> = Vec::with_capacity(keep_chunks.len() + 3);
-    if ledger.evidence().iter().any(|e| e.trust != EvidenceTrust::Trusted) {
-        parts.push(lane1_heading(ledger.evidence()));
-    }
-    if was_sliced && cfg.slice_preamble_anchor && !keep_chunks.contains(&0) && !chunks.is_empty() {
-        parts.push(format!("[DOC PREAMBLE / CHUNK 0 | source={}]\n{}", chunks[0].0, chunks[0].1));
-    }
-    for i in keep_chunks {
-        parts.push(format!("[CHUNK {i} | source={}]\n{}", chunks[i].0, chunks[i].1));
-    }
-    let lane2_extra = if lane2.is_empty() { 0 } else { lane2.chars().count() + 2 };
-    if !lane2.is_empty() {
-        parts.push(lane2);
-    }
-    let sliced = parts.join("\n\n");
-    let raw_total = raw_ev_chars + lane2_extra;
-    let sent_total = sliced.chars().count();
-    Ok((sliced, raw_total, sent_total, was_sliced))
+    Ok(keep_groups.iter().flat_map(|gi| groups[*gi].0.iter().copied()).collect())
 }
 
 /// Recursively refine candidate chunk indices via balanced fine-chunk tournament batching.
@@ -1159,6 +1188,43 @@ mod tests {
             })
         }
     }
+    #[test]
+    fn a_text_too_long_to_read_at_once_is_searched_in_full() {
+        /// Knows the word, and refuses more than it can read.
+        struct Reader(usize, RefCell<usize>);
+        impl DecisionProvider for Reader {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                *self.1.borrow_mut() += 1;
+                let text = req.input.text();
+                assert!(text.len() < self.0, "{}", text.len());
+                let part = |q: &DecisionQuestion| {
+                    let DecisionQuestion::Noul { instructions } = q else { return text.to_string() };
+                    let Some(name) = instructions.split_once('[').and_then(|(_, r)| r.split_once(']')).map(|(n, _)| n) else { return text.to_string() };
+                    let from = text.find(&format!("[{name}")).unwrap();
+                    let kind = &name[..name.find(' ').unwrap()];
+                    let len = text[from + 1..].find(&format!("\n\n[{kind} ")).unwrap_or(text.len() - from - 1);
+                    text[from..from + 1 + len].to_string()
+                };
+                let answers = req.questions.iter().map(|(k, q)| (k.clone(), DecisionAnswer::Noul { noul: if part(q).contains("lemon soup") { 0.97 } else { 0.03 }, confidence: 0.9 }));
+                Ok(DecisionResponse { answers: answers.collect(), usage: ApiUsage::default() })
+            }
+        }
+        let ask = CheckSpec::Noul { key: "soup".into(), instructions: "Is there soup?".into(), threshold: 0.5 };
+        let pack = CascadePack { name: "p".into(), description: String::new(), config: CascadeConfig::default(), checks: vec![ask] };
+        let run = |soup: bool| {
+            let mut lines = vec!["Nothing of note is said in this line, though it is not short."; 40_000];
+            lines[31_000] = if soup { "On Thursdays there is lemon soup." } else { lines[0] };
+            let mut ledger = ProvenanceLedger::new();
+            ledger.add_evidence(EvidenceItem::new("long", lines.join("\n")));
+            let reader = Reader(pack.config.read_bytes * 11 / 10, RefCell::new(0));
+            let answer = run_cascade(&pack, &mut ledger, &reader, &FakeFront).unwrap().outcomes["soup"].final_value.clone();
+            (answer, reader.1.into_inner())
+        };
+        let (answer, calls) = run(true);
+        assert!(answer == "yes" && calls < 60, "{answer} {calls}");
+        assert_eq!(run(false).0, "no");
+    }
+
     #[test]
     fn wordings_vote_in_one_call_and_a_split_is_escalated() {
         let ask = |key: &str| CheckSpec::Noul { key: key.into(), instructions: "q".into(), threshold: 0.5 };

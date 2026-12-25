@@ -82,10 +82,23 @@ instructions = "Who should answer?"
 criteria = { billing = "money or invoices", support = "something is broken" }
 ```
 
-All three take files (text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm), `--lines` or stdin, judge 16 items at a time, keep the order, and print JSON lines with `--json`.
+All three take files (text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm), folders, `--lines` or stdin, judge 16 items at a time, keep the order, and print JSON lines with `--json`.
 `--sure` adds how sure the small model was, from 0 to 1, so you can check only the rest: `decflow tag triage.toml -l mail.txt --sure | jq -c 'select(.sure < 0.9)'`.
 For thousands of short texts, `--batch 10` puts ten in one call: [two to three times faster](benchmarks/README.md#several-items-in-one-call), but the model then sees other items beside the one it judges.
 An item that fails is reported on stderr and left out, and the exit code is 2.
+
+### Big piles
+
+```sh
+decflow is "Does it renew by itself?" contracts/ --estimate    # tries 50, then says what all of them cost and how long they take
+decflow is "Does it renew by itself?" contracts/ > renews.txt  # stopped halfway? Run it again, and it goes on from there
+decflow is "Does it renew by itself?" contracts/ --where       # contracts/acme.txt:812: This Agreement renews for successive terms …
+```
+
+- **Nothing is left out in silence.** A folder means every file in it and below. A file that cannot be read is named. Hidden files, `target`, `node_modules` and `__pycache__` are not read.
+- **Nothing is paid for twice.** decflow keeps every answer in `~/.decflow/answers`, under a hash of the model, the text and the question, without the text. A text that comes up again costs nothing, and next month only the new files do. `--fresh` asks again.
+- **A file can be longer than the model can read.** Up to 600 KB is read whole. In a longer file the small model first searches all of it for the passages that bear on the question.
+- **Every answer can show its line.** `--where` narrows the file down to the sentence that gives the answer. That reads each file a second time.
 
 ## Links, tools and agents
 
