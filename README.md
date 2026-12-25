@@ -169,6 +169,19 @@ which tool or agent runs next (`decflow route`).
 
 The small model is not for writing, arithmetic, or anything whose answer you cannot list beforehand.
 
+## Inside LangGraph, ADK and coding agents
+
+decflow takes over the points where a graph or an agent decides. Your framework keeps the rest. On 740 items in three jobs it was
+right 94% of the time, against 95% for a large model in the same place:
+
+| | Cost | Typical wait |
+|---|---|---|
+| Refund desk in LangGraph | $0.15 per 1,000, not $1.33 | 0.3 s, not 4.3 s |
+| Front desk with eight agents in Google ADK | $0.11, not $1.24 | 0.1 s, not 2.7 s |
+| Check of each command before a coding agent runs it | $0.12, not $0.93 | 0.1 s, not 3.6 s |
+
+[The graphs, the hook, the data and what to keep in mind](benchmarks/graphs/README.md)
+
 ## Plug it in
 
 | | |

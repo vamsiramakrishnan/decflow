@@ -1,0 +1,11 @@
+name = "kind"
+
+[[checks]]
+kind = "permuted_choice"
+key = "kind"
+instructions = "What is the customer's message about?"
+
+[checks.criteria]
+refund = "a payment they made themselves and want back, were charged for twice, or were promised back"
+unknown = "a payment, debit or withdrawal that they did not make or do not recognise"
+other = "anything else, such as cards, transfers, top-ups, fees, limits or how something works"

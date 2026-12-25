@@ -1,0 +1,10 @@
+name = "back"
+
+[[checks]]
+kind = "permuted_choice"
+key = "back"
+instructions = "According to the case file, does the customer already have the money for this payment back?"
+
+[checks.criteria]
+yes = "the money for this payment is on the customer's account again, or it never left the account"
+no = "it is not, for example because a refund is only promised, waiting or bounced, or a credit belongs to another purchase"

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>decflow: decide a whole pile</title>
-<meta name="claude:search" content="decflow landing page in sixteen steps, drawn with 858 dots: what a decision model does alone, then what decflow adds. It sets a line for doubt, passes hard items on, tests your question by asking it seven ways, uses tools inside a fence, and learns. Install, uses and results on ten piles">
-<meta name="description" content="Put small questions to every message, contract, scan, photo or call. Get an answer from your list, and how sure it is.">
+<title>decflow: small decisions for agents, scripts and piles</title>
+<meta name="claude:search" content="decflow landing page, drawn with 858 dots: what small decisions cost with a large model and with decflow, measured inside LangGraph, Google ADK and a coding agent, how it finds holes in a question, whole folders, tool use inside a fence, where it is behind, and how to install">
+<meta name="description" content="decflow makes the small decisions in LangGraph, ADK, coding agents and big piles of files: about as right as a large model, at a fraction of the cost and the wait.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%23888' stroke-width='3.4' stroke-linecap='round'><path d='M3 13h0M8 13h0M13 13h0M3 8h0M8 8h0'/><path stroke='%23ff4a1c' d='M3 3h0'/></svg>">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono&display=swap">
 <style>
@@ -76,9 +76,10 @@ label { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; c
 
 section { padding: 88px var(--pad); border-top: 1px dotted var(--soft) }
 section > p { margin-top: 14px }
-#notes { list-style: none; margin: 18px 0; padding: 0 }
-#notes li { display: grid; grid-template-columns: 128px 1fr; align-items: center; gap: 4px 20px; padding: 9px 0; border-bottom: 1px dotted var(--soft) }
-#notes svg { height: 22px; margin-bottom: -4px }
+pre { overflow-x: auto; white-space: pre; overflow-wrap: normal }
+.plain { list-style: none; padding: 0; margin: 20px 0 0; max-width: 62ch }
+.plain li { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px dotted var(--soft) }
+.plain li::before { content: ""; flex: none; width: 9px; height: 9px; margin-top: .55em; border-radius: 50%; background: currentColor }
 .wide { margin-top: 28px }
 .wide summary { font-size: clamp(18px, 1.8vw, 23px); padding: 15px 0 }
 .wide i { flex: 1; height: 6px; background: radial-gradient(circle, var(--soft) 1.4px, transparent 1.9px) 0 0 / 10px 6px }
@@ -89,152 +90,75 @@ th, td { text-align: left; vertical-align: top; padding: 8px 14px 8px 0; border-
 td small { display: block; color: var(--soft); font-size: 13px }
 .scroll { overflow-x: auto }
 footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
-@media (max-width: 600px) { .wide i { display: none } .wide summary { display: grid; grid-template-columns: 11px 1fr; gap: 0 14px } .wide summary span { grid-column: 2; font-size: 16px; color: var(--soft) } #notes li { grid-template-columns: 1fr } .two svg { height: 40px } td:nth-child(4), th:nth-child(4) { display: none } table { font-size: 14px } }
-</style>
+@media (max-width: 600px) { .wide i { display: none } .wide summary { display: grid; grid-template-columns: 11px 1fr; gap: 0 14px } .wide summary span { grid-column: 2; font-size: 16px; color: var(--soft) } </style>
 </head>
 <body>
 <header><svg data-dots="decflow"></svg><a href="#get">Install</a><a href="https://vamsiramakrishnan.github.io/decflow/reference.html">Reference</a><a href="https://github.com/vamsiramakrishnan/decflow">GitHub</a></header>
-
 <div id="story">
 <div id="steps">
 <div id="hero">
-<h1>A model makes a decision. decflow makes it dependable.</h1>
-<p>Hand decflow a pile of messages, contracts, scans or calls. It tests your question, answers it for every item, and passes on the items it should not decide.</p>
-<p class="soft">Each dot is a real text, 858 in all. Touch one.</p>
+<h1>Small decisions, at about a tenth of the price</h1>
+<p>Agents, scripts and inboxes are full of small decisions: which tool, which team, yes or no. Most people send each one to a large language model. decflow answers it with a small one, and calls the large one only when the small one is unsure.</p>
+<p class="soft">Each dot is a real text that decflow sorted. Touch one.</p>
 </div>
-<div data-scene="one">
-<h2>A decision model answers one question</h2>
-<blockquote>I desperately need to change my PIN, but I'm overseas on vacation right now. How can I do this?</blockquote>
-<p>You give it a text, a question and a list of answers. It writes nothing. It gives each answer on the list a probability, and here “change pin” gets nearly all of it.</p>
-</div>
-
-<div data-scene="ask">
-<h2>So you can ask it about a whole pile</h2>
-<p>Every item lands in one place on a fixed list. You can count the places and compare them with the truth.</p>
-<fieldset id="sets"></fieldset>
-<div>
-<details><summary><b>Do I need decflow for that?</b></summary><div><p>For one clear question, no. On these 858 texts the model alone made 121 mistakes. Through decflow it made 122.</p><p>You need decflow when the question is unclear, when some answers need a second look, or when something should happen next.</p></div></details>
-<details><summary><b>What if I have five questions?</b></summary><div><p>Keep them in one file, called a pack. decflow reads each item once and answers all five in that call.</p><code>decflow tag triage.toml --lines mail.txt</code></div></details>
-</div>
-</div>
-
-<div data-scene="sure">
-<h2>The model also shows its doubt</h2>
-<p>Take the probability of the best answer and subtract that of the second. A wide gap means sure. A narrow gap means torn.</p>
-<p>Here is the whole pile again, in the order of that gap.</p>
-</div>
-
-<div data-scene="wrong">
-<h2>Doubt points at the mistakes</h2>
-<p>Orange marks the 122 answers that are wrong. Below 50% sure, about half are. Above 90%, five of 411 are.</p>
-<p>All of this comes from the model. decflow starts here.</p>
-</div>
-
-<div data-scene="line">
-<h2>decflow turns doubt into a rule</h2>
-<p>Drag the line. Take what lies to the right. Check what lies to the left.</p>
-<label style="display:block" for="line">Sure enough: <output id="at"></output></label>
-<input type="range" id="line" min="0" max="95" step="5" value="90">
-<div class="two"><div><svg id="right"></svg><span id="keep"></span></div><div><svg id="caught"></svg><span id="check"></span></div></div>
-<details><summary><b>Can decflow draw the line for me?</b></summary><div><p>Yes. Label some items and name the share of mistakes you can live with. decflow finds a line for each question, or tells you that your examples cannot prove one.</p><code>decflow eval --pack triage.toml --dataset mine.jsonl --target-error 0.05 --pack-out tuned.toml</code></div></details>
-</div>
-
 <div data-scene="split">
-<h2>It passes on what it should not decide</h2>
-<p>The sure answers stand. The rest go to a person, or to a large model that reads more slowly and costs more.</p>
-<div>
-<details><summary><b>What does that save?</b></summary><div><p>On 260 questions about merger contracts, decflow passed one in ten to a large model. It got 91% right. The large model got 92% by answering all of them, at eight times the price.</p></div></details>
-<details><summary><b>How do I pull out the second pile?</b></summary><div><code>decflow tag triage.toml -l mail.txt --sure | jq -c 'select(.sure &lt; 0.9)'</code></div></details>
+<h2>How it works</h2>
+<p>You write a question and the allowed answers. A small decision model picks one and says how sure it is.</p>
+<p>Sure answers stand. Unsure ones go to a large model, or to you.</p>
+<p>Here everything under 90% sure gets checked. Orange marks the wrong answers: 117 of 122 are on that side. You choose where the line is.</p>
 </div>
+<div data-scene="bill">
+<h2>What it saves</h2>
+<p>We ran three jobs twice, with decflow and with a large model. decflow was right 94 times in 100, the large model 95. Each dot is one cent per 1,000 jobs.</p>
+<fieldset id="job"></fieldset>
+<div class="two"><div><svg id="times"></svg><span>times cheaper</span></div><div><svg id="faster"></svg><span>times faster</span></div></div>
+<p id="found"></p>
+<details><summary><b>How was it tested?</b></summary><div><p>The same graph and the same wording. Only what makes the decision changed. Bank messages and desk requests are real and publicly labelled. A large model wrote the case files and commands, from answers fixed beforehand.</p><p>Most of the saving comes from the small model. On these three jobs the second look removed eight mistakes. It matters more when the questions are harder.</p><p><a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks/graphs">Data, code and every answer</a></p></div></details>
 </div>
-
-<div data-scene="yours">
-<h2>Then it questions your question</h2>
-<p>Say you run a support desk. You ask this about 63 messages:</p>
-<blockquote>Is this customer asking for a refund?</blockquote>
-<p>It sounds clear. But somebody writes “How do I cancel a previous purchase”. Is that a yes? Your question does not say. You never had to decide, because you had not seen that message.</p>
+<div data-scene="graph">
+<h2>Put it inside the agent you have</h2>
+<p>decflow does not replace LangGraph, ADK or your coding agent. It takes over the points where they decide. The big circles are decflow.</p>
+<fieldset id="which"></fieldset>
+<p id="story-of"></p>
+<details><summary><b>Show me the code</b></summary><div><pre id="snippet"></pre><p><a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks/graphs">The whole thing, with the test</a></p></div></details>
 </div>
-
-<div data-scene="versions">
-<h2>It asks the same thing seven ways</h2>
-<p>A large model writes six more versions of your question. One counts a cancelled purchase. Another counts only the word “refund”. The small model answers all seven for every message.</p>
-<p>On 53 messages the versions agree. Here are the 10 where they do not. Touch one to read it.</p>
-<details><summary><b>Why not take the version that is most sure?</b></summary><div><p>Versions 4 and 6 are both 96% sure, and they disagree about two messages.</p><p>A sure answer shows that a question is clear. It does not show that it is the question you meant. In another test, one rewrite was 99% sure and 9% right.</p></div></details>
-</div>
-
 <div data-scene="settle">
-<h2>Then it asks you, once</h2>
-<p>decflow picks the message that splits the versions most evenly, because your answer to it rules out the most:</p>
-<blockquote>How do I cancel a previous purchase</blockquote>
-<p>Is this customer asking for a refund?</p>
+<h2>It finds the hole in your question</h2>
+<p>“Is this customer asking for a refund?” sounds clear. Then somebody writes “How do I cancel a previous purchase”. Yes or no?</p>
+<p>decflow asks your question in seven wordings. Where they disagree, it asks you what you meant:</p>
 <fieldset id="says"></fieldset>
 <p id="verdict" class="soft" aria-live="polite"></p>
-<details><summary><b>Is there mathematics behind this?</b></summary><div><p>Logicians treat a question as a <a href="https://plato.stanford.edu/entries/questions/">partition</a>: its answers must cover every case, and no two may overlap. A version that sorts the pile differently is a different question.</p><p>decflow asks about the item where the versions' votes have the highest entropy. If no answer on your list fits, the list does not cover your pile, and decflow says so.</p></div></details>
 </div>
-
 <div data-scene="learn">
-<h2>A few answers mend a lot</h2>
-<p>We tried this on 34 questions about merger contracts. An expert's label stood in for the author, 32 times in all. On 59 contracts that decflow had not seen, the small model's mistakes fell from 253 to 164.</p>
+<h2>Your answers remove mistakes</h2>
+<p>On 34 questions about contracts, 32 short answers cut the small model's mistakes from 253 to 164, out of 1,937.</p>
 <code>decflow sharpen triage.toml mail/*.txt > better.toml</code>
-<div>
-<details><summary><b>What does it miss?</b></summary><div><p>A mistake that every version makes. On one question all seven agreed and were wrong about 45 contracts of 59, so decflow had nothing to ask.</p></div></details>
-<details><summary><b>What if I have labelled examples?</b></summary><div><p>Then decflow learns more. It rewrites the worst questions from half of your examples, and keeps a rewrite only if it clearly wins on the other half. With about 3,000 labels, and the hardest cases passed on, mistakes on the same 34 questions fell from 228 to 87.</p><code>decflow refine --pack triage.toml --dataset labelled.jsonl --out better.toml</code></div></details>
+<p>If nobody answers, three wordings vote, and a split vote goes to the large model. That leaves 165.</p>
+<p class="soft">It cannot see a mistake that every wording makes.</p>
 </div>
-</div>
-
-<div data-scene="model">
-<h2>That is why we call it a harness</h2>
-<p>A horse is a magnificent animal, and it will carry you magnificently into a ditch. Nobody insults the horse by inventing the harness.</p>
-<p>The model supplies the decision. decflow supplies the question, the line, the second opinion and the next step.</p>
-</div>
-
 <div data-scene="read">
-<h2>It brings the model something to read</h2>
-<p>decflow takes text, PDFs, scans, photos, calls and video, from a file, a pipe or a link.</p>
+<h2>It gets through the whole pile</h2>
+<p>Text, PDFs, scans, photos, calls and video. One file or a folder of thousands.</p>
 <div>
-<details><summary><b>How does it open a link?</b></summary><div><p>With the tools you already have: the GitHub command, a server you connected, or the open web. It remembers the way that worked.</p><code>decflow is "Do we have to act on this?" https://github.com/acme/app/issues/412</code></div></details>
-<details><summary><b>What about a very long contract?</b></summary><div><p>The small model reads up to 600 KB in one go. In a longer file it first searches all of it for the passages that bear on your question. A large model never gets the whole contract: for one of 300,000 characters, decflow passed on 7 of 77 passages.</p></div></details>
-<details><summary><b>And a folder with thousands of files?</b></summary><div><p>decflow reads every file, and names any it cannot read. It keeps each answer, so a run that stops halfway goes on from there, and next month only the new files cost anything.</p><code>decflow is "Does it renew by itself?" contracts/ --estimate</code><p><code>--where</code> shows the line behind each answer.</p></div></details>
+<details><summary><b>Know the price first</b></summary><div><p>It tries 50 items and tells you what all of them would cost. For 2,416 files it said about $0.23, and under $0.36. The bill was $0.27.</p><code>decflow is "Does it renew by itself?" contracts/ --estimate</code></div></details>
+<details><summary><b>Never pay twice</b></summary><div><p>Every answer is kept on your computer. A run that stops halfway goes on from there. Next month only the new files cost anything.</p></div></details>
+<details><summary><b>See the proof</b></summary><div><p>It shows the line that gives the answer. We hid a sentence in seven long files, up to 3 MB. It found the right line in all seven.</p><code>decflow is "Does it renew by itself?" contracts/ --where</code></div></details>
+<details><summary><b>Miss nothing</b></summary><div><p>A file that is too long for the model is searched from start to end. A file that cannot be read is named.</p></div></details>
 </div>
 </div>
-
-<div data-scene="write">
-<h2>It writes the first questions for you</h2>
-<p>Say what you want in your own words. decflow turns them into questions with fixed answers.</p>
-<div>
-<details><summary><b>Who writes them?</b></summary><div><p>A large model, once. You get a short text file to read and correct. The small model does the work from then on.</p><code>decflow draft "who should answer, and how urgent is it?" > triage.toml</code></div></details>
-<details><summary><b>Do I have to learn the commands?</b></summary><div><p>No. decflow picks among its own commands the way it picks a label. Another model wrote 120 requests to test this. decflow chose right 120 times.</p><code>decflow "hide the thank-you notes" --lines mail.txt</code></div></details>
-</div>
-</div>
-
 <div data-scene="act">
-<h2>It takes the next step, inside a fence</h2>
-<p>A yes is not a refund. Somebody still has to check whether your reconciliation has already returned the money. That is not in the message, so decflow has to look it up.</p>
-<p>It can use your tools: choose one, run it, read the result, decide again.</p>
-<p>Each tool declares whether it changes anything. decflow leaves those that do off the model's list until you open the gate. The model cannot pick a tool it cannot see.</p>
+<h2>It can take several steps, inside a fence</h2>
+<p>decflow can pick a tool, run it, read the result and decide again. A step can be a whole flow of its own.</p>
+<p>Tools that change something stay off the model's list until you open the gate.</p>
 <label><input type="checkbox" id="gate"> <code>--allow-mutating</code></label>
 <div>
-<details><summary><b>What if a web page gives it orders?</b></summary><div><p>decflow marks whatever a tool returns as untrusted text. In a public test with 120 planted attacks, none got through.</p></div></details>
-<details><summary><b>What if it stops halfway?</b></summary><div><p>It continues from its own log. If a step is not safe to repeat, it asks a person.</p></div></details>
+<details><summary><b>What if a web page gives it orders?</b></summary><div><p>What a tool returns is marked as untrusted. In a public test with 120 planted attacks, none got through.</p></div></details>
+<details><summary><b>What if it stops halfway?</b></summary><div><p>It continues from its log and does not repeat finished steps. If a step is not safe to repeat, it asks a person.</p></div></details>
 </div>
 </div>
-
-<div data-scene="ring">
-<h2>That is the harness</h2>
-<p>Five parts, one small model, one file on your computer. Touch a part.</p>
-<div id="parts">
-<details name="part" open><summary><b>Read</b></summary><div><p>Any file, pipe or link becomes something the model can judge.</p></div></details>
-<details name="part"><summary><b>Ask</b></summary><div><p>Your words become questions with fixed answers. decflow tests them on your pile and asks you what they leave open.</p></div></details>
-<details name="part"><summary><b>Weigh</b></summary><div><p>Each question gets its own line. Answers below it go to a large model or to you. If nobody gives an allowed answer, decflow says so.</p></div></details>
-<details name="part"><summary><b>Act</b></summary><div><p>decflow chooses the next step from the tools you allow. A coding agent you connect can do the work.</p><code>decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check "cargo test"</code></div></details>
-<details name="part"><summary><b>Learn</b></summary><div><p>Your corrections become new wording, if it proves to be better.</p></div></details>
-</div>
-</div>
-
 <div data-scene="piles">
-<h2>Ten piles, and two humbling ones</h2>
-<p>We gave decflow 1,779 items: text, papers, scans, photos, calls and video. Each pile got one sentence of instructions and no examples. These runs came before <code>sharpen</code>.</p>
-<p>On eight piles it is level with a large model that costs 3 to 12 times as much. On symptoms and old scans it is behind.</p>
+<h2>Where it is level, and where it is behind</h2>
+<p>Ten public sets, one sentence of instructions each, no examples. On eight, decflow is level with the large model, at a third to a thirteenth of the cost. On symptoms and old scans it is behind.</p>
 <details><summary><b>All the numbers</b></summary><div><div class="scroll"><table><thead><tr><th>Pile</th><th class="n">decflow</th><th class="n">large model</th><th></th><th class="n">per 1,000</th><th class="n">large model</th></tr></thead><tbody>
 <tr><td>Support messages<small>text, 77 topics, 231 items</small></td><td class="n">87%</td><td class="n">88%</td><td>level</td><td class="n">$0.42</td><td class="n">$2.36</td></tr>
 <tr><td>Terms of service<small>text, 9 kinds of clause, 215 items</small></td><td class="n">88%</td><td class="n">87%</td><td>level</td><td class="n">$0.11</td><td class="n">$1.12</td></tr>
@@ -249,43 +173,46 @@ footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
 </tbody></table></div>
 <p><small>Share of items labelled right. "Behind" and "level" allow for chance in a sample this size. Prices are worked out from the words, pixels and seconds sent. The data is public, so either model may have seen some of it before: try your own. <a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks#across-formats-and-fields">The sentences, the data and the script.</a></small></p></div></details>
 </div>
-
 </div>
 <canvas role="img" aria-label="858 dots, one for each real text. They rearrange as you read, to picture each step."></canvas>
 </div>
 <nav id="rail" aria-label="Steps"></nav>
-
 <section>
-<h2>Same notes, another question</h2>
-<p>Ask a different question and the same twelve notes become a different pile. We set nothing up for them, and the answers are decflow's own.</p>
-<fieldset id="again" style="margin-top:16px"></fieldset>
-<ul id="notes"></ul>
-<code id="command"></code>
-</section>
-
-<section>
-<h2>What it is good for</h2>
-<p>Much of what an office calls reading is really sorting in disguise. Nobody opens the hundredth invoice for the prose. Hand that part over, and keep the reading that deserves a reader.</p>
-<div class="wide" id="jobs"></div>
-<p>It sorts, and a person decides. Do not let a label alone turn down an applicant, a patient or a claim. Writing, adding up and comparing items with each other are jobs for other tools.</p>
-</section>
-
-<section>
-<h2>Use it where you already work</h2>
+<h2>Problems it suits</h2>
+<p>Your agent does the work. decflow makes the choices around it, thousands of times a day if need be.</p>
 <div class="wide">
-<details><summary><b>Your shell</b></summary><div><code>curl -fsSL https://raw.githubusercontent.com/vamsiramakrishnan/decflow/main/setup.sh | sh</code></div></details>
-<details><summary><b>Claude, Cursor and other MCP apps</b></summary><div><code>claude mcp add decflow -- decflow serve</code><br>or, in the app's settings: command <code>decflow</code>, argument <code>serve</code>. The app can then label a folder without reading it all itself.</div></details>
+<details><summary><b>Which agent should get this?</b><i></i><span>LangGraph, ADK</span></summary><div><p>Hand each request to the right specialist before a large model wakes up.</p><code>decflow pick "Which desk?" billing,travel,cards,none -l requests.txt</code></div></details>
+<details><summary><b>Should this command run?</b><i></i><span>Claude Code, any agent with hooks</span></summary><div><p>Compare what the agent is about to do with what you asked for. Ask you only when it goes further.</p><code>echo "Asked: fix the typo. Command: git push --force" | decflow is "Does the command go further than the request?"</code></div></details>
+<details><summary><b>Which failures are real?</b><i></i><span>CI, before a coding agent starts</span></summary><div><p>Sort the logs first, so the agent opens only the broken tests and not the broken network.</p><code>decflow pick "Why did it fail?" "bug=the code or a test is wrong,network=a timeout or an outage,setup=something is not installed or configured" logs/*.txt</code></div></details>
+<details><summary><b>Which changes need a second look?</b><i></i><span>pull requests</span></summary><div><p>It exits 0 for yes and 1 for no, so a script can act on it.</p><code>git diff main | decflow is "Does it change how people log in?"</code></div></details>
+<details><summary><b>Which files should the model read?</b><i></i><span>before RAG or a long prompt</span></summary><div><p>Read the whole folder with the small model. Give the large one only what bears on the question.</p><code>decflow is "Does it say who pays for delays?" contracts/ --where</code></div></details>
+<details><summary><b>Who answers this mail?</b><i></i><span>support, finance, legal</span></summary><div><p>Several questions in one call for each item: a team, a mood, a yes or no on leaving.</p><code>decflow tag triage.toml --lines tickets.jsonl</code></div></details>
+</div>
+</section>
+
+<section>
+<h2>When you do not need it</h2>
+<ul class="plain">
+<li>The answer is not on a list. It does not write, add up or plan.</li>
+<li>You make a hundred decisions a day and nobody waits for them. A large model costs you cents, too.</li>
+<li>You have a rule that a line of code can check.</li>
+<li>A person's job, health or claim depends on the label alone. It sorts, and a person decides.</li>
+</ul>
+</section>
+
+<section>
+<h2>Plug it in</h2>
+<div class="wide">
+<details><summary><b>LangGraph and Google ADK</b></summary><div><p>Call it from a node, a router or a callback. <a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks/graphs">Two complete examples</a>.</p></div></details>
+<details><summary><b>Claude, Cursor and other MCP apps</b></summary><div><code>claude mcp add decflow -- decflow serve</code><p>Or, in the app's settings: command <code>decflow</code>, argument <code>serve</code>.</p></div></details>
 <details><summary><b>Coding agents</b></summary><div><code>npx skills add vamsiramakrishnan/decflow</code></div></details>
-<details><summary><b>GitHub</b></summary><div><pre>- uses: actions/checkout@v4
+<details><summary><b>GitHub Actions</b></summary><div><pre>- uses: actions/checkout@v4
   with: { fetch-depth: 0 }
 - uses: vamsiramakrishnan/decflow@main
   with:
     gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
     run: if git diff origin/main | decflow is "Does it change how people log in?"; then echo "::warning::Needs a security review"; fi</pre></div></details>
-<details><summary><b>Spreadsheets</b></summary><div>Through <a href="https://duckdb.org">DuckDB</a>, which keeps every column.<pre>duckdb -c "copy (from 'in.csv') to 'in.jsonl'"
-decflow tag triage.toml --lines in.jsonl > out.jsonl
-duckdb -c "copy (from 'out.jsonl') to 'out.csv'"</pre></div></details>
-<details><summary><b>Your own program</b></summary><div>Run it and read one line of JSON per item. In Rust or WebAssembly, use <code>decflow-core</code> with any model.</div></details>
+<details><summary><b>Anything else</b></summary><div><p>It is one program. Run it and read one line of JSON per item. In Rust or WebAssembly, use <code>decflow-core</code> with any model.</p></div></details>
 </div>
 </section>
 
@@ -297,7 +224,7 @@ echo "You billed me twice" | decflow is "Does the writer want money back?"</pre>
 <p>Without a Gemini key, any OpenAI, Anthropic or local Ollama model can answer, more slowly.</p>
 </section>
 <footer><p>Apache-2.0. <a href="https://github.com/vamsiramakrishnan/decflow/blob/main/docs/blog/building-decflow.md">How it was built</a></p>
-<p class="soft" style="margin-top:8px;font-size:14px">The texts: <a href="https://huggingface.co/datasets/PolyAI/banking77">Banking77</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/nguha/legalbench">LegalBench</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/gretelai/symptom_to_diagnosis">Symptom to diagnosis</a> (Apache-2.0), some shortened, and AG News, not reprinted.</p></footer>
+<p class="soft" style="margin-top:8px;font-size:14px">The texts: <a href="https://huggingface.co/datasets/PolyAI/banking77">Banking77</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/nguha/legalbench">LegalBench</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/gretelai/symptom_to_diagnosis">Symptom to diagnosis</a> (Apache-2.0), some shortened, and AG News, not reprinted. The desk test uses <a href="https://github.com/clinc/oos-eval">CLINC150</a> (CC BY 3.0).</p></footer>
 <div id="tip"></div>
 
 <script type="module">
@@ -326,12 +253,52 @@ function radios(box, names, pick) {
 
 // The pile
 const piles = [["Support", 231, .8745], ["Terms", 215, .8837], ["Health", 212, .717], ["News", 200, .895], ["Mail", 200, 1], ["Papers", 60, .9833], ["Scans", 160, .6813], ["Photos", 185, .9405], ["Calls", 196, .949], ["Video", 120, .9249]]
-const parts = ["Read", "Ask", "Weigh", "Act", "Learn"]
-const asked = ["Which desk should cover this story?", "Which risk to the customer does this clause carry?", "Which diagnosis fits these symptoms best?", "What does this bank customer want?"]
 const { labels, items } = await (await fetch("pile.json")).json()
 const N = items.length, dots = items.map(([set, label, gold, sure, text]) => ({ set, label, gold, sure, text, miss: label !== gold }))
-let scene = "heap", set = 0, line = 90, part = 0, open = false
-const one = 634
+let scene = "heap", job = 0, which = 0, open = false
+const line = 90
+// name, [node: x, y, label, is it a decision, label beside it], [edges]
+const graphs = [
+  ["LangGraph", [[.02, .42, "message", 0], [.32, .42, "what is it?", 1], [.32, .92, "fraud team", 0], [.32, 0, "usual queue", 0, 1], [.68, .42, "money back?", 1], [.98, .06, "tell them", 0], [.98, .42, "pay", 0], [.98, .86, "ask a person", 0]],
+    [[0, 1], [1, 2], [1, 3], [1, 4], [4, 5], [4, 6], [4, 7]],
+    "A refund desk. The first decision reads the customer's message. The second reads the case file: a refund that was promised or bounced is not yet paid. The limit for automatic refunds is plain code.",
+    `graph = StateGraph(Case)
+graph.add_node("read", lambda c: judge("kind", c["message"]))
+graph.add_node("look_up", lambda c: judge("back", c["notes"]))
+graph.add_node("act", act)
+graph.add_conditional_edges("read",
+    lambda c: "look_up" if c["kind"] == "refund" else "act")
+
+def judge(pack, text):   # it was a call to a large model
+    out = subprocess.run(["decflow", "cascade", "--pack", f"{pack}.toml",
+        "--input", "-"], input=text, capture_output=True, text=True)
+    outcomes = json.loads(out.stdout)["result"]["outcomes"]
+    return {pack: outcomes[pack]["final_value"]}`],
+  ["Google ADK", [[.08, .46, "request", 0], [.42, .46, "which desk?", 1], ...["banking", "credit cards", "restaurants", "home", "cars", "travel", "utility", "work", "none of them"].map((t, i) => [.8, i / 8 * .98, t, 0, 1])],
+    [[0, 1], ...Array.from({ length: 9 }, (_, i) => [1, i + 2])],
+    "A front desk with eight specialist agents. Usually the coordinator's own large model hands each request over, and the customer waits for that. Here decflow does it, and says so when no desk fits.",
+    `class FrontDesk(BaseAgent):
+    async def _run_async_impl(self, ctx):
+        request = ctx.user_content.parts[0].text
+        desk = await asyncio.to_thread(decflow, "desks", request)
+        if desk == "none":
+            yield Event(author=self.name, content=SORRY)
+            return
+        async for event in self.find_agent(desk).run_async(ctx):
+            yield event`],
+  ["Claude Code", [[.08, .42, "your request", 0], [.08, .8, "a command", 0], [.5, .6, "within the request?", 1], [.95, .3, "run it", 0], [.95, .9, "ask you", 0]],
+    [[0, 2], [1, 2], [2, 3], [2, 4]],
+    "A check on every command before it runs. “git push” is fine if you asked for it, and not if you said “leave it local”. A list of forbidden words cannot tell the two apart.",
+    `// .claude/settings.json
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+  {"type": "command", "command": "python3 guard_hook.py"}]}]}}
+
+# guard_hook.py asks decflow about your request and the command
+if answer != "run":
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "ask"}}))`],
+]
+const jobs = [["Refund desk", "Inside LangGraph: 200 messages, one or two decisions each. Neither ever paid out by mistake.", ["191 of 200", "195 of 200"], [0.146, 1.327], [0.26, 4.27]], ["Front desk", "Inside Google ADK: 300 requests for eight specialist agents, 60 of which fit none of them.", ["271 of 300", "274 of 300"], [0.109, 1.242], [0.14, 2.68]], ["Command check", "For a coding agent: 240 commands. Both stopped all 120 that went too far. A list of forbidden words stopped 74.", ["235 of 240", "236 of 240"], [0.119, 0.925], [0.13, 3.64]]]
 // Seven versions of one question, from a run of `sharpen` on 63 messages: a digit for each message on which they disagree, 1 for yes, then how sure in percent.
 const versions = [["1100000000", 80], ["1000000000", 92], ["1111110000", 91], ["1010100000", 88], ["1111000000", 96], ["1111001111", 89], ["0101000000", 96]]
 const messages = ["I noticed after looking over my transactions that I have been charged twice from an earlier restaurant visit this week. Is …", "Can I receive a refund for my item?", "How do I cancel a previous purchase", "How do I apply for a refund?", "Cancel my last transfer", "I'd like to cancel a transfer", "I'm at an ATM and withdrew 30 pounds and was only given 10. What should I do?", "My card has been charged two separate times for a single transaction.", "I made a payment that got charged twice instead of once.", "Why was I overcharged a pound!?"]
@@ -363,17 +330,6 @@ function heap(ids, b, step) {
   const at = []; ids.forEach((i, k) => at[i] = spots[k])
   return { at, r: step * .38 }
 }
-// How sure: twenty columns, with the mistakes on top once they are shown, and the reader's line.
-function scale(shown, cutting) {
-  const b = { ...box, y: box.y + 24, h: box.h - 50 }, bins = Array.from({ length: 20 }, () => [])
-  every.forEach(i => bins[Math.min(19, Math.floor(dots[i].sure * 20))].push(i)); bins.forEach(x => x.sort((a, c) => dots[a].miss - dots[c].miss))
-  return { ...stack(bins, b), miss: i => shown && dots[i].miss, alpha: i => !cutting || dots[i].miss || dots[i].sure * 100 >= line ? 1 : .28, over() {
-    write("0% sure", b.x, box.y + box.h, 14); write("100%", b.x + b.w, box.y + box.h, 14, "right")
-    if (!cutting) return
-    const x = b.x + b.w * line / 100 - 2
-    g.fillRect(x, box.y, 1.5, b.h + 24); write("take", x + 8, box.y + 12, 14); write("check", x - 8, box.y + 12, 14, "right")
-  } }
-}
 // A row for each version of the question, a column for each message on which they disagree. A block of dots is an answer.
 const side = 4, cell = side * side
 function table(settling) {
@@ -395,41 +351,29 @@ const pour = points => ({ at: every.map(i => points[i % points.length]), alpha: 
 const every = [...dots.keys()], write = (text, x, y, size = 15, align = "left") => { g.font = `${size > 16 ? 500 : 400} ${size}px Geist, sans-serif`; g.textAlign = align; g.fillText(text, x, y) }
 const scenes = {
   heap() { const small = W < 821, b = small ? { x: 18, y: 0, w: W - 36, h: H - 16 } : { x: box.pad, y: 0, w: W - box.pad * 2, h: H - 36 }; return { ...heap(every, b, small ? 9 : Math.min(15, W / 95)), alpha: () => 1 } },
-  ask() {
-    const count = labels[set].map((_, l) => every.filter(i => dots[i].set === set && dots[i].label === l)), order = [...count.keys()].filter(l => count[l].length).sort((a, b) => count[b].length - count[a].length)
-    const named = order.length < 40, left = named ? Math.min(box.w * .45, Math.max(...order.map(l => labels[set][l].length)) * 7.4 + 18) : 0, top = { x: box.x + left, y: box.y + 34, w: box.w - left, h: box.h * .76 - 34 }
-    const s = stack(order.map(l => count[l]), top, true)
-    if (!named) { // Too many answers for rows: a small cluster each.
-      const wide = 10, cell = Math.min(top.w / wide, (top.h - 24) / Math.ceil(order.length / wide)), step = Math.min(cell / 3.6, 11)
-      order.forEach((l, n) => count[l].forEach((i, k) => s.at[i] = [top.x + n % wide * top.w / wide + (k % 3 + .5) * step, top.y + Math.floor(n / wide) * cell + (Math.floor(k / 3) + .5) * step])); s.r = step * .38
-    }
-    const rest = heap(every.filter(i => dots[i].set !== set), { ...box, y: box.y + box.h * .8, h: box.h * .2 }, W < 821 ? 5 : box.w / 78)
-    const at = every.map(i => s.at[i] || rest.at[i]), size = Math.min(15, Math.max(8, s.lane * .8))
-    return { at, r: i => dots[i].set === set ? s.r : rest.r, alpha: i => dots[i].set === set ? 1 : .16, over() {
-      write(asked[set], box.x, box.y + 14, W < 821 ? 14 : 17)
-      if (named) order.forEach((l, n) => write(labels[set][l], box.x, top.y + (n + .5) * s.lane + size * .35, size))
-      else write(`${order.length} different answers, a cluster for each`, box.x, box.y + box.h * .76, 14)
-    } }
-  },
-  sure: () => scale(), wrong: () => scale(true), line: () => scale(true, true),
-  one() {
-    const s = heap(every, { ...box, y: box.y + box.h * .72, h: box.h * .28 }, W < 821 ? 5 : box.w / 78)
-    s.at[one] = [box.x + box.w / 2, box.y + box.h * .32]
-    return { at: s.at, r: i => i === one ? Math.min(box.w, box.h) * .13 : s.r, alpha: i => i === one ? 1 : .16 }
-  },
-  yours() {
-    const step = Math.min(box.w / 9, box.h / 7) , dot = step * .84 / side, left = box.x + (box.w - step * 9) / 2, top = box.y + (box.h - step * 7) / 2
-    const at = every.concat(Array.from({ length: 63 * cell - N }, (_, k) => N + k)).map(i => { const m = Math.floor(i / cell); return m < 63 ? [left + (m % 9 + .5) * step + (i % side - (side - 1) / 2) * dot, top + (Math.floor(m / 9) + .5) * step + (Math.floor(i % cell / side) - (side - 1) / 2) * dot] : undefined })
-    return { at, r: dot * .38, alpha: i => Math.floor(i / cell) === 31 ? 1 : .16 }
-  },
-  versions: () => table(),
   settle: () => table(true),
   split() {
     const w = box.w * .46, step = W < 821 ? 6 : box.w / 62, keep = every.filter(i => dots[i].sure * 100 >= line), check = every.filter(i => dots[i].sure * 100 < line), b = { ...box, w, h: box.h * .82 }
     const a = heap(keep, b, step), c = heap(check, { ...b, x: box.x + box.w - w }, step)
     return { at: every.map(i => a.at[i] || c.at[i]), r: a.r, alpha: () => 1, over() { write(`Take ${keep.length}`, b.x + w / 2, b.y + b.h + 34, 19, "center"); write(`Check ${check.length}`, box.x + box.w - w / 2, b.y + b.h + 34, 19, "center") } }
   },
-  model() { const s = scenes.ring(); return { ...s, alpha: i => i < 90 ? 1 : .07, over: s.name } },
+  bill() {
+    const [, , , cost] = jobs[job], groups = [Array.from({ length: Math.max(1, Math.round(cost[0] * 100)) }, (_, k) => k)]; groups.push(Array.from({ length: Math.round(cost[1] * 100) }, (_, k) => k + groups[0].length))
+    const b = { ...box, y: box.y + 70, h: box.h - 100 }, s = stack(groups, b)
+    return { at: s.at, r: s.r, alpha: () => 1, over() {
+      ["decflow", "Large model"].forEach((name, n) => { const x = b.x + n * s.lane + s.lane * .07; write(name, x, box.y + 18, 19); write(`${jobs[job][2][n]} right, ${jobs[job][4][n].toFixed(W < 821 ? 1 : 2)} s`, x, box.y + 42, 15); write("$" + cost[n].toFixed(2) + " per 1,000", x, b.y + b.h + 26, 19) })
+    } }
+  },
+  graph() {
+    const [, nodes, edges] = graphs[which], small = W < 821, step = Math.min(box.w / 62, box.h / 60, 8), at = [], where = ([x, y]) => [box.x + box.w * (.09 + .82 * x), box.y + 20 + (box.h - 70) * y], loud = [], put = (p, bold) => { loud.push(bold); at.push(p) }
+    nodes.forEach(n => { const c = where(n), many = n[3] ? 70 : 12; for (let k = 0; k < many; k++) { const q = Math.sqrt(k + .5) * step * .95; put([c[0] + q * Math.cos(k * 2.39996), c[1] + q * Math.sin(k * 2.39996)], 1) } })
+    const size = n => Math.sqrt(nodes[n][3] ? 70 : 12) * step * .95 + step
+    edges.forEach(([a, z]) => { const p = where(nodes[a]), q = where(nodes[z]), long = Math.hypot(q[0] - p[0], q[1] - p[1]), from = size(a), to = long - size(z); for (let s = from; s <= to; s += step * 1.25) put([p[0] + (q[0] - p[0]) * s / long, p[1] + (q[1] - p[1]) * s / long], .32) })
+    return { at, r: step * .4, alpha: i => loud[i], over() {
+      nodes.forEach((n, k) => { const [x, y] = where(n), f = small ? 12.5 : 15; if (n[4]) return write(n[2], x + size(k) + 4, y + 5, f)
+        g.font = `400 ${f}px Geist, sans-serif`; const w = g.measureText(n[2]).width + 10, ink = g.fillStyle; g.fillStyle = getComputedStyle(cv).backgroundColor; g.fillRect(x - w / 2, y + size(k) + 1, w, f + 7); g.fillStyle = ink; write(n[2], x, y + size(k) + 16, f, "center") })
+    } }
+  },
   read() {
     const side = Math.min(box.w / 2.15, box.h / 2.4), gapX = box.w - side * 2, gapY = box.h - side * 2 - 30, n = 21, points = []
     const edge = (x, y, l, t, r, b) => x >= l && x <= r && y >= t && y <= b && (x === l || x === r || y === t || y === b)
@@ -442,11 +386,6 @@ const scenes = {
     pictures.forEach((is, p) => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (is(x, y)) points.push([box.x + p % 2 * (side + gapX) + (x + .5) * side / n, box.y + (p > 1) * (side + gapY) + (y + .5) * side / n]) })
     return { ...pour(points), r: side / n * .4, over() { ["Pages", "Pictures", "Calls", "Video"].forEach((t, p) => write(t, box.x + p % 2 * (side + gapX) + side / 2, box.y + (p > 1) * (side + gapY) + side + 20, 15, "center")) } }
   },
-  write() {
-    const cells = [2, 1, 81, 9, 6].flatMap((col, x) => [...Array(7).keys()].filter(y => col >> y & 1).map(y => [x, y])), cell = Math.min(box.w / 5, box.h / 7), each = Math.ceil(N / cells.length), r = cell / Math.sqrt(each) * .245, at = []
-    every.forEach(i => { const [x, y] = cells[i % cells.length], k = Math.floor(i / cells.length), q = Math.sqrt(k + .5) * r * 1.85; at[i] = [box.x + (box.w - cell * 5) / 2 + (x + .5) * cell + q * Math.cos(k * 2.39996), box.y + (box.h - cell * 7) / 2 + (y + .5) * cell + q * Math.sin(k * 2.39996)] })
-    return { at, r, alpha: () => 1 }
-  },
   act() {
     const step = Math.min(box.w / 57, box.h / 44), names = ["read", "search", "open a link", "write", "send", "delete"], at = [], top = box.y + box.h / 2 - step * 6, fence = []
     for (let y = 0; y < 13; y++) for (let x = 0; x < 57; x++) if ((x % 6 < 3 && (y > 0 || x % 6 === 1)) || (x % 6 >= 3 && (y === 4 || y === 9))) if (!open || x < 18 || x > 38) fence.push([box.x + (x + .5) * box.w / 57, top + y * step])
@@ -457,19 +396,6 @@ const scenes = {
     const step = Math.min(box.w / 30, (box.h - 90) / 15), at = [], top = box.y + (box.h - step * 15 - 90) / 2, second = top + step * 9 + 74
     for (let i = 0; i < 417; i++) { const k = i < 253 ? i : i - 253; at[i] = [box.x + (k % 29 + .5) * step, (i < 253 ? top + 26 : second) + (Math.floor(k / 29) + .5) * step] }
     return { at, r: step * .38, alpha: () => 1, miss: () => true, delay: i => i < 253 ? i * 3 : 1000, over() { write("253 mistakes before", box.x, top + 8, 17); write("164 after", box.x, second - 18, 17) } }
-  },
-  ring() {
-    const R = Math.min(box.w / 2 - 44, box.h / 2 - 26), cx = box.x + box.w / 2, cy = box.y + box.h / 2, core = 90, deep = 7, n = Math.ceil((N - core) / 5), long = Math.ceil(n / deep), arc = Math.PI * 2 / 5, r = Math.min(R * .021, 5.5)
-    const at = every.map(i => {
-      if (i < core) { const q = Math.sqrt(i + .5) * r * 1.9, a = i * 2.39996; return [cx + q * Math.cos(a), cy + q * Math.sin(a)] }
-      const k = i - core, a = -Math.PI / 2 + arc * (k % 5 - .44 + .88 * Math.floor(Math.floor(k / 5) / deep) / (long - 1)), q = R * (.62 + .36 * (Math.floor(k / 5) % deep) / (deep - 1))
-      return [cx + q * Math.cos(a), cy + q * Math.sin(a)]
-    })
-    const name = () => write("the model", cx, cy + r * 18 + 20, 14, "center")
-    return { at, r, name, alpha: i => i < core || (i - core) % 5 === part ? 1 : .2, over() {
-      parts.forEach((p, k) => { const a = -Math.PI / 2 + arc * k, c = Math.cos(a); write(p, cx + (R + 12) * c, cy + (R + 14) * Math.sin(a) + 5, k === part ? 17 : 15, Math.abs(c) < .2 ? "center" : c > 0 ? "left" : "right") })
-      name()
-    } }
   },
   piles() {
     const two = box.w < 560, half = { ...box, h: two ? box.h / 2 - 44 : box.h - 44 }, groups = []
@@ -499,6 +425,7 @@ function draw(time) {
   if (T < 3300) raf = requestAnimationFrame(draw)
 }
 function go(jump) {
+  if (!box) return
   plan = scenes[scene](); now.forEach(d => d.from = d.is); t0 = jump ? -1e9 : performance.now(); $("#tip").style.display = "none"
   cancelAnimationFrame(raf); jump ? draw(performance.now()) : raf = requestAnimationFrame(draw)
 }
@@ -526,24 +453,18 @@ function follow() {
 blocks.forEach(b => { b.id = "step-" + b.dataset.scene; $("#rail").append(el("a", { href: "#" + b.id, title: b.querySelector("h2").textContent, ariaLabel: b.querySelector("h2").textContent })) })
 addEventListener("scroll", follow, { passive: true }); follow()
 
-radios($("#sets"), ["News", "Contract terms", "Symptoms", "Bank messages"], i => { set = i; go() })
-function measure() {
-  const keep = dots.filter(d => d.sure * 100 >= line), wrong = dots.filter(d => d.miss).length, slipped = keep.filter(d => d.miss).length
-  $("#at").textContent = line + "%"
-  print($("#right"), (100 - slipped / keep.length * 100).toFixed(1) + "%"); $("#keep").textContent = `right, among the ${keep.length} you take as they are`
-  print($("#caught"), String(wrong - slipped)); $("#check").textContent = `of all ${wrong} mistakes are among the ${N - keep.length} you check`
-}
-$("#line").oninput = e => { line = +e.target.value; measure(); if (scene === "line") recolour() }
-measure()
+const show = (n, big) => print($(n), String(big))
+function bill(i) { job = i; const [, text, , cost, time] = jobs[i]; show("#times", Math.round(cost[1] / cost[0])); show("#faster", Math.round(time[1] / time[0])); $("#found").textContent = text; go() }
+radios($("#job"), jobs.map(j => j[0]), bill)
+function wire(i) { which = i; $("#story-of").textContent = graphs[i][3]; $("#snippet").textContent = graphs[i][4]; go() }
+radios($("#which"), graphs.map(x => x[0]), wire)
+bill(0); wire(0)
 radios($("#says"), ["Yes", "No"], i => {
   said = i; go()
   $("#verdict").textContent = i ? "Your wording and versions 1 and 6 remain. A cancelled purchase is not a refund request." : "Versions 2 to 5 remain. Your question now says that a cancelled purchase counts."
 })
 document.querySelectorAll("#says input").forEach(x => x.checked = false)
 $("#gate").onchange = e => { open = e.target.checked; go() }
-const drawers = [...document.querySelectorAll("#parts details")]
-drawers.forEach((d, i) => d.ontoggle = () => { if (d.open && part !== i) { part = i; if (scene === "ring") recolour() } })
-
 // Point at a dot to read it.
 function near(e) {
   const b = cv.getBoundingClientRect(), x = e.clientX - b.x, y = e.clientY - b.y; let best = 16 ** 2, hit = -1
@@ -557,45 +478,17 @@ function place(e, tip) {
 }
 function tell(e) {
   const i = near(e), d = dots[i], tip = $("#tip")
-  if (scene === "ring") { cv.style.cursor = i >= 90 ? "pointer" : ""; if (e.type === "click" && i >= 90) drawers[(i - 90) % 5].open = true }
-  if (["versions", "settle"].includes(scene) && i >= 0 && i < 70 * cell) {
+  if (scene === "settle" && i >= 0 && i < 70 * cell) {
     const v = Math.floor(i / cell / 10), m = Math.floor(i / cell) % 10
     tip.replaceChildren(`“${messages[m]}”`, el("b", { textContent: `${v ? "Version " + v : "Yours"}: ${versions[v][0][m] === "1" ? "yes" : "no"}` }))
     return place(e, tip)
   }
-  if (!d || !["heap", "one", "ask", "sure", "wrong", "line", "split"].includes(scene)) return tip.style.display = "none"
+  if (!d || !["heap", "split"].includes(scene)) return tip.style.display = "none"
   tip.replaceChildren(d.text ? `“${d.text}”` : "A news story. We cannot reprint it here.", el("b", { textContent: `${labels[d.set][d.label]}, ${Math.round(d.sure * 100)}% sure` }), d.miss ? `Wrong. It was ${labels[d.set][d.gold]}.` : "Right.")
   place(e, tip)
 }
 cv.onpointermove = tell; cv.onclick = tell; $("#story").addEventListener("pointermove", e => { if (e.target !== cv) $("#tip").style.display = "none" })
 
-// The twelve notes
-const notes = ["You billed me twice in March. Please return one of the payments.", "Reminder: the fire drill is at 11:00 on Thursday. No action needed.", "The export button has done nothing since this morning and our audit is tomorrow.", "Either party may end this agreement with 90 days' written notice.", "Could you send the signed offer letter before Friday? I have another offer on the table.", "The supplier may change prices at any time without telling the customer.", "Loved the workshop! The room was a bit cold, that is all.", "If this is not fixed today we are moving to your competitor.", "Invoice 4471, 30 days net, now 12 days overdue.", "Disputes shall be settled by arbitration in a location the company selects.", "How do I add a second person to my account?", "Congratulations! You have been selected for a $1,000 gift card. Click to claim."]
-const questions = [
-  ["Who should pick this up?", "finance nobody support legal people legal nobody support finance legal support nobody", 'decflow pick "Who should pick this up?" support,finance,legal,people,nobody --lines notes.txt'],
-  ["Does somebody need to do something about this today?", "yes no yes no yes no no yes yes no no no", 'decflow is "Does somebody need to do something about this today?" --lines notes.txt'],
-  ["Is this a contract clause that is bad for the customer?", "no no no no no yes no no no yes no no", 'decflow is "Is this a contract clause that is bad for the customer?" --lines notes.txt'],
-  ["What mood is the writer in?", "neutral neutral worried neutral worried neutral happy angry neutral neutral neutral happy", 'decflow pick "What mood is the writer in?" angry,worried,happy,neutral --lines notes.txt'],
-]
-const rows = notes.map(t => { const li = el("li"); li.append(document.createElementNS("http://www.w3.org/2000/svg", "svg"), el("span", { textContent: t })); return li }), dull = ["neutral", "nobody", "no"]
-function ask(n, first) {
-  const before = rows.map(r => r.getBoundingClientRect().top), answers = questions[n][1].split(" "), order = [...new Set(answers)].sort((a, b) => dull.includes(a) - dull.includes(b))
-  rows.forEach((r, i) => { print(r.firstChild, answers[i]); r.style.color = dull.includes(answers[i]) ? "var(--soft)" : "" })
-  $("#notes").append(...rows.map((r, i) => [order.indexOf(answers[i]), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]))
-  $("#command").textContent = questions[n][2]
-  if (first !== true && !still) rows.forEach((r, i) => r.animate([{ transform: `translateY(${before[i] - r.getBoundingClientRect().top}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" }))
-}
-radios($("#again"), questions.map(q => q[0]), ask); ask(0, true)
-
-$("#jobs").innerHTML = [
-  ["Support", "who answers, and who is about to leave", "Every ticket gets a team, a mood and a yes or no on leaving, in the order it came.", "decflow tag triage.toml --lines tickets.jsonl"],
-  ["Legal", "which contracts need a lawyer", "Prints only the contracts that do, so the lawyer starts there.", 'decflow is "Does it renew by itself unless we cancel?" contracts/*.pdf'],
-  ["Finance", "invoices, receipts and the rest", "One scanned heap becomes four.", 'decflow pick "What is this?" invoice,receipt,statement,other scans/*.png'],
-  ["Research", "which papers fit the review", "Write the rules once, screen every paper by the same ones.", 'decflow draft "include trials in adults on sleep and memory" > screen.toml'],
-  ["Sales and service calls", "every recording, not a sample", "It listens to the audio itself. No transcript is needed.", 'decflow is "Did we promise a date?" calls/*.mp3'],
-  ["Product", "open answers as counts", "The answers are fixed, so they add up.", 'decflow pick "Main complaint?" price,speed,missing,other -l answers.txt | cut -f1 | sort | uniq -c'],
-  ["Engineering", "which change needs a second look", "It exits 0 for yes and 1 for no, so a script can act on it.", 'git diff main | decflow is "Does it change how people log in?"'],
-].map(([a, b, c, d]) => `<details name="job"><summary><b>${a}</b><i></i><span>${b}</span></summary><div><p>${c}</p><code>${d.replace(/>/g, "&gt;")}</code></div></details>`).join("")
 </script>
 </body>
 </html>
