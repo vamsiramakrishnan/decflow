@@ -35,6 +35,9 @@ pub struct Items {
     /// Print every item as a line of JSON with its answer.
     #[arg(long)]
     pub json: bool,
+    /// Add how sure the small model was, from 0 to 1, as `sure`. With several questions, the least sure of them. Implies --json.
+    #[arg(long)]
+    sure: bool,
     /// Items to judge at the same time.
     #[arg(long, short, default_value_t = 16)]
     jobs: usize,
@@ -60,6 +63,7 @@ struct Job {
     verb: Verb,
     node: NodeRef,
     json: bool,
+    sure: bool,
     /// One piped text: print its answer alone.
     single: bool,
     provider: Together<MultiFrontierProvider>,
@@ -78,7 +82,7 @@ pub fn exit(verb: Verb, items: Items, profile: Option<String>) -> ! {
     if items.files.is_empty() && io::stdin().is_terminal() {
         fail(anyhow!("nothing to judge: name some files, or pipe text in"));
     }
-    let job = Job { verb, node, json: items.json, single, provider: Together::new(MultiFrontierProvider::from_env(), items.batch, items.jobs) };
+    let job = Job { verb, node, json: items.json || items.sure, sure: items.sure, single, provider: Together::new(MultiFrontierProvider::from_env(), items.batch, items.jobs) };
     let queue = Mutex::new(open(items.files, items.lines).enumerate());
     let (send, receive) = mpsc::channel();
     thread::scope(|s| {
@@ -102,7 +106,7 @@ pub fn exit(verb: Verb, items: Items, profile: Option<String>) -> ! {
 pub fn answer_all(question: String, labels: Option<String>, texts: Vec<String>, files: Vec<String>) -> Result<String> {
     let verb = labels.map_or(Verb::Is(question.clone(), false), |l| Verb::Pick(question, l));
     let node = build_pack(&verb, None)?;
-    let job = Job { verb, node, json: true, single: false, provider: Together::new(MultiFrontierProvider::from_env(), 1, 16) };
+    let job = Job { verb, node, json: true, sure: false, single: false, provider: Together::new(MultiFrontierProvider::from_env(), 1, 16) };
     let items = texts.into_iter().map(|text| Item { text, is_file: false });
     let items: Vec<Item> = items.chain(files.into_iter().map(|text| Item { text, is_file: true })).collect();
     let line = |item: &Item| match job.judge(item) {
@@ -122,7 +126,7 @@ pub fn answer_all(question: String, labels: Option<String>, texts: Vec<String>, 
 /// Which of `options`, a map from name to meaning, fits the text.
 pub fn pick_one(question: String, options: BTreeMap<String, String>, text: &str, profile: Option<String>) -> Result<String> {
     let node = set_models(one_choice(question, options), true, profile)?;
-    let job = Job { verb: Verb::Pick(String::new(), String::new()), node, json: false, single: true, provider: Together::new(MultiFrontierProvider::from_env(), 1, 16) };
+    let job = Job { verb: Verb::Pick(String::new(), String::new()), node, json: false, sure: false, single: true, provider: Together::new(MultiFrontierProvider::from_env(), 1, 16) };
     Ok(job.judge(&Item { text: text.into(), is_file: false })?.line.unwrap_or_default())
 }
 
@@ -282,7 +286,9 @@ impl Job {
         ledger.add_evidence(evidence);
         let (outcomes, cost) = run_node(&self.node, &mut ledger, &self.provider)?;
         let mut answers = BTreeMap::new();
+        let mut sure = f64::NAN;
         for (key, o) in outcomes {
+            sure = sure.min(o.scores.get("confidence").copied().unwrap_or(0.0));
             let Some(answer) = o.answer() else {
                 bail!("no valid answer to '{key}': {}", o.unresolved_reason.unwrap_or_default());
             };
@@ -293,6 +299,10 @@ impl Job {
             Verb::Is(_, not) => (answer == "yes") != not,
             _ => true,
         };
+        let mut answers: BTreeMap<_, _> = answers.into_iter().map(|(k, a)| (k, json!(a))).collect();
+        if self.sure && answers.insert("sure".into(), json!((sure * 100.0).round() / 100.0)).is_some() {
+            bail!("the pack has a question called 'sure'");
+        }
         let line = match self.verb {
             _ if self.json => Some(with_answers(item, answers)?),
             Verb::Tag(_) => Some(with_answers(item, answers)?),
@@ -305,7 +315,7 @@ impl Job {
 }
 
 /// The item as JSON with its answers added. A line that is already a JSON object is kept as it was written.
-fn with_answers(item: &Item, answers: BTreeMap<String, String>) -> Result<String> {
+fn with_answers(item: &Item, answers: BTreeMap<String, Value>) -> Result<String> {
     let name = if item.is_file { "file" } else { "text" };
     let (written, fields) = match serde_json::from_str::<Map<String, Value>>(&item.text) {
         Ok(fields) => (item.text.trim().to_string(), fields),

@@ -241,6 +241,8 @@ fn filters_keep_order_and_exit_like_grep() {
     let records = |key: &str| (0, format!("{}\n{}\n", json!({"id": 7, "body": limited, key: "some"}), json!({"id": 8, "body": general, key: "all"})));
     let pick = ["pick", "What does the promise cover?", "some=named covenants, all", "-l", "records.jsonl"];
     assert_eq!(run(&[&pick[..], &["--json"]].concat()), records("answer"));
+    let sure = run(&[&pick[..], &["--sure"]].concat()).1;
+    assert!(sure.lines().all(|l| (0.0..=1.0).contains(&serde_json::from_str::<Value>(l).unwrap()["sure"].as_f64().unwrap())), "{sure}");
     assert!(run(&pick).1.starts_with("some\t{"));
     lab.write("promise.toml", &PACK.replace("Which covenants need consent?", "What does the promise cover?"));
     assert_eq!(run(&["tag", "promise.toml", "-l", "records.jsonl"]), records("scope"));
