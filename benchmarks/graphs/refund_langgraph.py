@@ -23,11 +23,12 @@ def build(decide):
     def act(case):
         if case["kind"] == "unknown":
             return {"action": "fraud team"}
-        if case["kind"] != "refund":
+        if case["kind"] == "other":
             return {"action": "usual queue"}
-        if case["back"] == "yes":
+        if case.get("back") == "yes":
             return {"action": "tell the customer"}
-        return {"action": "pay" if case["amount"] <= LIMIT else "ask a person"}
+        # Money moves only on a clear no. Without an answer, a person decides.
+        return {"action": "pay" if case.get("back") == "no" and case["amount"] <= LIMIT else "ask a person"}
 
     graph = StateGraph(Case)
     graph.add_node("read", lambda c: judge("kind", c["message"]))
