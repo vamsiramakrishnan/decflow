@@ -90,7 +90,7 @@ An item that fails is reported on stderr and left out, and the exit code is 2.
 ### Big piles
 
 ```sh
-decflow is "Does it renew by itself?" contracts/ --estimate    # tries 50, then says what all of them cost and how long they take
+decflow is "Does it renew by itself?" contracts/ --estimate    # tries 50, then says about what all of them cost, and how long they take
 decflow is "Does it renew by itself?" contracts/ > renews.txt  # stopped halfway? Run it again, and it goes on from there
 decflow is "Does it renew by itself?" contracts/ --where       # contracts/acme.txt:812: This Agreement renews for successive terms …
 ```

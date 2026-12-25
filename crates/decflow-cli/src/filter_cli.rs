@@ -184,15 +184,23 @@ fn estimate(job: &Job, items: Items) -> Result<()> {
                 let Some(item) = queue.lock().ok().and_then(|mut q| q.next()) else { return };
                 let start = Instant::now();
                 let judged = job.judge(item).with_context(|| item.text.chars().take(60).collect::<String>());
-                done.lock().map(|mut d| d.push((size(item), start.elapsed().as_secs_f64(), judged))).ok();
+                let Ok(mut done) = done.lock() else { return };
+                done.push((size(item), start.elapsed().as_secs_f64(), judged));
+                if io::stderr().is_terminal() {
+                    eprint!("\rtried {} ", done.len());
+                }
             });
         }
     });
-    let (mut spent, mut work, mut read, mut answers) = (0.0, 0.0, 0, BTreeMap::new());
+    if io::stderr().is_terminal() {
+        eprintln!();
+    }
+    let (mut each, mut read, mut answers) = (Vec::new(), 0, BTreeMap::new());
     for (size, took, judged) in done.into_inner().unwrap_or_default() {
         match judged {
             Ok(j) => {
-                (spent, work, read) = (spent + j.cost.est_usd, work + took, read + size);
+                read += size;
+                each.push((size as f64, j.cost.est_usd, took));
                 *answers.entry(j.answer).or_insert(0) += 1;
             }
             Err(e) => {
@@ -204,11 +212,20 @@ fn estimate(job: &Job, items: Items) -> Result<()> {
     if read == 0 {
         bail!("no item could be judged");
     }
-    // Cost and time grow with the text that is read. One slow item among the 50 would
-    // stretch the clock, so the time is the work of all of them, shared by the jobs.
+    // Cost and time grow with the text that is read. The time is the work of all items, shared by
+    // the jobs. The few items that a large model reads cost far more than the others, so the
+    // total is uncertain by as much as the items differ: two standard errors are added.
     let scale = bytes as f64 / read as f64;
+    let total = |of: &dyn Fn(&(f64, f64, f64)) -> f64| {
+        let sum: f64 = each.iter().map(of).sum();
+        let spread: f64 = each.iter().map(|i| (of(i) - sum * i.0 / read as f64).powi(2)).sum();
+        (sum * scale, (sum + 2.0 * spread.sqrt()) * scale)
+    };
+    let (spent, jobs): (f64, _) = (each.iter().map(|i| i.1).sum(), items.jobs.clamp(1, count as usize) as f64);
+    let ((usd, usd_most), (work, work_most)) = (total(&|i| i.1), total(&|i| i.2 / jobs));
     let answers: Vec<String> = answers.iter().filter(|(a, _)| !a.is_empty()).map(|(a, n)| format!("{n} {a}")).collect();
-    println!("{count} items, {:.1} MB\nall of them: about ${:.2} and {}", bytes as f64 / 1e6, spent * scale, time(work * scale / items.jobs.clamp(1, count as usize) as f64));
+    println!("{count} items, {:.1} MB", bytes as f64 / 1e6);
+    println!("all of them: about ${usd:.2} and {}, probably under ${usd_most:.2} and {}", time(work), time(work_most));
     println!("tried {}: ${spent:.4}{}", tried.len(), if answers.is_empty() { String::new() } else { format!(", {}", answers.join(", ")) });
     if unread > 0 {
         println!("{unread} could not be read");
