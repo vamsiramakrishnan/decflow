@@ -287,6 +287,11 @@ pub struct CascadeConfig {
     /// for that check while still escalating missing/`unresolved` fast answers.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub escalation_policy: BTreeMap<String, EscalationRule>,
+    /// Other wordings of the pack's checks, each with the key and the labels of the check it
+    /// rewords. They are asked in the same call and vote. If they disagree the question is open to
+    /// more than one reading, so the check is escalated, unless its `escalation_policy` is `never`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wordings: Vec<CheckSpec>,
 }
 
 /// Adaptive per-check rule controlling when a fast answer escalates to the frontier model.
@@ -334,6 +339,7 @@ impl Default for CascadeConfig {
             slice_preamble_anchor: true,
             min_confidence: BTreeMap::new(),
             escalation_policy: BTreeMap::new(),
+            wordings: Vec::new(),
         }
     }
 }
@@ -838,8 +844,13 @@ impl DomainPackSpec {
 
 impl CascadePack {
     pub fn validate(&self) -> Result<(), String> {
-        self.checks.iter().try_for_each(CheckSpec::validate)?;
-        check_names(self.checks.iter().map(CheckSpec::key), self.config.check_keys())
+        self.checks.iter().chain(&self.config.wordings).try_for_each(CheckSpec::validate)?;
+        check_names(self.checks.iter().map(CheckSpec::key), self.config.check_keys())?;
+        let labels = |c: &CheckSpec| c.allowed_labels().into_iter().map(String::from).collect::<BTreeSet<_>>();
+        match self.config.wordings.iter().find(|w| !self.checks.iter().any(|c| c.key() == w.key() && labels(c) == labels(w))) {
+            Some(w) => Err(format!("has a wording for '{}', but no check with that key and those labels", w.key())),
+            None => Ok(()),
+        }
     }
 
     /// The same pack with only the named checks, or an error naming one it does not have.
@@ -851,6 +862,7 @@ impl CascadePack {
         pack.checks.retain(|c| keys.iter().any(|k| k == c.key()));
         pack.config.min_confidence.retain(|k, _| keys.contains(k));
         pack.config.escalation_policy.retain(|k, _| keys.contains(k));
+        pack.config.wordings.retain(|w| keys.iter().any(|k| k == w.key()));
         Ok(pack)
     }
 }

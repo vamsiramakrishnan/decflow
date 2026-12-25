@@ -103,6 +103,9 @@ pub fn run_cascade(
         for ch in &pack.checks {
             questions.extend(fast_questions(ch));
         }
+        for (i, wording) in cfg.wordings.iter().enumerate() {
+            questions.extend(fast_questions(wording).into_iter().map(|(id, q)| (format!("{id}__w{i}"), q)));
+        }
 
         let req = DecisionRequest {
             model: cfg.decision_model.clone(),
@@ -120,7 +123,7 @@ pub fn run_cascade(
         // 2. Apply answers & select uncertain subset U
         for ch in &pack.checks {
             let key = ch.key().to_string();
-            let mut fast = read_fast_answer(ch, &res.answers, cfg);
+            let (mut fast, split) = vote(ch, &res.answers, cfg);
             let confidence = fast.scores.get("confidence").copied().unwrap_or(0.0);
             let tension = fast.scores.get("tension").copied();
             if fast.value != UNRESOLVED {
@@ -154,6 +157,9 @@ pub fn run_cascade(
                     fast.escalate_because
                         .get_or_insert_with(|| format!("confidence {confidence:.2} is below {min:.2}"));
                 }
+            }
+            if split && cfg.escalation_policy.get(&key) != Some(&crate::spec::EscalationRule::Never) {
+                fast.escalate_because.get_or_insert_with(|| "the wordings of the question disagree".to_string());
             }
             if fast.escalate_because.is_some() {
                 flagged.push(key.clone());
@@ -408,6 +414,24 @@ fn noul_answer(answers: &BTreeMap<String, DecisionAnswer>, id: &str) -> Option<f
         Some(DecisionAnswer::Noul { noul, .. }) if noul.is_finite() => Some(*noul),
         _ => None,
     }
+}
+
+/// The answer most wordings of a check give, and whether any gave another. The check's own wording wins a tie.
+fn vote(ch: &CheckSpec, answers: &BTreeMap<String, DecisionAnswer>, cfg: &crate::spec::CascadeConfig) -> (FastAnswer, bool) {
+    let mut read = vec![read_fast_answer(ch, answers, cfg)];
+    for (i, wording) in cfg.wordings.iter().enumerate().filter(|(_, w)| w.key() == ch.key()) {
+        let end = format!("__w{i}");
+        let own = answers.iter().filter_map(|(id, a)| Some((id.strip_suffix(&end)?.to_string(), a.clone()))).collect();
+        read.push(read_fast_answer(wording, &own, cfg));
+    }
+    let votes = |i: usize| read.iter().filter(|r| r.value == read[i].value).count();
+    let most = (0..read.len()).rev().max_by_key(|i| votes(*i)).unwrap_or(0);
+    let (agree, of) = (votes(most), read.len());
+    let mut fast = read.swap_remove(most);
+    if of > 1 {
+        fast.scores.insert("agreement".to_string(), round4(agree as f64 / of as f64));
+    }
+    (fast, agree < of)
 }
 
 fn read_fast_answer(
@@ -1135,6 +1159,45 @@ mod tests {
             })
         }
     }
+    #[test]
+    fn wordings_vote_in_one_call_and_a_split_is_escalated() {
+        let ask = |key: &str| CheckSpec::Noul { key: key.into(), instructions: "q".into(), threshold: 0.5 };
+        let pack = |keys: &[&str]| {
+            let mut pack = CascadePack { name: "p".into(), description: String::new(), config: CascadeConfig::default(), checks: vec![ask("a")] };
+            pack.config.wordings = keys.iter().map(|k| ask(k)).collect();
+            pack
+        };
+        let says = |own: f64, others: [f64; 2]| {
+            let noul = |noul| DecisionAnswer::Noul { noul, confidence: 0.9 };
+            let answers = BTreeMap::from([("a".to_string(), noul(own)), ("a__w0".to_string(), noul(others[0])), ("a__w1".to_string(), noul(others[1]))]);
+            let pack = pack(&["a", "a"]);
+            let (fast, split) = vote(&pack.checks[0], &answers, &pack.config);
+            (fast.value, split, fast.scores["agreement"])
+        };
+        assert_eq!(says(0.9, [0.9, 0.9]), ("yes".to_string(), false, 1.0));
+        assert_eq!(says(0.9, [0.1, 0.1]), ("no".to_string(), true, 0.6667));
+        assert!(pack(&["a"]).validate().is_ok() && pack(&["b"]).validate().unwrap_err().contains("wording for 'b'"));
+
+        // A check with one wording against it is tied: its own answer stands, and it is passed on.
+        struct Torn;
+        impl DecisionProvider for Torn {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                assert_eq!(req.questions.len(), 2);
+                let answers = req.questions.keys().map(|k| (k.clone(), DecisionAnswer::Noul { noul: if k == "a" { 0.99 } else { 0.01 }, confidence: 0.99 })).collect();
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        let run = |pack: &CascadePack| {
+            let mut ledger = ProvenanceLedger::new();
+            run_cascade(pack, &mut ledger, &Torn, &FakeFront).unwrap().outcomes["a"].clone()
+        };
+        let mut torn = pack(&["a"]);
+        let out = run(&torn);
+        assert!(out.fast_value == "yes" && out.escalation_reason.unwrap().contains("wordings"));
+        torn.config.escalation_policy.insert("a".into(), crate::spec::EscalationRule::Never);
+        assert!(!run(&torn).escalated);
+    }
+
     struct FakeFront;
     impl FrontierProvider for FakeFront {
         fn generate(&self, _req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {

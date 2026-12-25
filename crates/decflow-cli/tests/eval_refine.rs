@@ -426,10 +426,13 @@ fn sharpen_asks_about_the_item_that_divides_the_versions() {
     let (pack, said) = sharpen("neither\nsome\n");
     assert!(said.contains("Contract 7") && !said.contains("Contract 6") && said.contains("'neither' is not one of"), "{said}");
     assert!(said.contains("1 of 12 answers change") && pack.contains("What does the promise cover?"), "{said}{pack}");
-    // Nobody there, or no answer fits: the question is its author's, so it stays.
-    for (typed, says) in [("", "nobody settled"), ("\n", "do not cover this item")] {
+    // Nobody there, or no answer fits: the question is its author's, so it stays. Only in the first case do wordings vote.
+    for (typed, says, vote) in [("", "nobody settled", true), ("\n", "do not cover this item", false)] {
         let (pack, said) = sharpen(typed);
         assert!(said.contains(says) && pack.contains("Which covenants need consent?"), "{said}{pack}");
+        assert_eq!(pack.contains("config.wordings"), vote, "{pack}");
+        lab.write("voting.toml", &pack);
+        assert!(lab.run(&["eval", "--pack", "voting.toml", "--dataset", "data.jsonl", "--vcr", "off", "--resamples", "10"]).0);
     }
 }
 

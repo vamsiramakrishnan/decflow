@@ -52,3 +52,24 @@ The simulation chose from six versions written with a longer prompt than the com
 - The experts' labels stand in for the author. A real author may answer less consistently.
 - All 34 questions come from one field. We have not tested others.
 - `refine`, with about 3,000 labels and a large model for the hardest cases, reached 87 mistakes on the same answers, down from 228.
+
+## Nobody there to answer: three wordings vote (test)
+
+Each question as published, plus the first version from each of the two requests, answered the 1,937 test items. We then passed the same number of items
+to the large model in two ways: those on which the small model was least sure, or those on which the wordings disagree (then the least sure). The large
+model always saw the question as published.
+
+| Items passed on | One wording, by certainty | Three wordings, by disagreement | Contracts better / worse |
+|---|---|---|---|
+| None | 253 | 186 | 43 / 5 |
+| 5% | 224 | 174 | 39 / 5 |
+| 10% | 203 | 165 | 31 / 6 |
+| 15% (every item on which they disagree) | 191 | 158 | 27 / 2 |
+
+- Three wordings in one call gave the same answers as three calls (177 of 177 on one question) and cost 2.2 times as much as one wording.
+- Voting does most of the work. The large model misreads an open question too: it was right on 370 of the 453 items we gave it.
+- Seven wordings are a little better than three. On training contracts, with 10% passed on, 109 mistakes were left and not 128.
+- Once the author has answered, more wordings add nothing: 64 mistakes with one or with three.
+- This table is computed from recorded answers. The command gave the same votes on the nine questions we ran through it (526 of 526).
+
+[TypedBench](https://arxiv.org/abs/2610.11392) found the same weakness on other data: wording alone moved a hosted decision model's accuracy by 24 points.

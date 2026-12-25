@@ -142,6 +142,10 @@ disagree, your question is ambiguous, so it shows you the one item that divides 
 questions about merger contracts, at most two answers each cut the mistakes on 59 contracts it had not seen
 from 253 to 164 ([how it was tested](benchmarks/sharpen/README.md)). It cannot see a mistake that every version makes.
 
+If nobody is there to answer (`--ask 0`), `sharpen` keeps your question and two of its versions. The three vote in one call, which costs about
+twice as much as one question. An item on which they disagree goes to the large model. On the same contracts mistakes fell from 253 to 186
+by voting, and to 158 with 15% of the items passed on.
+
 `teach` keeps the examples in `triage.examples.jsonl` and needs ten or more. It uses `refine`, which rewrites the worst questions and
 keeps a rewrite only if it helps on examples it has not seen.
 

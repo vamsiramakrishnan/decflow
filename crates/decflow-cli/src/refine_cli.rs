@@ -92,6 +92,7 @@ fn rows_for(rows: &[Row], check: &str) -> Vec<Row> {
 fn with_check(pack: &CascadePack, check: &CheckSpec) -> Result<CascadePack> {
     let mut only = pack.only(&[check.key().to_string()]).map_err(|e| anyhow!(e))?;
     only.checks = vec![check.clone()];
+    only.config.wordings.clear();
     // Chosen for the old question.
     only.config.min_confidence.clear();
     only.config.escalation_policy.clear();
@@ -168,6 +169,7 @@ pub fn exec_refine(args: RefineArgs) -> Result<Value> {
         if let Some(better) = improved {
             pack.config.min_confidence.remove(key);
             pack.config.escalation_policy.remove(key);
+            pack.config.wordings.retain(|w| w.key() != key);
             for c in pack.checks.iter_mut().filter(|c| c.key() == key) {
                 *c = better.clone();
             }

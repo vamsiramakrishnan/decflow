@@ -1,4 +1,5 @@
-//! `decflow sharpen`: find what a pack's questions leave open, and ask their author.
+//! `decflow sharpen`: find what a pack's questions leave open, and ask their author. If nobody
+//! answers, keep three wordings that vote, and pass on the items on which they disagree.
 use crate::dataset::{run_rows, Row};
 use crate::eval_cli::load_eval_pack;
 use crate::human_cli::read_file;
@@ -30,7 +31,7 @@ pub struct SharpenArgs {
     /// Every line is an item.
     #[arg(long, short)]
     lines: bool,
-    /// The most items to ask you about, for each question.
+    /// The most items to ask you about, for each question. With 0, three wordings vote instead.
     #[arg(long, default_value_t = 2)]
     ask: usize,
     /// Items to try the questions on, spread over all that you name.
@@ -61,6 +62,7 @@ pub fn run(args: SharpenArgs) -> Result<()> {
     let provider = MultiFrontierProvider::from_env();
     let (config, mut cost, mut written) = (pack.config.clone(), Telemetry::default(), Telemetry::default());
     let mut trial = pack.clone();
+    trial.config.wordings.clear();
     for check in pack.checks.iter_mut().filter(|c| matches!(c, CheckSpec::Noul { .. } | CheckSpec::PermutedChoice { .. })) {
         let key = check.key().to_string();
         let rows: Vec<Row> = texts.iter().map(|t| serde_json::from_value(serde_json::json!({"input": t, "gold": {&key: ""}}))).collect::<Result<_, _>>()?;
@@ -81,7 +83,7 @@ pub fn run(args: SharpenArgs) -> Result<()> {
         let any = spread(&start, SHOWN);
         let any = any.iter().map(|t| (t.as_str(), None)).collect::<Vec<_>>();
         let torn: Vec<_> = torn[..SHOWN].iter().map(|i| (start[*i].as_str(), Some(now.answers[*i].clone()))).collect();
-        let (mut versions, mut readings) = (vec![check.clone()], vec![now]);
+        let (mut versions, mut readings, mut firsts) = (vec![check.clone()], vec![now], Vec::new());
         for shown in [any, torn] {
             let reply = provider.generate(&FrontierRequest {
                 model: config.frontier_model.clone(),
@@ -92,6 +94,7 @@ pub fn run(args: SharpenArgs) -> Result<()> {
                 auth_env: config.frontier_auth_env.clone(),
             })?;
             written.record_frontier(&config.frontier_model, &reply.usage);
+            firsts.push(versions.len());
             for version in parse_proposals(check, &reply.text, VERSIONS).candidates {
                 readings.push(read(&version)?.0);
                 versions.push(version);
@@ -115,14 +118,20 @@ pub fn run(args: SharpenArgs) -> Result<()> {
             }
         }
         if settled.is_empty() {
-            let open = most_divisive(&readings, &settled, &[]).is_some();
-            eprintln!("{key}: kept as it is, because {}", if open { "nobody settled what it leaves open" } else { "every version of it gives the same answers" });
+            if !skipped.is_empty() || most_divisive(&readings, &settled, &[]).is_none() {
+                eprintln!("{key}: kept as it is, because {}", if skipped.is_empty() { "every version of it gives the same answers" } else { "no answer of yours fits" });
+                continue;
+            }
+            pack.config.wordings.retain(|w| w.key() != key);
+            pack.config.wordings.extend(firsts.iter().filter_map(|i| versions.get(*i).cloned()));
+            eprintln!("{key}: nobody settled what it leaves open, so its wordings vote, and items on which they disagree go to the large model");
             continue;
         }
         let best = best_reading(&readings, &settled);
         let changed = readings[0].answers.iter().zip(&readings[best].answers).filter(|(a, b)| a != b).count();
         eprintln!("{key}: {changed} of {} answers change", texts.len());
         *check = versions.swap_remove(best);
+        pack.config.wordings.retain(|w| w.key() != key);
         if best > 0 {
             // Chosen for the old question.
             pack.config.min_confidence.remove(&key);
