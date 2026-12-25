@@ -150,24 +150,26 @@ footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
 
 <div data-scene="yours">
 <h2>Then it questions your question</h2>
-<p>Here is a real one, asked about 47 merger contracts:</p>
-<blockquote>Does the wording of the clause include “consistent with past practice”?</blockquote>
-<p>It looks perfectly clear. The model was 82% sure on average, and wrong about one contract in three. Bold dots are the contracts where it said yes.</p>
+<p>Say you run a support desk. You ask this about 63 messages:</p>
+<blockquote>Is this customer asking for a refund?</blockquote>
+<p>It sounds clear. But somebody writes “How do I cancel a previous purchase”. Is that a yes? Your question does not say. You never had to decide, because you had not seen that message.</p>
 </div>
 
 <div data-scene="versions">
 <h2>It asks the same thing seven ways</h2>
-<p>A large model writes six more versions of the question. The small model answers all seven for every contract. Each row is a version. Each column is a contract.</p>
-<p>On 33 contracts all the versions agree. On 14 they do not.</p>
-<details><summary><b>Why not take the version that is most sure?</b></summary><div><p>We tried that first. Version 1 is 98% sure, and version 6 is 97% sure. They give different answers.</p><p>A sure answer shows that a question is clear. It does not show that it is the question you meant. In another test, one rewrite was 99% sure and 9% right.</p></div></details>
+<p>A large model writes six more versions of your question. One counts a cancelled purchase. Another counts only the word “refund”. The small model answers all seven for every message.</p>
+<p>On 53 messages the versions agree. Here are the 10 where they do not. Touch one to read it.</p>
+<details><summary><b>Why not take the version that is most sure?</b></summary><div><p>Versions 4 and 6 are both 96% sure, and they disagree about two messages.</p><p>A sure answer shows that a question is clear. It does not show that it is the question you meant. In another test, one rewrite was 99% sure and 9% right.</p></div></details>
 </div>
 
 <div data-scene="settle">
-<h2>Where they split, your question is open</h2>
-<p>decflow finds the item that divides the versions most, and shows it to you. In this contract the clause says only “ordinary course”. A definition further up adds “consistent with past practices”. Does that count?</p>
+<h2>Then it asks you, once</h2>
+<p>decflow picks the message that splits the versions most evenly, because your answer to it rules out the most:</p>
+<blockquote>How do I cancel a previous purchase</blockquote>
+<p>Is this customer asking for a refund?</p>
 <fieldset id="says"></fieldset>
 <p id="verdict" class="soft" aria-live="polite"></p>
-<details><summary><b>Is there mathematics behind this?</b></summary><div><p>Logicians treat a question as a <a href="https://plato.stanford.edu/entries/questions/">partition</a>: its answers must cover every case, and no two may overlap. A version that sorts the pile differently is a different question.</p><p>decflow asks about the item where the versions' votes have the highest entropy. That one answer rules out the most versions. If no answer on your list fits, the list does not cover your pile, and decflow says so.</p></div></details>
+<details><summary><b>Is there mathematics behind this?</b></summary><div><p>Logicians treat a question as a <a href="https://plato.stanford.edu/entries/questions/">partition</a>: its answers must cover every case, and no two may overlap. A version that sorts the pile differently is a different question.</p><p>decflow asks about the item where the versions' votes have the highest entropy. If no answer on your list fits, the list does not cover your pile, and decflow says so.</p></div></details>
 </div>
 
 <div data-scene="learn">
@@ -206,7 +208,8 @@ footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
 
 <div data-scene="act">
 <h2>It takes the next step, inside a fence</h2>
-<p>decflow can use your tools: choose one, run it, read the result, decide again.</p>
+<p>A yes is not a refund. Somebody still has to check whether your reconciliation has already returned the money. That is not in the message, so decflow has to look it up.</p>
+<p>It can use your tools: choose one, run it, read the result, decide again.</p>
 <p>Each tool declares whether it changes anything. decflow leaves those that do off the model's list until you open the gate. The model cannot pick a tool it cannot see.</p>
 <label><input type="checkbox" id="gate"> <code>--allow-mutating</code></label>
 <div>
@@ -293,7 +296,7 @@ echo "You billed me twice" | decflow is "Does the writer want money back?"</pre>
 <p>Without a Gemini key, any OpenAI, Anthropic or local Ollama model can answer, more slowly.</p>
 </section>
 <footer><p>Apache-2.0. <a href="https://github.com/vamsiramakrishnan/decflow/blob/main/docs/blog/building-decflow.md">How it was built</a></p>
-<p class="soft" style="margin-top:8px;font-size:14px">The texts: <a href="https://huggingface.co/datasets/PolyAI/banking77">Banking77</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/nguha/legalbench">LegalBench</a> (CC BY 4.0), <a href="https://github.com/TheAtticusProject/maud">MAUD</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/gretelai/symptom_to_diagnosis">Symptom to diagnosis</a> (Apache-2.0), some shortened, and AG News, not reprinted.</p></footer>
+<p class="soft" style="margin-top:8px;font-size:14px">The texts: <a href="https://huggingface.co/datasets/PolyAI/banking77">Banking77</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/nguha/legalbench">LegalBench</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/gretelai/symptom_to_diagnosis">Symptom to diagnosis</a> (Apache-2.0), some shortened, and AG News, not reprinted.</p></footer>
 <div id="tip"></div>
 
 <script type="module">
@@ -328,9 +331,10 @@ const { labels, items } = await (await fetch("pile.json")).json()
 const N = items.length, dots = items.map(([set, label, gold, sure, text]) => ({ set, label, gold, sure, text, miss: label !== gold }))
 let scene = "heap", set = 0, line = 90, part = 0, open = false
 const one = 634
-// Seven versions of one question, a digit for each contract, from the tests of `sharpen`: 1 is yes. Then how sure and how often right, in percent.
-const versions = [["01000100011011000100000000011010100101001110000", 82, 66], ["01000100011011000100000000011010100101001110000", 98, 66], ["01000100011011000100000000011010100101001110000", 98, 66], ["11001110111011001110010110011011100101011111010", 94, 94], ["11001110111011001110010110111011100101011111010", 96, 96], ["11001110111011000110000110111011100101011111010", 89, 91], ["11001110111011001110010110111011100101011111010", 97, 96]]
-const yes = c => versions.filter(v => v[0][c] === "1").length, contracts = [...Array(47).keys()].sort((a, b) => yes(b) - yes(a) || a - b)
+// Seven versions of one question, from a run of `sharpen` on 63 messages: a digit for each message on which they disagree, 1 for yes, then how sure in percent.
+const versions = [["1100000000", 80], ["1000000000", 92], ["1111110000", 91], ["1010100000", 88], ["1111000000", 96], ["1111001111", 89], ["0101000000", 96]]
+const messages = ["I noticed after looking over my transactions that I have been charged twice from an earlier restaurant visit this week. Is …", "Can I receive a refund for my item?", "How do I cancel a previous purchase", "How do I apply for a refund?", "Cancel my last transfer", "I'd like to cancel a transfer", "I'm at an ATM and withdrew 30 pounds and was only given 10. What should I do?", "My card has been charged two separate times for a single transaction.", "I made a payment that got charged twice instead of once.", "Why was I overcharged a pound!?"]
+const chosen = 2, picked = v => versions[v][0][chosen] === "1"
 let said = -1
 const cv = $("canvas"), g = cv.getContext("2d"), rnd = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5; return s - Math.floor(s) }
 let W, H, box, plan, t0 = 0, raf, now = []
@@ -369,21 +373,20 @@ function scale(shown, cutting) {
     g.fillRect(x, box.y, 1.5, b.h + 24); write("take", x + 8, box.y + 12, 14); write("check", x - 8, box.y + 12, 14, "right")
   } }
 }
-// The first rows of the table: a row for each version of the question, and a short stack of dots for each contract.
-function table(rows, right) {
-  const tag = W < 821 ? 0 : 78, wide = (box.w - tag - 44) / 47, tall = 4, row = tall * 47, high = rows === 1 ? 0 : Math.min(box.h * .7 / 7, W < 821 ? 34 : 58), top = box.y + (box.h - high * 6) / 2, r = Math.min(wide * .42, 7), step = Math.min(wide, (high || 58) / 5), at = []
-  for (let i = 0; i < rows * row; i++) at[i] = [box.x + tag + (i % 47 + .5) * wide, top + Math.floor(i / row) * high + (Math.floor(i % row / 47) - 1.5) * step]
-  const out = v => right && said >= 0 && (v > 2) === (said === 1), split = c => yes(c) > 0 && yes(c) < 7, first = contracts.findIndex(split), last = contracts.findLastIndex(split)
-  return { at, r, alpha: i => (versions[Math.floor(i / row)][0][contracts[i % 47]] === "1" ? 1 : .2) * (out(Math.floor(i / row)) ? .12 : 1), delay: i => i < rows * row ? Math.floor(i / row) * 160 + i % 47 * 6 : 0, over() {
-    for (let v = 0; v < rows; v++) {
+// A row for each version of the question, a column for each message on which they disagree. A block of dots is an answer.
+const side = 4, cell = side * side
+function table(settling) {
+  const tag = W < 821 ? 0 : 78, wide = (box.w - tag - 44) / 10, high = Math.min((box.h - 80) / 7, wide * 1.15), top = box.y + (box.h - high * 7) / 2, step = Math.min(wide, high) * .84 / side, at = [], end = 70 * cell
+  const out = v => settling && said >= 0 && picked(v) !== !said, x = i => box.x + tag + (Math.floor(i / cell) % 10 + .5) * wide, y = v => top + (v + .5) * high
+  for (let i = 0; i < end; i++) at[i] = [x(i) + (i % side - (side - 1) / 2) * step, y(Math.floor(i / cell / 10)) + (Math.floor(i % cell / side) - (side - 1) / 2) * step]
+  return { at, r: step * .38, alpha: i => (versions[Math.floor(i / cell / 10)]?.[0][Math.floor(i / cell) % 10] === "1" ? 1 : .16) * (out(Math.floor(i / cell / 10)) ? .15 : 1), delay: i => i < end ? Math.floor(i / cell / 10) * 160 : 0, over() {
+    versions.forEach(([, sure], v) => {
       g.save(); if (out(v)) g.globalAlpha *= .25
-      if (tag) write(v ? "Version " + v : "Yours", box.x, top + v * high + 5, 14)
-      write(versions[v][right && !said ? 2 : 1] + "%", box.x + box.w, top + v * high + 5, 14, "right"); g.restore()
-    }
-    write(right && !said ? "right" : "sure", box.x + box.w, top - Math.max(high * .6, 34), 14, "right")
-    if (rows === 1) return write("47 contracts. Bold: the model said yes", box.x + tag, top + 46, 14)
-    const x = box.x + tag + first * wide, z = box.x + tag + (last + 1) * wide, y = top + high * 6 + step * 2 + 10
-    g.fillRect(x, y, z - x, 1.5); write("the versions disagree on these 14", (x + z) / 2, y + 20, 14, "center")
+      if (tag) write(v ? "Version " + v : "Yours", box.x, y(v) + 5, 14)
+      write(sure + "%", box.x + box.w, y(v) + 5, 14, "right"); g.restore()
+    })
+    write("sure", box.x + box.w, top - 14, 14, "right"); write("Bold: yes", box.x + tag, top - 14, 14)
+    if (settling) { const left = box.x + tag + chosen * wide; g.fillRect(left + wide * .08, top + high * 7 + 6, wide * .84, 1.5); write("this message", left + wide * .08, top + high * 7 + 26, 14) }
   } }
 }
 // Any drawing made of points: every dot finds a place in it.
@@ -413,9 +416,13 @@ const scenes = {
     s.at[one] = [box.x + box.w / 2, box.y + box.h * .32]
     return { at: s.at, r: i => i === one ? Math.min(box.w, box.h) * .13 : s.r, alpha: i => i === one ? 1 : .16 }
   },
-  yours: () => table(1),
-  versions: () => table(7),
-  settle: () => table(7, true),
+  yours() {
+    const step = Math.min(box.w / 9, box.h / 7) , dot = step * .84 / side, left = box.x + (box.w - step * 9) / 2, top = box.y + (box.h - step * 7) / 2
+    const at = every.concat(Array.from({ length: 63 * cell - N }, (_, k) => N + k)).map(i => { const m = Math.floor(i / cell); return m < 63 ? [left + (m % 9 + .5) * step + (i % side - (side - 1) / 2) * dot, top + (Math.floor(m / 9) + .5) * step + (Math.floor(i % cell / side) - (side - 1) / 2) * dot] : undefined })
+    return { at, r: dot * .38, alpha: i => Math.floor(i / cell) === 31 ? 1 : .16 }
+  },
+  versions: () => table(),
+  settle: () => table(true),
   split() {
     const w = box.w * .46, step = W < 821 ? 6 : box.w / 62, keep = every.filter(i => dots[i].sure * 100 >= line), check = every.filter(i => dots[i].sure * 100 < line), b = { ...box, w, h: box.h * .82 }
     const a = heap(keep, b, step), c = heap(check, { ...b, x: box.x + box.w - w }, step)
@@ -527,9 +534,9 @@ function measure() {
 }
 $("#line").oninput = e => { line = +e.target.value; measure(); if (scene === "line") recolour() }
 measure()
-radios($("#says"), ["Yes, it counts", "No, only the clause itself"], i => {
+radios($("#says"), ["Yes", "No"], i => {
   said = i; go()
-  $("#verdict").textContent = i ? "Your question and versions 1 and 2 remain. If you meant this, your own wording was fine, and nothing needs to change." : "Four versions remain. The experts read it this way too. By their labels, the best version is right on 96% of these contracts, and your own wording on 66%."
+  $("#verdict").textContent = i ? "Your wording and versions 1 and 6 remain. A cancelled purchase is not a refund request." : "Versions 2 to 5 remain. Your question now says that a cancelled purchase counts."
 })
 document.querySelectorAll("#says input").forEach(x => x.checked = false)
 $("#gate").onchange = e => { open = e.target.checked; go() }
@@ -542,14 +549,22 @@ function near(e) {
   now.forEach((d, i) => { const q = (d.is[0] - x) ** 2 + (d.is[1] - y) ** 2; if (d.is[3] > .1 && q < best) { best = q; hit = i } })
   return hit
 }
-function tell(e) {
-  const i = near(e), d = dots[i], tip = $("#tip")
-  if (scene === "ring") { cv.style.cursor = i >= 90 ? "pointer" : ""; if (e.type === "click" && i >= 90) drawers[(i - 90) % 5].open = true }
-  if (!d || !["heap", "one", "ask", "sure", "wrong", "line", "split"].includes(scene)) return tip.style.display = "none"
-  tip.replaceChildren(d.text ? `“${d.text}”` : "A news story. We cannot reprint it here.", el("b", { textContent: `${labels[d.set][d.label]}, ${Math.round(d.sure * 100)}% sure` }), d.miss ? `Wrong. It was ${labels[d.set][d.gold]}.` : "Right.")
+function place(e, tip) {
   tip.style.display = "block"
   tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, Math.max(10, e.clientX + 14)) + "px"
   tip.style.top = (e.clientY + 18 + tip.offsetHeight > innerHeight ? Math.max(8, e.clientY - 14 - tip.offsetHeight) : e.clientY + 18) + "px"
+}
+function tell(e) {
+  const i = near(e), d = dots[i], tip = $("#tip")
+  if (scene === "ring") { cv.style.cursor = i >= 90 ? "pointer" : ""; if (e.type === "click" && i >= 90) drawers[(i - 90) % 5].open = true }
+  if (["versions", "settle"].includes(scene) && i >= 0 && i < 70 * cell) {
+    const v = Math.floor(i / cell / 10), m = Math.floor(i / cell) % 10
+    tip.replaceChildren(`“${messages[m]}”`, el("b", { textContent: `${v ? "Version " + v : "Yours"}: ${versions[v][0][m] === "1" ? "yes" : "no"}` }))
+    return place(e, tip)
+  }
+  if (!d || !["heap", "one", "ask", "sure", "wrong", "line", "split"].includes(scene)) return tip.style.display = "none"
+  tip.replaceChildren(d.text ? `“${d.text}”` : "A news story. We cannot reprint it here.", el("b", { textContent: `${labels[d.set][d.label]}, ${Math.round(d.sure * 100)}% sure` }), d.miss ? `Wrong. It was ${labels[d.set][d.gold]}.` : "Right.")
+  place(e, tip)
 }
 cv.onpointermove = tell; cv.onclick = tell; $("#story").addEventListener("pointermove", e => { if (e.target !== cv) $("#tip").style.display = "none" })
 
