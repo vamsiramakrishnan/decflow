@@ -1,82 +1,142 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>decflow: ask a pile of anything one question</title>
-<meta name="description" content="Ask a question about any text, PDF, picture, call or video. Get a label back, not an essay.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect y='2' width='6' height='3' fill='%23e5484d'/><rect y='7' width='6' height='3' fill='%230a7d55'/><rect y='12' width='6' height='3' fill='%233b63d6'/><path d='M8 3.5h8M8 8.5h8M8 13.5h8' stroke='%23888' stroke-width='1.6'/></svg>">
+<title>decflow: decide a whole pile</title>
+<meta name="claude:search" content="Website of decflow, a command-line harness for small decisions. A pile of 858 dots, one per real text, sorts itself as you scroll: by answer, by how sure the model was, into a ring that shows the parts of the harness, and into ten test piles. Drag a line to choose what to check.">
+<meta name="description" content="Put small questions to every message, contract, scan, photo or call. Get an answer from your list, and how sure it is.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%23888' stroke-width='3.4' stroke-linecap='round'><path d='M3 13h0M8 13h0M13 13h0M3 8h0M8 8h0'/><path stroke='%23ff4a1c' d='M3 3h0'/></svg>">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono&display=swap">
 <style>
-:root { color-scheme: light dark; --ink: light-dark(#16181d, #e9eaee); --soft: light-dark(#5b606b, #a0a5b1); --line: light-dark(#dfe1e6, #30343d); --bg: light-dark(#fff, #14161a); --code: light-dark(#f4f5f7, #1d2026);
-  --c0: light-dark(#1f4fd1, #8fb0ff); --c1: light-dark(#0a7049, #63d1a4); --c2: light-dark(#a3410a, #ffac7a); --c3: light-dark(#8a2aa8, #dd9bf2); --c4: light-dark(#6a6f7a, #9298a5); }
-* { box-sizing: border-box }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 "Helvetica Neue", Helvetica, Arial, sans-serif }
-main, header, footer { max-width: 920px; margin: auto; padding: 0 24px }
-header { padding-top: 28px; display: flex; gap: 20px; align-items: baseline }
-header b { margin-right: auto }
-a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--soft) }
-h1 { font-size: clamp(34px, 6vw, 58px); line-height: 1.06; letter-spacing: -.03em; font-weight: 600; margin: 72px 0 18px; max-width: 14ch; text-wrap: balance }
-h2 { font-size: 26px; letter-spacing: -.015em; line-height: 1.2; font-weight: 600; margin: 88px 0 10px }
-p { max-width: 64ch; margin: 0 0 16px }
-.soft, small { color: var(--soft) }
-code, pre { font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
-pre { background: var(--code); padding: 14px 16px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 14px 0 }
-fieldset { border: 0; padding: 0; margin: 44px 0 0; display: flex; flex-wrap: wrap; gap: 4px 22px }
-legend { padding: 0; margin-bottom: 6px; color: var(--soft) }
-fieldset label { cursor: pointer; padding: 6px 0; border-bottom: 2px solid transparent }
-fieldset input { position: absolute; opacity: 0 }
-fieldset label:has(:checked) { border-color: currentColor }
-fieldset label:has(:focus-visible) { outline: 2px solid var(--c0); outline-offset: 3px }
-#pile { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--line) }
-#pile li { display: grid; grid-template-columns: 92px 1fr; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--line) }
-#pile b { font: 600 14px/1.85 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--c) }
+:root { color-scheme: light dark; --bg: light-dark(#fff, #0c0c0c); --ink: light-dark(#111, #f3f3f3); --soft: light-dark(#5c5c5c, #a8a8a8); --miss: light-dark(#ff4a1c, #ff5f36); --pad: max(5vw, 18px) }
+:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 Geist, "Helvetica Neue", Arial, sans-serif; overflow-x: clip }
+h1, h2, p { margin: 0 }
+h1, h2 { font-weight: 500; line-height: 1.02; letter-spacing: -.04em; text-wrap: balance }
+h1 { font-size: clamp(38px, 5.6vw, 76px); max-width: 13ch }
+h2 { font-size: clamp(30px, 3.5vw, 46px) }
+p { max-width: 60ch }
+a { color: inherit; text-underline-offset: 4px }
+.soft { color: var(--soft) }
+code, pre { font: 14px/1.6 "Geist Mono", ui-monospace, Menlo, monospace; overflow-wrap: anywhere; white-space: pre-wrap; margin: 0 }
+svg { display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: .9; stroke-linecap: round }
+:focus-visible, label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px }
+header { display: flex; align-items: center; gap: 20px; padding: 20px var(--pad); position: relative; z-index: 3 }
+header svg { height: 27px; margin: 0 auto -5px 0 }
+
+/* The story: one canvas stays in view while the text goes by. */
+#story > div { padding-inline: var(--pad); display: grid; gap: 18px; align-content: center; position: relative; z-index: 1; pointer-events: none }
+#story > div > * { pointer-events: auto }
+#hero { align-content: start !important; padding-top: 3vh }
+#hero p { font-size: 19px }
+canvas { display: block; width: 100%; background: var(--bg); color: var(--miss) }
+#tip { position: fixed; z-index: 5; width: min(330px, 86vw); padding: 14px 16px; background: var(--ink); color: var(--bg); border-radius: 10px; font-size: 15px; line-height: 1.4; pointer-events: none; display: none }
+#tip b { display: block; font-weight: 500; margin-top: 8px }
+@media (min-width: 821px) {
+  #story { display: grid; margin-top: -72px }
+  #story > * { grid-column: 1; grid-row: 1 }
+  [data-scene=ask] { grid-row: 2 !important } [data-scene=sure] { grid-row: 3 !important } [data-scene=ring] { grid-row: 4 !important } [data-scene=piles] { grid-row: 5 !important }
+  #story > canvas { grid-row: 1 / span 5; position: sticky; top: 0; height: 100vh }
+  #story > div { min-height: 100vh; width: 44vw; padding-right: 0; padding-block: 12vh }
+  #story #hero { min-height: 112vh; padding-top: clamp(96px, 13vh, 140px); width: auto }
+  #story > div:not(#hero) { min-height: 135vh }
+}
+@media (max-width: 820px) {
+  #hero { padding-bottom: 10px }
+  canvas { position: sticky; top: 0; z-index: 2; height: 46svh }
+  #story > div:not(#hero) { padding-block: 40px 110px }
+}
+
+/* Things that open. The dot fills when they do. */
+details { border-bottom: 1px dotted var(--soft) }
+summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 14px; padding: 12px 0; min-height: 48px }
+summary::-webkit-details-marker { display: none }
+summary::before { content: ""; flex: none; width: 11px; height: 11px; border: 1.6px solid; border-radius: 50% }
+details[open] > summary::before { background: currentColor }
+summary b { font-weight: 500 }
+details > div { padding: 0 0 18px 25px; display: grid; gap: 12px }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0 20px }
+label { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; cursor: pointer }
+[type=radio] { flex: none; appearance: none; margin: 0; width: 11px; height: 11px; border: 1.6px solid; border-radius: 50%; outline: 0 }
+[type=radio]:checked { background: currentColor }
+[type=range] { appearance: none; width: 100%; height: 44px; margin: 0; background: radial-gradient(circle, var(--soft) 1.5px, transparent 2px) 0 50% / 12px 6px repeat-x; cursor: ew-resize }
+[type=range]::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; border-radius: 50%; background: var(--ink) }
+[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--ink) }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
+.two svg { height: 58px; margin-bottom: 4px }
+
+section { padding: 88px var(--pad); border-top: 1px dotted var(--soft) }
+section > p { margin-top: 14px }
+#notes { list-style: none; margin: 18px 0; padding: 0 }
+#notes li { display: grid; grid-template-columns: 128px 1fr; align-items: center; gap: 4px 20px; padding: 9px 0; border-bottom: 1px dotted var(--soft) }
+#notes svg { height: 22px; margin-bottom: -4px }
+.wide { margin-top: 28px }
+.wide summary { font-size: clamp(18px, 1.8vw, 23px); padding: 15px 0 }
+.wide i { flex: 1; height: 6px; background: radial-gradient(circle, var(--soft) 1.4px, transparent 1.9px) 0 0 / 10px 6px }
+.wide details > div { padding-left: 25px }
+table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums }
+th, td { text-align: left; vertical-align: top; padding: 8px 14px 8px 0; border-bottom: 1px dotted var(--soft); font-weight: 400 }
+.n { text-align: right; white-space: nowrap }
+td small { display: block; color: var(--soft); font-size: 13px }
 .scroll { overflow-x: auto }
-table { border-collapse: collapse; width: 100%; margin: 18px 0; font-variant-numeric: tabular-nums }
-th, td { text-align: left; vertical-align: top; padding: 9px 18px 9px 0; border-bottom: 1px solid var(--line) }
-th { font-weight: 400; color: var(--soft); font-size: 15px }
-td.n, th.n { text-align: right; white-space: nowrap }
-td small { display: block; font-size: 14px; line-height: 1.4 }
-dl { display: grid; grid-template-columns: minmax(130px, 190px) 1fr; margin: 18px 0; border-top: 1px solid var(--line) }
-dt, dd { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); min-width: 0 }
-dt { padding-right: 16px; font-weight: 600 }
-dd code { overflow-wrap: anywhere }
-footer { margin-top: 96px; padding-block: 24px; border-top: 1px solid var(--line); color: var(--soft) }
-@media (max-width: 600px) { #pile li { grid-template-columns: 1fr; gap: 0 } dl { grid-template-columns: 1fr } dt { border: 0; padding-bottom: 0 } dd { padding-top: 4px } h2 { margin-top: 64px } }
+footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
+@media (max-width: 600px) { .wide i { display: none } .wide summary { display: grid; grid-template-columns: 11px 1fr; gap: 0 14px } .wide summary span { grid-column: 2; font-size: 16px; color: var(--soft) } #notes li { grid-template-columns: 1fr } .two svg { height: 40px } td:nth-child(4), th:nth-child(4) { display: none } table { font-size: 14px } }
 </style>
+</head>
+<body>
+<header><svg data-dots="decflow"></svg><a href="https://vamsiramakrishnan.github.io/decflow/reference.html">Reference</a><a href="https://github.com/vamsiramakrishnan/decflow">GitHub</a></header>
 
-<header><b>decflow</b> <a href="reference.html">Reference</a> <a href="https://github.com/vamsiramakrishnan/decflow">GitHub</a></header>
-<main>
-<h1>Ask a pile of anything one question.</h1>
-<p>Text, PDFs, scans, photos, calls, video. decflow gives every item a label. It never writes an essay, so you can count, filter and act on what comes back.</p>
+<div id="story">
+<div id="hero">
+<h1>Decide a whole pile. Know which ones to check.</h1>
+<p>Hand decflow your messages, contracts, scans, photos or calls. It puts small questions to every one, answers from your list, and says how sure it is.</p>
+<p class="soft">Each dot is a real text, 858 in all. Touch one.</p>
+</div>
+<canvas role="img" aria-label="858 dots, one for each real text. They sort as you read: by answer, by how sure decflow was, into the parts of the harness, and into ten test piles."></canvas>
 
-<fieldset><legend>The same twelve notes, four questions</legend></fieldset>
-<ul id="pile" aria-live="polite"></ul>
-<pre id="command"></pre>
-<p><small>These are decflow's own answers, copied from a real run.</small></p>
+<div data-scene="ask">
+<h2>Why one small question?</h2>
+<p>Ask a model to look through your messages and it writes about each of them. Now you have more to read.</p>
+<p>Ask one question with a fixed list of answers, and every item gets a place. You can count places, compare them with the truth, and measure doubt. You can do none of that with an essay.</p>
+<fieldset id="sets"></fieldset>
+<div>
+<details><summary><b>What if I have five questions?</b></summary><div><p>Keep them in one file. decflow reads each item once and answers all five in that call. Each question can still be tested and corrected by itself, which a long prompt does not allow.</p><code>decflow tag triage.toml --lines mail.txt</code></div></details>
+<details><summary><b>Can the order of the answers sway it?</b></summary><div><p>It can, so decflow asks with the list in three different orders, in the same call, and averages them.</p></div></details>
+<details><summary><b>Who writes the question?</b></summary><div><p>You, or decflow. Say what you want in plain words and a large model drafts the questions, once. You get a short text file to read and correct. After that the small model does the work.</p><code>decflow draft "who should answer, and how urgent is it?" > triage.toml</code></div></details>
+</div>
+</div>
 
-<h2>Say what you want. It picks the way.</h2>
-<p>Before it looks at your pile, decflow makes a decision about your request: which of its own commands fits. The same small model does both.</p>
-<pre>$ decflow "hide the thank-you notes" --lines mail.txt
-<span class="soft">→ is --not</span>
+<div data-scene="sure">
+<h2>It can tell you when it is guessing</h2>
+<p>Here is the same pile by how sure decflow was. The orange ones are its mistakes. Drag the line to choose what you take as it is and what gets a second look.</p>
+<label style="display:block" for="line">Sure enough: <output id="at"></output></label>
+<input type="range" id="line" min="0" max="95" step="5" value="90">
+<div class="two"><div><svg id="right"></svg><span id="keep"></span></div><div><svg id="caught"></svg><span id="check"></span></div></div>
+<div>
+<details><summary><b>What happens to the unsure ones?</b></summary><div><p>That is your choice: a large model takes them, or a person does. On 260 questions about merger contracts, decflow passed one in ten to the large model. It got 91% right, against 92% for the large model on everything, at an eighth of the price.</p><code>decflow tag triage.toml -l mail.txt --sure | jq -c 'select(.sure &lt; 0.9)'</code></div></details>
+<details><summary><b>Where should my line be?</b></summary><div><p>Label some items yourself and name the share of mistakes you can live with. decflow finds the line for each question, or tells you that your examples cannot prove one.</p><code>decflow eval --pack triage.toml --dataset mine.jsonl --target-error 0.05 --pack-out tuned.toml</code></div></details>
+<details><summary><b>Can it be sure and wrong?</b></summary><div><p>Yes. At 90% there are five such items here. Being sure is a good guide, not a promise.</p></div></details>
+</div>
+</div>
 
-$ decflow "who should answer, how urgent, are they leaving us?" --lines mail.txt
-<span class="soft">→ tag .decflow/packs/customer_message_triage.toml   (new: read it, correct it, it will be used again)</span>
+<div data-scene="ring">
+<h2>The model is the small part in the middle</h2>
+<p>A model answers whatever it is asked. The harness around it decides what to ask, when to believe the answer, and what may happen next.</p>
+<div id="parts">
+<details name="part" open><summary><b>Read</b></summary><div><p>Text, PDFs, scans, photos, calls and video, from a file, a pipe or a link. It opens links with the tools you already have. In a very long document it finds the passages that bear on the question.</p><code>decflow is "Does it renew by itself?" contracts/*.pdf</code></div></details>
+<details name="part"><summary><b>Ask</b></summary><div><p>It turns what you say into questions with fixed answers, and picks the right one of its own commands. In a test of 120 requests written by another model, it chose right every time.</p><code>decflow "hide the thank-you notes" --lines mail.txt</code></div></details>
+<details name="part"><summary><b>Weigh</b></summary><div><p>Three orders, one average, one number for how sure. What is too unsure goes to a large model. If that gives no allowed answer either, the item is marked unresolved, and the guess is not passed off as an answer.</p></div></details>
+<details name="part"><summary><b>Act</b></summary><div><p>It can use your tools and coding agents, one chosen step at a time. Tools that change things stay hidden until you allow them. What a tool returns is treated as text, never as orders: of 160 planted attacks in a public test, none got through. After a crash it continues, and a step that is unsafe to repeat goes to a person.</p><code>decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check "cargo test"</code></div></details>
+<details name="part"><summary><b>Learn</b></summary><div><p>Tell it what was right. It tries new wording for its questions, and keeps the new wording only if it makes clearly fewer mistakes on examples it was not shown.</p><code>decflow teach triage.toml mail/17.txt team=billing angry=no</code></div></details>
+</div>
+</div>
 
-$ decflow "triage today's mail: who answers, how urgent?" --lines today.txt
-<span class="soft">→ tag .decflow/packs/customer_message_triage.toml</span>
-
-$ decflow "write a friendly reply" mail/17.txt
-<span class="soft">→ ask</span></pre>
-<p>When no saved list of questions fits, a large model writes one, once. It is a short text file that you can read and correct, and it becomes a new route for the next request. Another model, which had not seen how decflow chooses, wrote 120 requests to test it. All 120 went the right way.</p>
-
-<h2>Links, tools and agents</h2>
-<pre>$ decflow acp add claude          <span class="soft"># or agy, codex, gemini, and others that speak ACP</span>
-$ decflow "is this urgent? https://github.com/acme/app/issues/412"
-$ decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check "cargo test"</pre>
-<p>A link is read with the tools you have: <code>gh</code>, a connected MCP server, or the open web. For work, the small model chooses each step and the agent you connected writes the code. If the check fails, the agent gets the output and tries again, three times at most. Without <code>--allow-mutating</code> decflow offers no tool that changes things, and refuses an agent that asks to.</p>
-
-<h2>How well it works</h2>
-<p>For each pile we wrote one sentence, such as "What does each caller want?", with the names of the labels. No examples, no tuning. decflow drafted its question from that and labelled public data. Next to it, the large model answering the same question on its own.</p>
-<div class="scroll"><table><thead><tr><th>Pile</th><th class="n">decflow</th><th class="n">large model</th><th></th><th class="n">per 1,000</th><th class="n">large model</th></tr></thead><tbody>
+<div data-scene="piles">
+<h2>Not only text, and not only easy ones</h2>
+<p>Now 1,779 items in ten piles. Each pile got one sentence of instructions and no examples. On eight of them decflow is level with a large model that costs 3 to 12 times as much. On symptoms and old scans it is behind.</p>
+<details><summary><b>All the numbers</b></summary><div><div class="scroll"><table><thead><tr><th>Pile</th><th class="n">decflow</th><th class="n">large model</th><th></th><th class="n">per 1,000</th><th class="n">large model</th></tr></thead><tbody>
 <tr><td>Support messages<small>text, 77 topics, 231 items</small></td><td class="n">87%</td><td class="n">88%</td><td>level</td><td class="n">$0.42</td><td class="n">$2.36</td></tr>
 <tr><td>Terms of service<small>text, 9 kinds of clause, 215 items</small></td><td class="n">88%</td><td class="n">87%</td><td>level</td><td class="n">$0.11</td><td class="n">$1.12</td></tr>
 <tr><td>Symptoms in patients' words<small>text, 22 diagnoses, 212 items</small></td><td class="n">72%</td><td class="n">78%</td><td>behind</td><td class="n">$0.27</td><td class="n">$1.56</td></tr>
@@ -88,79 +148,261 @@ $ decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check 
 <tr><td>Calls to a bank<small>recordings, 14 reasons, 196 items</small></td><td class="n">95%</td><td class="n">96%</td><td>level</td><td class="n">$0.16</td><td class="n">$1.13</td></tr>
 <tr><td>Video clips<small>video, 10 activities, 120 items</small></td><td class="n">92%</td><td class="n">92%</td><td>level</td><td class="n">$0.14</td><td class="n">$1.45</td></tr>
 </tbody></table></div>
-<p><small>Share of items labelled right. "Behind" and "level" allow for chance in a sample this size. Prices are worked out from the words, pixels and seconds sent. The data is public, so either model may have seen some of it before: try your own. <a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks#across-formats-and-fields">The sentences, the data and the script.</a></small></p>
+<p><small>Share of items labelled right. "Behind" and "level" allow for chance in a sample this size. Prices are worked out from the words, pixels and seconds sent. The data is public, so either model may have seen some of it before: try your own. <a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks#across-formats-and-fields">The sentences, the data and the script.</a></small></p></div></details>
+</div>
+</div>
 
-<h2>Where it fits in a working day</h2>
-<dl>
-<dt>Support</dt><dd>Route every ticket, and see who is about to leave.<br><code>decflow tag triage.toml --lines tickets.jsonl</code></dd>
-<dt>Legal</dt><dd>Find the contracts that need a lawyer before a lawyer reads them all.<br><code>decflow is "Does it renew by itself unless we cancel?" contracts/*.pdf</code></dd>
-<dt>Finance</dt><dd>Split a scanned pile into invoices, receipts and the rest.<br><code>decflow pick "What is this?" invoice,receipt,statement,other scans/*.png</code></dd>
-<dt>Research</dt><dd>Screen papers against the rules of a review.<br><code>decflow draft "include trials in adults on sleep and memory" > screen.toml</code></dd>
-<dt>Sales and service calls</dt><dd>Listen to every recording, not a sample.<br><code>decflow is "Did we promise a date?" calls/*.mp3</code></dd>
-<dt>Product</dt><dd>Turn open survey answers into counts.<br><code>decflow pick "Main complaint?" price,speed,missing,other -l answers.txt | cut -f1 | sort | uniq -c</code></dd>
-<dt>Engineering</dt><dd>Ask for a second look only when a change needs one.<br><code>git diff main | decflow is "Does it change how people log in?"</code></dd>
-</dl>
-<p>It sorts, and a person decides. Do not let a label alone turn down an applicant, a patient or a claim.</p>
+<section>
+<h2>Same notes, another question</h2>
+<p>Twelve notes from one inbox. Nothing was set up for them. The answers are decflow's own.</p>
+<fieldset id="ask" style="margin-top:16px"></fieldset>
+<ul id="notes"></ul>
+<code id="command"></code>
+</section>
 
-<h2>Plug it in</h2>
-<dl>
-<dt>Your shell</dt><dd><code>curl -fsSL https://raw.githubusercontent.com/vamsiramakrishnan/decflow/main/setup.sh | sh</code></dd>
-<dt>Claude, Cursor and other MCP apps</dt><dd><code>claude mcp add decflow -- decflow serve</code><br>or, in the app's settings: command <code>decflow</code>, argument <code>serve</code>. The app can then label a folder without reading it all itself.</dd>
-<dt>Coding agents</dt><dd><code>npx skills add vamsiramakrishnan/decflow</code></dd>
-<dt>GitHub</dt><dd><pre>- uses: actions/checkout@v4
+<section>
+<h2>What it is good for</h2>
+<p>Any time you would read a whole pile only to decide something small about each piece.</p>
+<div class="wide" id="jobs"></div>
+<p>It sorts, and a person decides. Do not let a label alone turn down an applicant, a patient or a claim. Writing, adding up and comparing items with each other are jobs for other tools.</p>
+</section>
+
+<section>
+<h2>Use it where you already work</h2>
+<div class="wide">
+<details><summary><b>Your shell</b></summary><div><code>curl -fsSL https://raw.githubusercontent.com/vamsiramakrishnan/decflow/main/setup.sh | sh</code></div></details>
+<details><summary><b>Claude, Cursor and other MCP apps</b></summary><div><code>claude mcp add decflow -- decflow serve</code><br>or, in the app's settings: command <code>decflow</code>, argument <code>serve</code>. The app can then label a folder without reading it all itself.</div></details>
+<details><summary><b>Coding agents</b></summary><div><code>npx skills add vamsiramakrishnan/decflow</code></div></details>
+<details><summary><b>GitHub</b></summary><div><pre>- uses: actions/checkout@v4
   with: { fetch-depth: 0 }
 - uses: vamsiramakrishnan/decflow@main
   with:
     gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
-    run: if git diff origin/main | decflow is "Does it change how people log in?"; then echo "::warning::Needs a security review"; fi</pre></dd>
-<dt>Spreadsheets</dt><dd>Through <a href="https://duckdb.org">DuckDB</a>, which keeps every column.<pre>duckdb -c "copy (from 'in.csv') to 'in.jsonl'"
+    run: if git diff origin/main | decflow is "Does it change how people log in?"; then echo "::warning::Needs a security review"; fi</pre></div></details>
+<details><summary><b>Spreadsheets</b></summary><div>Through <a href="https://duckdb.org">DuckDB</a>, which keeps every column.<pre>duckdb -c "copy (from 'in.csv') to 'in.jsonl'"
 decflow tag triage.toml --lines in.jsonl > out.jsonl
-duckdb -c "copy (from 'out.jsonl') to 'out.csv'"</pre></dd>
-<dt>Your own program</dt><dd>Run it and read one line of JSON per item. In Rust or WebAssembly, use <code>decflow-core</code> with any model.</dd>
-</dl>
+duckdb -c "copy (from 'out.jsonl') to 'out.csv'"</pre></div></details>
+<details><summary><b>Your own program</b></summary><div>Run it and read one line of JSON per item. In Rust or WebAssembly, use <code>decflow-core</code> with any model.</div></details>
+</div>
+</section>
 
-<h2>Start</h2>
-<pre>export GEMINI_API_KEY=...          <span class="soft"># from aistudio.google.com/apikey</span>
+<section>
+<h2>One file, ready in 2 ms</h2>
+<pre style="margin-top:22px">curl -fsSL https://raw.githubusercontent.com/vamsiramakrishnan/decflow/main/setup.sh | sh
+export GEMINI_API_KEY=...          <span class="soft"># from aistudio.google.com/apikey</span>
 echo "You billed me twice" | decflow is "Does the writer want money back?"</pre>
-<p>Without a Gemini key, any OpenAI, Anthropic or local Ollama model can answer, more slowly. <a href="https://github.com/vamsiramakrishnan/decflow#readme">More in the README.</a></p>
-<p>Writing goes to the large model. Leave to other tools: adding up, comparing items with each other, and Word or Excel files that you have not saved as PDF.</p>
-</main>
-<footer><p>Apache-2.0. <a href="blog/building-decflow.html">How it was built</a></p></footer>
+<p>Without a Gemini key, any OpenAI, Anthropic or local Ollama model can answer, more slowly.</p>
+</section>
+<footer><p>Apache-2.0. <a href="https://github.com/vamsiramakrishnan/decflow/blob/main/docs/blog/building-decflow.md">How it was built</a></p>
+<p class="soft" style="margin-top:8px;font-size:14px">The texts: <a href="https://huggingface.co/datasets/PolyAI/banking77">Banking77</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/nguha/legalbench">LegalBench</a> (CC BY 4.0), <a href="https://huggingface.co/datasets/gretelai/symptom_to_diagnosis">Symptom to diagnosis</a> (Apache-2.0), some shortened, and AG News, not reprinted.</p></footer>
+<div id="tip"></div>
 
-<script>
+<script type="module">
+const $ = s => document.querySelector(s), el = (tag, props) => Object.assign(document.createElement(tag), props)
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches
+
+// Dot-matrix letters: five columns each, in hex, lowest bit on top.
+const font = {}
+"a2054545478 b7F48444438 c3844444420 d384444487F e3854545418 f087E090102 h7F08040478 i00447D4000 k7F10284400 l00417F4000 m7C04180478 n7C08040478 o3844444438 r7C08040408 s4854545420 t043F444020 u3C4040207C v1C2040201C w3C4030403C x4428102844 03E5149453E 100427F4000 24261514946 32141454B31 41814127F10 52745454539 63C4A494930 70171090503 83649494936 9064949291E .0060600000 %2313086462".split(" ").forEach(g => font[g[0]] = g.slice(1).match(/../g).map(h => parseInt(h, 16)))
+Object.assign(font, { p: [508, 68, 68, 68, 56], g: [56, 324, 324, 324, 252], y: [60, 320, 320, 320, 252] })
+function print(svg, text) {
+  let x = 0, d = ""
+  for (const c of text) {
+    const cols = font[c] || [0, 0]
+    for (const col of cols.slice(cols.findIndex(Boolean), cols.findLastIndex(Boolean) + 1)) { for (let y = 0; y < 9; y++) if (col >> y & 1) d += `M${x + .5} ${y + .5}h0`; x++ }
+    x++
+  }
+  svg.setAttribute("viewBox", `0 0 ${x - 1} 9`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", text)
+  svg.innerHTML = `<path d="${d}"/>`
+  return svg
+}
+document.querySelectorAll("[data-dots]").forEach(s => print(s, s.dataset.dots))
+function radios(box, names, pick) {
+  names.forEach((n, i) => { const l = el("label"); l.append(el("input", { type: "radio", name: box.id, id: box.id + i, checked: !i, onchange: () => pick(i) }), n); box.append(l) })
+}
+
+// The pile
+const piles = [["Support", 231, .8745], ["Terms", 215, .8837], ["Health", 212, .717], ["News", 200, .895], ["Mail", 200, 1], ["Papers", 60, .9833], ["Scans", 160, .6813], ["Photos", 185, .9405], ["Calls", 196, .949], ["Video", 120, .9249]]
+const parts = ["Read", "Ask", "Weigh", "Act", "Learn"]
+const asked = ["Which desk should cover this story?", "Which risk to the customer does this clause carry?", "Which diagnosis fits these symptoms best?", "What does this bank customer want?"]
+const { labels, items } = await (await fetch("pile.json")).json()
+const N = items.length, dots = items.map(([set, label, gold, sure, text]) => ({ set, label, gold, sure, text, miss: label !== gold }))
+let scene = "heap", set = 0, line = 90, part = 0
+const cv = $("canvas"), g = cv.getContext("2d"), rnd = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5; return s - Math.floor(s) }
+let W, H, box, plan, t0 = 0, raf, now = []
+
+// Put groups of dots in rows (names on the left) or columns, as large as fits the box.
+function stack(groups, b, rows) {
+  const long = rows ? b.w : b.h, lane = (rows ? b.h : b.w) / groups.length, most = Math.max(...groups.map(x => x.length))
+  let step = 15, across
+  do { step -= .2; across = Math.max(1, Math.floor(lane * .86 / step)) } while (step > 2.5 && Math.ceil(most / across) * step > long)
+  if (across * step > lane) step = lane
+  const at = []
+  groups.forEach((group, n) => group.forEach((i, k) => {
+    const u = (Math.floor(k / across) + .5) * step, v = n * lane + (rows ? (lane - Math.min(across, group.length) * step) / 2 : 0) + (k % across + .5) * step
+    at[i] = rows ? [b.x + u, b.y + v] : [b.x + v, b.y + b.h - u]
+  }))
+  return { at, r: step * .38, lane }
+}
+function heap(ids, b, step) {
+  let spots
+  for (let top = 10; !spots || spots.length < ids.length; top += 4) {
+    spots = []
+    for (let x = step / 2; x < b.w; x += step) for (let y = 0, h = top * Math.sin(Math.PI * x / b.w); y < h; y += step) spots.push([b.x + x + (rnd(x, y) - .5) * step * .7, b.y + b.h - y - rnd(y, x) * step * .5])
+  }
+  spots.sort((a, c) => rnd(...a) - rnd(...c))
+  const at = []; ids.forEach((i, k) => at[i] = spots[k])
+  return { at, r: step * .38 }
+}
+const every = [...dots.keys()], write = (text, x, y, size = 15, align = "left") => { g.font = `${size > 16 ? 500 : 400} ${size}px Geist, sans-serif`; g.textAlign = align; g.fillText(text, x, y) }
+const scenes = {
+  heap() { const small = W < 821, b = small ? { x: 18, y: 0, w: W - 36, h: H - 16 } : { x: box.pad, y: 0, w: W - box.pad * 2, h: H - 36 }; return { ...heap(every, b, small ? 9 : Math.min(15, W / 95)), alpha: () => 1 } },
+  ask() {
+    const count = labels[set].map((_, l) => every.filter(i => dots[i].set === set && dots[i].label === l)), order = [...count.keys()].filter(l => count[l].length).sort((a, b) => count[b].length - count[a].length)
+    const named = order.length < 40, left = named ? Math.min(box.w * .45, Math.max(...order.map(l => labels[set][l].length)) * 7.4 + 18) : 0, top = { x: box.x + left, y: box.y + 34, w: box.w - left, h: box.h * .76 - 34 }
+    const s = stack(order.map(l => count[l]), top, true)
+    if (!named) { // Too many answers for rows: a small cluster each.
+      const wide = 10, cell = Math.min(top.w / wide, (top.h - 24) / Math.ceil(order.length / wide)), step = Math.min(cell / 3.6, 11)
+      order.forEach((l, n) => count[l].forEach((i, k) => s.at[i] = [top.x + n % wide * top.w / wide + (k % 3 + .5) * step, top.y + Math.floor(n / wide) * cell + (Math.floor(k / 3) + .5) * step])); s.r = step * .38
+    }
+    const rest = heap(every.filter(i => dots[i].set !== set), { ...box, y: box.y + box.h * .8, h: box.h * .2 }, W < 821 ? 5 : box.w / 78)
+    const at = every.map(i => s.at[i] || rest.at[i]), size = Math.min(15, Math.max(8, s.lane * .8))
+    return { at, r: i => dots[i].set === set ? s.r : rest.r, alpha: i => dots[i].set === set ? 1 : .16, over() {
+      write(asked[set], box.x, box.y + 14, W < 821 ? 14 : 17)
+      if (named) order.forEach((l, n) => write(labels[set][l], box.x, top.y + (n + .5) * s.lane + size * .35, size))
+      else write(`${order.length} different answers, a cluster for each`, box.x, box.y + box.h * .76, 14)
+    } }
+  },
+  sure() {
+    const b = { ...box, y: box.y + 24, h: box.h - 50 }, bins = Array.from({ length: 20 }, () => [])
+    every.forEach(i => bins[Math.min(19, Math.floor(dots[i].sure * 20))].push(i)); bins.forEach(x => x.sort((a, c) => dots[a].miss - dots[c].miss))
+    const s = stack(bins, b)
+    return { ...s, alpha: i => dots[i].miss || dots[i].sure * 100 >= line ? 1 : .28, over() {
+      const x = b.x + b.w * line / 100 - 2
+      g.fillRect(x, box.y, 1.5, b.h + 24); write("0% sure", b.x, box.y + box.h, 14); write("100%", b.x + b.w, box.y + box.h, 14, "right")
+      write("take", x + 8, box.y + 12, 14); write("check", x - 8, box.y + 12, 14, "right")
+    } }
+  },
+  ring() {
+    const R = Math.min(box.w / 2 - 44, box.h / 2 - 26), cx = box.x + box.w / 2, cy = box.y + box.h / 2, core = 90, deep = 7, n = Math.ceil((N - core) / 5), long = Math.ceil(n / deep), arc = Math.PI * 2 / 5, r = Math.min(R * .021, 5.5)
+    const at = every.map(i => {
+      if (i < core) { const q = Math.sqrt(i + .5) * r * 1.9, a = i * 2.39996; return [cx + q * Math.cos(a), cy + q * Math.sin(a)] }
+      const k = i - core, a = -Math.PI / 2 + arc * (k % 5 - .44 + .88 * Math.floor(Math.floor(k / 5) / deep) / (long - 1)), q = R * (.62 + .36 * (Math.floor(k / 5) % deep) / (deep - 1))
+      return [cx + q * Math.cos(a), cy + q * Math.sin(a)]
+    })
+    return { at, r, alpha: i => i < core || (i - core) % 5 === part ? 1 : .2, over() {
+      parts.forEach((p, k) => { const a = -Math.PI / 2 + arc * k, c = Math.cos(a); write(p, cx + (R + 12) * c, cy + (R + 14) * Math.sin(a) + 5, k === part ? 17 : 15, Math.abs(c) < .2 ? "center" : c > 0 ? "left" : "right") })
+      write("the model", cx, cy + r * 18 + 20, 14, "center")
+    } }
+  },
+  piles() {
+    const two = box.w < 560, half = { ...box, h: two ? box.h / 2 - 44 : box.h - 44 }, groups = []
+    let next = N; const kind = [[], [], [], []]; every.forEach(i => kind[dots[i].set].push(i))
+    piles.forEach(([, n], p) => groups.push(p < 4 ? kind[[3, 1, 2, 0][p]] : Array.from({ length: n }, () => next++)))
+    const runs = two ? [[0, 5, half], [5, 10, { ...half, y: box.y + box.h / 2 }]] : [[0, 10, half]], at = [], tops = []
+    let r = 9
+    for (const [a, z, b] of runs) { const s = stack(groups.slice(a, z), b); s.at.forEach((q, i) => at[i] = q); r = Math.min(r, s.r); for (let p = a; p < z; p++) tops[p] = [b.x + (p - a) * s.lane, b.y + b.h] }
+    const wrong = new Set(piles.flatMap(([, n, right], p) => groups[p].slice(Math.round(n * right))))
+    return { at, r, alpha: () => 1, miss: i => wrong.has(i), over() { piles.forEach(([name, , right], p) => { write(Math.round(right * 100) + "%", tops[p][0], tops[p][1] + 22, two ? 16.5 : 19); write(name, tops[p][0], tops[p][1] + 40, 13) }) } }
+  },
+}
+const total = 1779
+function draw(time) {
+  const T = still ? 1e9 : time - t0, css = getComputedStyle(document.body), ink = css.color, miss = getComputedStyle(cv).color
+  g.clearRect(0, 0, W, H)
+  for (let i = 0; i < total; i++) {
+    const d = now[i], to = plan.at[i]; let p = Math.min(1, Math.max(0, (T - rnd(i) * 300) / 750)); p = p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2
+    const end = to ? [...to, typeof plan.r === "function" ? plan.r(i) : plan.r, plan.alpha(i)] : [d.from[0], d.from[1], d.from[2], 0]
+    d.is = d.from.map((v, k) => v + (end[k] - v) * p)
+    if (d.is[3] < .01) continue
+    const orange = plan.miss ? plan.miss(i) : scene === "sure" && dots[i]?.miss
+    g.globalAlpha = d.is[3]; g.fillStyle = orange && p > .5 ? miss : ink; g.beginPath(); g.arc(d.is[0], d.is[1], Math.max(.1, d.is[2]), 0, 7); g.fill()
+  }
+  if (plan.over) { g.globalAlpha = Math.min(1, Math.max(0, (T - 650) / 300)); g.fillStyle = ink; plan.over() }
+  g.globalAlpha = 1
+  if (T < 1100) raf = requestAnimationFrame(draw)
+}
+function go(jump) {
+  plan = scenes[scene](); now.forEach(d => d.from = d.is); t0 = jump ? -1e9 : performance.now(); $("#tip").style.display = "none"
+  cancelAnimationFrame(raf); jump ? draw(performance.now()) : raf = requestAnimationFrame(draw)
+}
+const recolour = () => { plan = scenes[scene](); draw(performance.now()) }
+function size() {
+  const ratio = devicePixelRatio || 1, small = innerWidth < 821
+  W = cv.clientWidth; H = cv.clientHeight; cv.width = W * ratio; cv.height = H * ratio; g.setTransform(ratio, 0, 0, ratio, 0, 0)
+  const pad = Math.max(innerWidth * .05, 18)
+  box = small ? { x: pad, y: 14, w: W - pad * 2, h: H - 26, pad } : { x: W * .52, y: Math.max(60, H * .1), w: W * .48 - pad, h: H * .8, pad }
+  if (!now.length) now = Array.from({ length: total }, (_, i) => ({ is: [box.x + rnd(i) * box.w, H + 20, 3, 0] }))
+  go(true)
+}
+const sized = new ResizeObserver(size); sized.observe(cv)
+document.fonts?.ready.then(() => plan && recolour())
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", recolour)
+
+// Scrolling picks the scene: the last one whose top has passed the reading line.
+const blocks = [...document.querySelectorAll("[data-scene]")]
+function follow() {
+  const mark = innerHeight * (innerWidth < 821 ? .72 : .6), to = blocks.findLast(b => b.getBoundingClientRect().top < mark)?.dataset.scene || "heap"
+  if (to !== scene && plan) { scene = to; go() }
+}
+addEventListener("scroll", follow, { passive: true }); follow()
+
+radios($("#sets"), ["News", "Contract terms", "Symptoms", "Bank messages"], i => { set = i; go() })
+function measure() {
+  const keep = dots.filter(d => d.sure * 100 >= line), wrong = dots.filter(d => d.miss).length, slipped = keep.filter(d => d.miss).length
+  $("#at").textContent = line + "%"
+  print($("#right"), (100 - slipped / keep.length * 100).toFixed(1) + "%"); $("#keep").textContent = `right, among the ${keep.length} you take as they are`
+  print($("#caught"), String(wrong - slipped)); $("#check").textContent = `of all ${wrong} mistakes are among the ${N - keep.length} you check`
+}
+$("#line").oninput = e => { line = +e.target.value; measure(); if (scene === "sure") recolour() }
+measure()
+const drawers = [...document.querySelectorAll("#parts details")]
+drawers.forEach((d, i) => d.ontoggle = () => { if (d.open && part !== i) { part = i; if (scene === "ring") recolour() } })
+
+// Point at a dot to read it.
+function near(e) {
+  const b = cv.getBoundingClientRect(), x = e.clientX - b.x, y = e.clientY - b.y; let best = 16 ** 2, hit = -1
+  now.forEach((d, i) => { const q = (d.is[0] - x) ** 2 + (d.is[1] - y) ** 2; if (d.is[3] > .1 && q < best) { best = q; hit = i } })
+  return hit
+}
+function tell(e) {
+  const i = near(e), d = dots[i], tip = $("#tip")
+  if (scene === "ring") { cv.style.cursor = i >= 90 ? "pointer" : ""; if (e.type === "click" && i >= 90) drawers[(i - 90) % 5].open = true }
+  if (!d || scene === "ring" || scene === "piles") return tip.style.display = "none"
+  tip.replaceChildren(d.text ? `“${d.text}”` : "A news story. We cannot reprint it here.", el("b", { textContent: `${labels[d.set][d.label]}, ${Math.round(d.sure * 100)}% sure` }), d.miss ? `Wrong. It was ${labels[d.set][d.gold]}.` : "Right.")
+  tip.style.display = "block"
+  tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, Math.max(10, e.clientX + 14)) + "px"
+  tip.style.top = (e.clientY + 18 + tip.offsetHeight > innerHeight ? Math.max(8, e.clientY - 14 - tip.offsetHeight) : e.clientY + 18) + "px"
+}
+cv.onpointermove = tell; cv.onclick = tell; $("#story").addEventListener("pointermove", e => { if (e.target !== cv) $("#tip").style.display = "none" })
+
+// The twelve notes
 const notes = ["You billed me twice in March. Please return one of the payments.", "Reminder: the fire drill is at 11:00 on Thursday. No action needed.", "The export button has done nothing since this morning and our audit is tomorrow.", "Either party may end this agreement with 90 days' written notice.", "Could you send the signed offer letter before Friday? I have another offer on the table.", "The supplier may change prices at any time without telling the customer.", "Loved the workshop! The room was a bit cold, that is all.", "If this is not fixed today we are moving to your competitor.", "Invoice 4471, 30 days net, now 12 days overdue.", "Disputes shall be settled by arbitration in a location the company selects.", "How do I add a second person to my account?", "Congratulations! You have been selected for a $1,000 gift card. Click to claim."]
 const questions = [
-  ["Who should pick this up?", "finance nobody support legal people legal nobody support finance legal support nobody", q => `decflow pick "${q}" "support=problems and questions from customers,finance=payments and invoices,legal=contract terms,people=hiring and staff,nobody=no action needed or junk" --lines notes.txt`],
-  ["Does somebody need to do something about this today?", "yes no yes no yes no no yes yes no no no", q => `decflow is "${q}" --lines notes.txt     # prints only the yes lines`],
-  ["Is this a contract clause that is bad for the customer?", "no no no no no yes no no no yes no no", q => `decflow is "${q}" --lines notes.txt     # prints only the yes lines`],
-  ["What mood is the writer in?", "neutral neutral worried neutral worried neutral happy angry neutral neutral neutral happy", q => `decflow pick "${q}" angry,worried,happy,neutral --lines notes.txt`],
+  ["Who should pick this up?", "finance nobody support legal people legal nobody support finance legal support nobody", 'decflow pick "Who should pick this up?" support,finance,legal,people,nobody --lines notes.txt'],
+  ["Does somebody need to do something about this today?", "yes no yes no yes no no yes yes no no no", 'decflow is "Does somebody need to do something about this today?" --lines notes.txt'],
+  ["Is this a contract clause that is bad for the customer?", "no no no no no yes no no no yes no no", 'decflow is "Is this a contract clause that is bad for the customer?" --lines notes.txt'],
+  ["What mood is the writer in?", "neutral neutral worried neutral worried neutral happy angry neutral neutral neutral happy", 'decflow pick "What mood is the writer in?" angry,worried,happy,neutral --lines notes.txt'],
 ]
-const pile = document.querySelector("#pile"), last = ["neutral", "nobody", "no"]
-const rows = notes.map(text => {
-  const li = document.createElement("li")
-  li.append(document.createElement("b"), Object.assign(document.createElement("span"), { textContent: text }))
-  return li
-})
-function ask([question, answers, command]) {
-  const before = rows.map(r => r.getBoundingClientRect().top)
-  answers = answers.split(" ")
-  const labels = [...new Set(answers)].sort((a, b) => last.includes(a) - last.includes(b))
-  rows.forEach((r, i) => {
-    r.firstChild.textContent = answers[i]
-    r.style.setProperty("--c", `var(--c${last.includes(answers[i]) ? 4 : labels.indexOf(answers[i])})`)
-  })
-  pile.append(...rows.map((r, i) => [labels.indexOf(answers[i]), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]))
-  document.querySelector("#command").textContent = command(question)
-  if (pile.dataset.ready && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-    rows.forEach((r, i) => r.animate([{ transform: `translateY(${before[i] - r.getBoundingClientRect().top}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(.2,.8,.2,1)" }))
-  pile.dataset.ready = 1
+const rows = notes.map(t => { const li = el("li"); li.append(document.createElementNS("http://www.w3.org/2000/svg", "svg"), el("span", { textContent: t })); return li }), dull = ["neutral", "nobody", "no"]
+function ask(n, first) {
+  const before = rows.map(r => r.getBoundingClientRect().top), answers = questions[n][1].split(" "), order = [...new Set(answers)].sort((a, b) => dull.includes(a) - dull.includes(b))
+  rows.forEach((r, i) => { print(r.firstChild, answers[i]); r.style.color = dull.includes(answers[i]) ? "var(--soft)" : "" })
+  $("#notes").append(...rows.map((r, i) => [order.indexOf(answers[i]), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]))
+  $("#command").textContent = questions[n][2]
+  if (first !== true && !still) rows.forEach((r, i) => r.animate([{ transform: `translateY(${before[i] - r.getBoundingClientRect().top}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" }))
 }
-questions.forEach((q, i) => {
-  const label = document.createElement("label"), input = Object.assign(document.createElement("input"), { type: "radio", name: "q", checked: !i })
-  input.onchange = () => ask(q)
-  label.append(input, q[0])
-  document.querySelector("fieldset").append(label)
-})
-ask(questions[0])
+radios($("#ask"), questions.map(q => q[0]), ask); ask(0, true)
+
+$("#jobs").innerHTML = [
+  ["Support", "who answers, and who is about to leave", "Every ticket gets a team, a mood and a yes or no on leaving, in the order it came.", "decflow tag triage.toml --lines tickets.jsonl"],
+  ["Legal", "which contracts need a lawyer", "Prints only the contracts that do, so the lawyer starts there.", 'decflow is "Does it renew by itself unless we cancel?" contracts/*.pdf'],
+  ["Finance", "invoices, receipts and the rest", "One scanned heap becomes four.", 'decflow pick "What is this?" invoice,receipt,statement,other scans/*.png'],
+  ["Research", "which papers fit the review", "Write the rules once, screen every paper by the same ones.", 'decflow draft "include trials in adults on sleep and memory" > screen.toml'],
+  ["Sales and service calls", "every recording, not a sample", "It listens to the audio itself. No transcript is needed.", 'decflow is "Did we promise a date?" calls/*.mp3'],
+  ["Product", "open answers as counts", "The answers are fixed, so they add up.", 'decflow pick "Main complaint?" price,speed,missing,other -l answers.txt | cut -f1 | sort | uniq -c'],
+  ["Engineering", "which change needs a second look", "It exits 0 for yes and 1 for no, so a script can act on it.", 'git diff main | decflow is "Does it change how people log in?"'],
+].map(([a, b, c, d]) => `<details name="job"><summary><b>${a}</b><i></i><span>${b}</span></summary><div><p>${c}</p><code>${d.replace(/>/g, "&gt;")}</code></div></details>`).join("")
 </script>
+</body>
 </html>
