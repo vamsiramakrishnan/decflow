@@ -36,8 +36,8 @@ criteria = { billing = "charges, invoices, refunds", support = "something is bro
 Rules:
 - Ask only what the request needs. One thing per question. Usually one to five questions.
 - Say what counts and what does not wherever two people could disagree.
-- Use the labels the request names, word for word. Quote a label that is not a plain word. Unless they cover every case, add `other`.
-- If the request names no labels, choose sensible ones yourself, from the typical items if there are any. That is never a reason to refuse.
+- If the request names the labels, use exactly those, word for word, and add none. Quote a label that is not a plain word.
+- If the request names no labels, choose sensible ones yourself, from the typical items if there are any, and add `other` unless they cover every case. That is never a reason to refuse.
 - For an amount or a degree, use ranges as labels.
 - If a part of the request has no fixed set of answers (writing, summing up, extracting free text, arithmetic, comparing items with each other), leave it out and say so in a `#` comment on the first line.
 - If nothing is left, reply with one line: CANNOT: and the reason."#;

@@ -15,6 +15,7 @@ decflow is "asks for a refund" --lines tickets.txt           # prints the lines 
 decflow pick "What is this?" "invoice,receipt=proof of payment" scans/*.png  # label, tab, item
 decflow tag triage.toml --lines tickets.jsonl                # adds the answers of a pack to each record
 decflow is "Is this urgent?" https://github.com/acme/app/issues/412   # a link can stand for a file (gh, connected MCP servers, web)
+decflow sharpen triage.toml mail/*.txt > better.toml         # no labels: finds what the questions leave open and asks the user (answers on stdin)
 decflow teach triage.toml mail.txt team=billing              # keep a correction; `decflow teach triage.toml` improves the pack from them
 decflow "fix the date bug" --allow-mutating --check "cargo test"   # works through connected tools and agents (`decflow acp add claude`)
 ```

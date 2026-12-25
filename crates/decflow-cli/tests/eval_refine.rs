@@ -1,5 +1,5 @@
 //! Runs the real binary against a small local stand-in for the Gemini API, to test `eval`,
-//! `refine`, `do`, `draft`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
+//! `refine`, `sharpen`, `do`, `draft`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -47,7 +47,7 @@ fn answer(path: &str, body: &Value, proposals: &Value) -> Value {
         PACK.replace("permuted_choice", "no_such_kind")
     } else if input.contains("SCHEMA:") {
         json!({"id": if input.contains("ENG-7") { "ENG-7" } else { "ENG-1" }}).to_string()
-    } else if input.contains("Expert label") {
+    } else if input.contains("Expert label") || input.contains("Nobody has labelled") {
         proposals.to_string()
     } else {
         json!({"scope": "all"}).to_string()
@@ -411,6 +411,26 @@ fn an_agent_works_until_the_check_passes() {
     let tries = fs::read_to_string(lab.path("tries")).unwrap();
     let (first, second) = tries.trim().split_once('\n').unwrap();
     assert!(!first.contains("no such luck") && second.contains("no such luck") && !second.contains('\n'), "{tries}");
+}
+
+#[test]
+fn sharpen_asks_about_the_item_that_divides_the_versions() {
+    let lab = Lab::new("sharpen", good_proposals());
+    let items: Vec<String> = (0..12).map(|i| format!("Contract {i}. The promise is {}.", if i == 7 { "limited, only for clauses (a)" } else { "given in general" })).collect();
+    lab.write("items.txt", &items.join("\n"));
+    let sharpen = |typed: &str| {
+        lab.write("typed", typed);
+        let out = lab.command(&["sharpen", "pack.toml", "-l", "items.txt"]).stdin(fs::File::open(lab.path("typed")).unwrap()).output().unwrap();
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let (pack, said) = sharpen("neither\nsome\n");
+    assert!(said.contains("Contract 7") && !said.contains("Contract 6") && said.contains("'neither' is not one of"), "{said}");
+    assert!(said.contains("1 of 12 answers change") && pack.contains("What does the promise cover?"), "{said}{pack}");
+    // Nobody there, or no answer fits: the question is its author's, so it stays.
+    for (typed, says) in [("", "nobody settled"), ("\n", "do not cover this item")] {
+        let (pack, said) = sharpen(typed);
+        assert!(said.contains(says) && pack.contains("Which covenants need consent?"), "{said}{pack}");
+    }
 }
 
 #[test]

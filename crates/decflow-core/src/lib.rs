@@ -16,6 +16,7 @@ pub mod registry;
 pub mod router;
 pub mod search;
 pub mod session;
+pub mod sharpen;
 pub mod spec;
 pub mod telemetry;
 
@@ -60,6 +61,7 @@ pub use provider::{
     ExecutionContext, FrontierProvider, FrontierRequest, FrontierResponse, ProviderError,
     ToolExecutor, ToolOutput,
 };
+pub use sharpen::{best_reading, most_divisive, sharpen_prompt, Reading};
 pub use refine::{judge, parse_proposals, refine_prompt, Example, Proposals, Verdict};
 pub use registry::{pack_schema, parse_node_pack, ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
 pub use router::{

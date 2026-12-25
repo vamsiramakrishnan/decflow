@@ -129,12 +129,18 @@ decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check "c
 ## Make a pack better
 
 ```sh
+decflow sharpen triage.toml mail/*.txt > better.toml            # no labels needed: it asks you what the questions leave open
 decflow teach triage.toml mail/17.txt team=billing angry=no     # what is right. Teach some that it got right, too
 decflow teach triage.toml                                       # new questions, kept only if they are clearly better
 decflow check --pack triage.toml                                # mistakes, found without calling a model
 decflow eval --pack triage.toml --dataset labelled.jsonl        # which questions go wrong
 decflow refine --pack triage.toml --dataset labelled.jsonl --out better.toml
 ```
+
+`sharpen` has a large model write other versions of each question and lets all of them answer the same items. Where they
+disagree, your question is ambiguous, so it shows you the one item that divides them most, at most two for each question. On 34
+questions about merger contracts, at most two answers each cut the mistakes on 59 contracts it had not seen
+from 253 to 164 ([how it was tested](benchmarks/sharpen/README.md)). It cannot see a mistake that every version makes.
 
 `teach` keeps the examples in `triage.examples.jsonl` and needs ten or more. It uses `refine`, which rewrites the worst questions and
 keeps a rewrite only if it helps on examples it has not seen.
