@@ -1,0 +1,17 @@
+name = "desks"
+
+[[checks]]
+kind = "permuted_choice"
+key = "desk"
+instructions = "Which desk can handle this request?"
+
+[checks.criteria]
+banking = "bank accounts: balance, transfers, bills, checks, PIN, blocked accounts, transactions and spending, reported fraud"
+credit_cards = "credit cards: new, lost, damaged or declined cards, limits, rewards, APR, credit score, card fees abroad"
+kitchen_and_dining = "recipes, ingredients, calories, cooking, and restaurants: suggestions, reviews and reservations"
+home = "smart home, music, calendar, reminders, shopping and to-do lists, orders of goods"
+auto_and_commute = "cars, fuel, tires, maintenance, traffic, directions, distance, rides, where I am now"
+travel = "flights, hotels, car rental, luggage, visas, vaccines, plug types, exchange rates, translation, time zones"
+utility = "weather, time, date, timers, alarms, sums, unit conversion, spelling, definitions, calls, texts, finding the phone, coins and dice"
+work = "pay, taxes, W-2, 401k, insurance, vacation days, holidays, meetings"
+none = "none of these desks handles it"

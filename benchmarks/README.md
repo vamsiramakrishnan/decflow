@@ -4,6 +4,11 @@ Reproducible, VCR-cached Pareto benchmarks (quality / cost / latency + paired bo
 
 > Raw datasets (`benchmarks/data/`) and SHA-256 API response caches (`benchmarks/cache/`) are gitignored; result summaries live in `benchmarks/results/*.json`.
 
+## Inside LangGraph, Google ADK and a Coding Agent
+
+740 items in three jobs: decflow was right 94% of the time and a large model 95%, for about a ninth of the cost.
+[Results, code and limits](graphs/README.md).
+
 ## Across Formats and Fields
 
 One plain sentence per set, no examples, no tuning. `decflow draft` wrote the pack, `decflow tag` ran it as usual and with the large model alone (`bypass_above_chars = 0`). Run it with `python3 benchmarks/formats.py get`, then `run`; the sentences are at the top of that file, the numbers in `results/formats.json`.
