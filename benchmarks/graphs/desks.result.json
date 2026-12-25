@@ -2,12 +2,12 @@
  "large_model": "gemini-4-helium",
  "result": {
   "decflow": {
-   "right": 271,
+   "right": 270,
    "of": 300,
-   "usd_per_1000": 0.109,
-   "seconds": 0.14,
-   "seconds_slowest_tenth": 0.19,
-   "passed_on": 5
+   "usd_per_1000": 0.113,
+   "seconds": 0.16,
+   "seconds_slowest_tenth": 0.21,
+   "passed_on": 4
   },
   "ADK coordinator": {
    "right": 274,
@@ -17,7 +17,7 @@
    "seconds_slowest_tenth": 9.88
   },
   "small model alone": {
-   "right": 270,
+   "right": 269,
    "of": 300
   }
  },
@@ -156,7 +156,7 @@
    "work",
    "none",
    "none",
-   "work",
+   "home",
    "auto_and_commute",
    "none",
    "travel",
@@ -192,7 +192,7 @@
    "banking",
    "credit_cards",
    "none",
-   "auto_and_commute",
+   "none",
    "auto_and_commute",
    "kitchen_and_dining",
    "none",
@@ -279,7 +279,7 @@
    "home",
    "utility",
    "none",
-   "work",
+   "home",
    "utility",
    "banking",
    "travel",
@@ -760,7 +760,7 @@
    "work",
    "none",
    "none",
-   "work",
+   "home",
    "auto_and_commute",
    "none",
    "travel",
@@ -796,7 +796,7 @@
    "banking",
    "credit_cards",
    "none",
-   "auto_and_commute",
+   "none",
    "auto_and_commute",
    "kitchen_and_dining",
    "none",
@@ -883,7 +883,7 @@
    "home",
    "utility",
    "none",
-   "work",
+   "home",
    "utility",
    "banking",
    "travel",

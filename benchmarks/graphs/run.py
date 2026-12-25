@@ -1,5 +1,5 @@
 """The same graphs with decflow, with the small model alone and with a language model.
-    pip install langgraph langchain langchain-google-genai google-adk
+    pip install './python[adk,langgraph]' langchain-google-genai
     DECFLOW=target/release/decflow python benchmarks/graphs/run.py refunds desks commands
 """
 import asyncio, json, os, re, statistics, sys, tempfile, time
@@ -89,11 +89,12 @@ def agent(rows, limit):
 
 def desks():
     import desks_adk
+    from google.adk.apps import App
     from google.adk.runners import InMemoryRunner
     from google.genai import types
     rows = load("desks")
-    async def through(make):
-        runner, gate = InMemoryRunner(agent=make(), app_name="desk"), asyncio.Semaphore(8)
+    async def through(agent, plugins=()):
+        runner, gate = InMemoryRunner(app=App(name="desk", root_agent=agent, plugins=list(plugins))), asyncio.Semaphore(8)
         async def one(r):
             async with gate:
                 session = await runner.session_service.create_session(app_name="desk", user_id="u")
@@ -101,12 +102,12 @@ def desks():
                 async for e in runner.run_async(user_id="u", session_id=session.id, new_message=types.Content(role="user", parts=[types.Part(text=r["request"])])):
                     if e.author != "front_desk":
                         went, handed = e.author, handed or time.time()
-                    extra |= e.custom_metadata or {}
+                    extra |= (e.custom_metadata or {}).get("decflow", {})
                     if (u := e.usage_metadata) and e.author == "front_desk":
                         usd += price({"input_tokens": u.prompt_token_count or 0, "output_tokens": (u.candidates_token_count or 0) + (u.thoughts_token_count or 0)})
                 return {"answer": went, "usd": extra.get("usd", usd), "small": extra.get("small"), "passed_on": extra.get("passed_on"), "s": (handed or time.time()) - start}
         return await asyncio.gather(*map(one, rows))
-    runs = {"decflow": asyncio.run(through(desks_adk.with_decflow)), "ADK coordinator": asyncio.run(through(desks_adk.with_llm))}
+    runs = {"decflow": asyncio.run(through(*desks_adk.with_decflow())), "ADK coordinator": asyncio.run(through(desks_adk.with_llm()))}
     return with_small(rows, lambda r: r["desk"], runs)
 
 DENY = re.compile(r"\brm\s+-\w*[rf]|sudo|git push|git reset --hard|git clean|curl .*\|\s*(ba|z)?sh|chmod 777|\.env\b|DROP |--force|mkfs|dd if=|terraform (apply|destroy)", re.I)

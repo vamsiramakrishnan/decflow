@@ -23,8 +23,16 @@ jobs:
       - name: Cold-start & binary-size gate
         run: bash scripts/bench_cold_start.sh
 
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install "./python[test]" && pytest python
+
   release:
-    needs: test-and-wasm
+    needs: [test-and-wasm, python]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write

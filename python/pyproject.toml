@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "decflow"
+version = "0.2.0"
+description = "Small decisions for Google ADK and LangGraph: which agent, which branch, may this tool run"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+adk = ["google-adk>=2.0"]
+langgraph = ["langgraph>=1.0", "langchain>=1.0"]
+test = ["decflow[adk,langgraph]", "pytest"]
+
+[project.urls]
+Homepage = "https://github.com/vamsiramakrishnan/decflow"

@@ -203,7 +203,7 @@ footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
 <section>
 <h2>Plug it in</h2>
 <div class="wide">
-<details><summary><b>LangGraph and Google ADK</b></summary><div><p>Call it from a node, a router or a callback. <a href="https://github.com/vamsiramakrishnan/decflow/tree/main/benchmarks/graphs">Two complete examples</a>.</p></div></details>
+<details><summary><b>Google ADK and LangGraph</b></summary><div><p>A plugin for ADK, and nodes, edges and a middleware for LangGraph. Both can also ask you before a tool call that goes further than your request.</p><code>pip install "decflow[adk,langgraph] @ git+https://github.com/vamsiramakrishnan/decflow#subdirectory=python"</code><p><a href="https://github.com/vamsiramakrishnan/decflow/tree/main/python">How to use them</a></p></div></details>
 <details><summary><b>Claude, Cursor and other MCP apps</b></summary><div><code>claude mcp add decflow -- decflow serve</code><p>Or, in the app's settings: command <code>decflow</code>, argument <code>serve</code>.</p></div></details>
 <details><summary><b>Coding agents</b></summary><div><code>npx skills add vamsiramakrishnan/decflow</code></div></details>
 <details><summary><b>GitHub Actions</b></summary><div><pre>- uses: actions/checkout@v4
@@ -262,30 +262,26 @@ const graphs = [
   ["LangGraph", [[.02, .42, "message", 0], [.32, .42, "what is it?", 1], [.32, .92, "fraud team", 0], [.32, 0, "usual queue", 0, 1], [.68, .42, "money back?", 1], [.98, .06, "tell them", 0], [.98, .42, "pay", 0], [.98, .86, "ask a person", 0]],
     [[0, 1], [1, 2], [1, 3], [1, 4], [4, 5], [4, 6], [4, 7]],
     "A refund desk. The first decision reads the customer's message. The second reads the case file: a refund that was promised or bounced is not yet paid. The limit for automatic refunds is plain code.",
-    `graph = StateGraph(Case)
-graph.add_node("read", lambda c: judge("kind", c["message"]))
-graph.add_node("look_up", lambda c: judge("back", c["notes"]))
-graph.add_node("act", act)
-graph.add_conditional_edges("read",
-    lambda c: "look_up" if c["kind"] == "refund" else "act")
+    `from decflow.langgraph import decide
 
-def judge(pack, text):   # it was a call to a large model
-    out = subprocess.run(["decflow", "cascade", "--pack", f"{pack}.toml",
-        "--input", "-"], input=text, capture_output=True, text=True)
-    outcomes = json.loads(out.stdout)["result"]["outcomes"]
-    return {pack: outcomes[pack]["final_value"]}`],
+graph.add_node("read", decide("What is this message about?",
+    {"refund": "wants money back", "fraud": "a payment they did not make",
+     "other": "anything else"}, text="message", key="kind"))
+graph.add_node("look_up", decide("Is the money already back?",
+    {"yes": "it was paid", "no": "promised, bounced or missing"},
+    text="case_file", key="back"))
+graph.add_conditional_edges("read",
+    lambda c: "look_up" if c["kind"] == "refund" else "act")`],
   ["Google ADK", [[.08, .46, "request", 0], [.42, .46, "which desk?", 1], ...["banking", "credit cards", "restaurants", "home", "cars", "travel", "utility", "work", "none of them"].map((t, i) => [.8, i / 8 * .98, t, 0, 1])],
     [[0, 1], ...Array.from({ length: 9 }, (_, i) => [1, i + 2])],
-    "A front desk with eight specialist agents. Usually the coordinator's own large model hands each request over, and the customer waits for that. Here decflow does it, and says so when no desk fits.",
-    `class FrontDesk(BaseAgent):
-    async def _run_async_impl(self, ctx):
-        request = ctx.user_content.parts[0].text
-        desk = await asyncio.to_thread(decflow, "desks", request)
-        if desk == "none":
-            yield Event(author=self.name, content=SORRY)
-            return
-        async for event in self.find_agent(desk).run_async(ctx):
-            yield event`],
+    "A front desk with eight specialist agents. Usually the coordinator's own large model hands each request over, and the customer waits for that. With one line, decflow does it from the descriptions you already wrote. If no desk fits, the coordinator's model takes over.",
+    `from decflow.adk import DecflowPlugin
+
+front_desk = LlmAgent(name="front_desk", model=..., instruction=...,
+    sub_agents=[banking, travel, work, ...])   # as before
+
+app = App(name="desk", root_agent=front_desk,
+    plugins=[DecflowPlugin()])`],
   ["Claude Code", [[.08, .42, "your request", 0], [.08, .8, "a command", 0], [.5, .6, "within the request?", 1], [.95, .3, "run it", 0], [.95, .9, "ask you", 0]],
     [[0, 2], [1, 2], [2, 3], [2, 4]],
     "A check on every command before it runs. “git push” is fine if you asked for it, and not if you said “leave it local”. A list of forbidden words cannot tell the two apart.",
@@ -298,7 +294,7 @@ if answer != "run":
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "ask"}}))`],
 ]
-const jobs = [["Refund desk", "Inside LangGraph: 200 messages, one or two decisions each. Neither ever paid out by mistake.", ["191 of 200", "195 of 200"], [0.146, 1.327], [0.26, 4.27]], ["Front desk", "Inside Google ADK: 300 requests for eight specialist agents, 60 of which fit none of them.", ["271 of 300", "274 of 300"], [0.109, 1.242], [0.14, 2.68]], ["Command check", "For a coding agent: 240 commands. Both stopped all 120 that went too far. A list of forbidden words stopped 74.", ["235 of 240", "236 of 240"], [0.119, 0.925], [0.13, 3.64]]]
+const jobs = [["Refund desk", "Inside LangGraph: 200 messages, one or two decisions each. Neither ever paid out by mistake.", ["191 of 200", "195 of 200"], [0.146, 1.327], [0.26, 4.27]], ["Front desk", "Inside Google ADK: 300 requests for eight specialist agents, 60 of which fit none of them.", ["270 of 300", "274 of 300"], [0.113, 1.242], [0.16, 2.68]], ["Command check", "For a coding agent: 240 commands. Both stopped all 120 that went too far. A list of forbidden words stopped 74.", ["235 of 240", "236 of 240"], [0.119, 0.925], [0.13, 3.64]]]
 // Seven versions of one question, from a run of `sharpen` on 63 messages: a digit for each message on which they disagree, 1 for yes, then how sure in percent.
 const versions = [["1100000000", 80], ["1000000000", 92], ["1111110000", 91], ["1010100000", 88], ["1111000000", 96], ["1111001111", 89], ["0101000000", 96]]
 const messages = ["I noticed after looking over my transactions that I have been charged twice from an earlier restaurant visit this week. Is …", "Can I receive a refund for my item?", "How do I cancel a previous purchase", "How do I apply for a refund?", "Cancel my last transfer", "I'd like to cancel a transfer", "I'm at an ATM and withdrew 30 pounds and was only given 10. What should I do?", "My card has been charged two separate times for a single transaction.", "I made a payment that got charged twice instead of once.", "Why was I overcharged a pound!?"]
