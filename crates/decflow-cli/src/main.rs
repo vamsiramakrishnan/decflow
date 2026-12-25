@@ -4,6 +4,9 @@ mod eval_cli;
 mod draft_cli;
 mod filter_cli;
 mod human_cli;
+mod links;
+mod teach_cli;
+mod work;
 mod refine_cli;
 mod inline_ui;
 mod serve;
@@ -61,11 +64,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Say what you want. A decision picks the command: is, tag with a saved or a new pack, or ask.
+    /// Say what you want. A decision picks the way: is, tag with a saved or a new pack, ask, or tools and agents.
     Do {
         request: String,
         #[command(flatten)]
         items: filter_cli::Items,
+        #[command(flatten)]
+        limits: work::Limits,
     },
     /// Yes or no? With files or --lines, prints the ones that are yes.
     Is {
@@ -96,6 +101,16 @@ enum Cmd {
         pack: PathBuf,
         #[command(flatten)]
         items: filter_cli::Items,
+    },
+    /// Correct a pack: `teach PACK ITEM key=label`. Then `teach PACK` rewrites its questions, if that is clearly better.
+    ///
+    /// Teach some items that it got right, too. Half of the examples are kept back to test the new questions.
+    Teach {
+        pack: PathBuf,
+        /// A text, a text file or a link.
+        item: Option<String>,
+        /// The right answers, as key=label.
+        answers: Vec<String>,
     },
     /// Manage layered configuration (~/.decflow/settings.json, .decflow.toml, env, flags).
     #[command(hide = true)]
@@ -415,9 +430,12 @@ enum AcpCmd {
         #[arg(long)]
         json: bool,
     },
+    /// `decflow acp add claude` finds the command by itself. So do agy, codex, gemini and every other
+    /// agent on https://agentclientprotocol.com. For your own, give --name and --cmd.
     Add {
+        agent: Option<String>,
         #[arg(long)]
-        name: String,
+        name: Option<String>,
         #[arg(long)]
         cmd: Vec<String>,
         #[arg(long)]
@@ -823,7 +841,10 @@ fn show(value: &impl serde::Serialize) -> Result<()> {
 fn main() -> Result<()> {
     let mut args: Vec<_> = env::args_os().collect();
     // `decflow "what I want" files` is short for `decflow do "what I want" files`.
-    if args.get(1).is_some_and(|a| a.to_string_lossy().contains(' ')) {
+    if args.get(1).is_some_and(|a| {
+        let a = a.to_string_lossy();
+        a.contains(' ') || links::is_link(&a)
+    }) {
         args.insert(1, "do".into());
     }
     let cli = Cli::parse_from(args);
@@ -840,9 +861,10 @@ fn main() -> Result<()> {
 
     match cmd {
         Cmd::Draft { request, samples } => draft_cli::run(&request, &samples, global_profile)?,
-        Cmd::Do { request, items } => draft_cli::run_request(request, items, global_profile)?,
+        Cmd::Do { request, items, limits } => draft_cli::run_request(request, items, limits, global_profile)?,
         Cmd::Is { question, not, items } => filter_cli::exit(filter_cli::Verb::Is(question, not), items, global_profile),
         Cmd::Pick { question, labels, items } => filter_cli::exit(filter_cli::Verb::Pick(question, labels), items, global_profile),
+        Cmd::Teach { pack, item, answers } => teach_cli::run(pack, item, answers)?,
         Cmd::Tag { pack, items } => filter_cli::exit(filter_cli::Verb::Tag(pack), items, global_profile),
         Cmd::Config { sub } => {
             let (store, mut settings, res) = config_cli::load_resolved(&ConfigOverrides { active_profile: global_profile, ..Default::default() })?;
@@ -899,12 +921,19 @@ fn main() -> Result<()> {
                     else if reg.acp_harnesses.is_empty() { println!("No ACP harnesses registered."); }
                     else { for a in &reg.acp_harnesses { println!("{}\t{:?}\thooks={:?}", a.name, a.cmd, a.hooks_file); } }
                 }
-                AcpCmd::Add { name, cmd, cwd, hooks, description } => {
+                AcpCmd::Add { agent, name, mut cmd, cwd, hooks, mut description } => {
+                    let name = name.or(agent.clone()).context("name an agent, for example: decflow acp add claude")?;
+                    if let (Some(agent), true) = (&agent, cmd.is_empty()) {
+                        cmd = work::find_agent(agent)?;
+                    }
                     if cmd.is_empty() { return Err(anyhow!("--cmd is required")); }
+                    if description.is_empty() {
+                        description = format!("{name}, a coding agent in this folder. Reads, writes, fixes and runs programs and files, with its own tools, skills and connectors.");
+                    }
                     reg.acp_harnesses.retain(|a| a.name != name);
-                    reg.acp_harnesses.push(AcpHarnessRef { name: name.clone(), cmd, cwd, timeout_s: Some(120), hooks_file: hooks, description });
+                    reg.acp_harnesses.push(AcpHarnessRef { name: name.clone(), cmd, cwd, timeout_s: None, hooks_file: hooks, description });
                     store.save_agents(&reg).map_err(|e| anyhow!(e))?;
-                    println!("saved ACP harness '{name}' -> {}", store.agents_path().display());
+                    println!("saved {name} -> {}", store.agents_path().display());
                 }
                 AcpCmd::Remove { name } => {
                     reg.acp_harnesses.retain(|a| a.name != name);

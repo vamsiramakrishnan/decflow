@@ -66,7 +66,13 @@ $ decflow "triage today's mail: who answers, how urgent?" --lines today.txt
 
 $ decflow "write a friendly reply" mail/17.txt
 <span class="soft">→ ask</span></pre>
-<p>When no saved list of questions fits, a large model writes one, once. It is a short text file that you can read and correct, and it becomes a new route for the next request. Another model, which had not seen how decflow chooses, wrote 80 office requests to test it. All 80 went the right way.</p>
+<p>When no saved list of questions fits, a large model writes one, once. It is a short text file that you can read and correct, and it becomes a new route for the next request. Another model, which had not seen how decflow chooses, wrote 120 requests to test it. All 120 went the right way.</p>
+
+<h2>Links, tools and agents</h2>
+<pre>$ decflow acp add claude          <span class="soft"># or agy, codex, gemini, and others that speak ACP</span>
+$ decflow "is this urgent? https://github.com/acme/app/issues/412"
+$ decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check "cargo test"</pre>
+<p>A link is read with the tools you have: <code>gh</code>, a connected MCP server, or the open web. For work, the small model chooses each step and the agent you connected writes the code. If the check fails, the agent gets the output and tries again, three times at most. Without <code>--allow-mutating</code> decflow offers no tool that changes things, and refuses an agent that asks to.</p>
 
 <h2>How well it works</h2>
 <p>For each pile we wrote one sentence, such as "What does each caller want?", with the names of the labels. No examples, no tuning. decflow drafted its question from that and labelled public data. Next to it, the large model answering the same question on its own.</p>

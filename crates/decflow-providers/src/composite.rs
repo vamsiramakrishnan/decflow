@@ -146,41 +146,7 @@ mod tests {
     #[test]
     fn transport_registry_allows_custom_override_and_parallel_batch() {
         let exec = CompositeExecutor::new().register("subprocess", Arc::new(CustomEchoHandler));
-        let t1 = ToolSpec {
-            id: "t1".into(),
-            description: "".into(),
-            kind: ToolKind::Tool,
-            transport: ToolTransport::Subprocess,
-            cost: 1.0,
-            mutating: false,
-            idempotent: true,
-            repeatable: false,
-            cmd: vec![],
-            command: None,
-            url: None,
-            mcp_tool: None,
-            mcp_args: None,
-            mcp_mode: None,
-            slots: BTreeMap::new(),
-            cwd: None,
-            auth_env: None,
-            prompt: None,
-            timeout_s: None,
-            cascade_pack: None,
-            node_pack: None,
-            requires_tools: vec![],
-            min_prior_tools: 0,
-            thinking_level: None,
-            model: None,
-            llm_provider: None,
-            a2a_mode: None,
-            a2a_context_id: None,
-            required_inputs: vec![],
-            verify_exact_fit: false,
-            precondition_threshold: None,
-                undo: None,
-                works_if: None,
-        };
+        let t1 = ToolSpec::new("t1".into(), String::new(), ToolKind::Tool, ToolTransport::Subprocess, 1.0);
         let mut t2 = t1.clone();
         t2.id = "t2".into();
         let ledger = ProvenanceLedger::new();

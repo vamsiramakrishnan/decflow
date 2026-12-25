@@ -78,3 +78,43 @@
 {"request": "give feedback paragraph for each student essay, kind but honest", "gold": "writing"}
 {"request": "keep the prospect emails that ask for a demo", "gold": "one_question"}
 {"request": "translate the tenant letters into english pls", "gold": "writing"}
+{"request": "the token expiry test in test_auth.py is failing, fix it", "gold": "act"}
+{"request": "tag each of these support tickets as bug, feature request or question", "gold": "questions"}
+{"request": "Kannst du den Status von INC-4411 im Tracker auf erledigt setzen?", "gold": "act"}
+{"request": "pull the last 7 days of orders from the db into a csv for finance", "gold": "act"}
+{"request": "book a room for 4 ppl tomorrow 10am in the calendar", "gold": "act"}
+{"request": "busca en confluence la politica de viajes y dime la version mas nueva", "gold": "act"}
+{"request": "for each of these 12 photos, is it blurry? yes or no per line", "gold": "one_question"}
+{"request": "write a polite reply to copy: thanks but we are going to pass on the offer this time", "gold": "writing"}
+{"request": "update the onboarding wiki page, the vpn step is wrong now", "gold": "act"}
+{"request": "crea un cron job que borre los logs viejos cada noche a las 2", "gold": "act"}
+{"request": "give each review a priority: low, med or high", "gold": "questions"}
+{"request": "can u check jira for the open bugs on the payments svc and tell me which are p1", "gold": "act"}
+{"request": "write a short intro paragraph for the team about our new hire Mei, she does data eng and starts monday", "gold": "writing"}
+{"request": "delete the stale branches in the repo older than 90 days", "gold": "act"}
+{"request": "label each of these sentences positive, negative or neutral", "gold": "questions"}
+{"request": "set up a new github repo for the intern project and add the readme template", "gold": "act"}
+{"request": "traduis ce paragraphe en anglais : Nous avons reporte la reunion a jeudi car le client n est pas disponible", "gold": "writing"}
+{"request": "find out for each contract in this pile if it expires this year, yes or no", "gold": "one_question"}
+{"request": "tldr of this meeting transcript pls, just the decisions", "gold": "writing"}
+{"request": "whats 18% of 2340 plus 7.5% tax on top of that", "gold": "writing"}
+{"request": "add a unit test for parse_date, leap years and empty strings too", "gold": "act"}
+{"request": "keep this one? yes or no, for each of these 8 receipts, is it a business expense", "gold": "one_question"}
+{"request": "reply to the accounts email and say we will pay on monday, actually send it", "gold": "act"}
+{"request": "what does this error mean in one line: segfault in libfoo.so at 0x0", "gold": "writing"}
+{"request": "what kind of doc is each of these: invoice, contract or memo", "gold": "questions"}
+{"request": "cant get docker compose up, port 5432 already in use, fix it pls", "gold": "act"}
+{"request": "move my 3pm with dan to thursday same time", "gold": "act"}
+{"request": "send the q3 deck to priya on slack pls", "gold": "act"}
+{"request": "show me yes or no for each candidate: do they have a valid work visa", "gold": "one_question"}
+{"request": "check the grafana disk alert for web-03 and ack it", "gold": "act"}
+{"request": "explain the difference between a mutex and a semaphore like im new to this", "gold": "writing"}
+{"request": "rate each of these 8 restaurants out of 5", "gold": "questions"}
+{"request": "explain what this regex does: ^\\d{3}-\\d{4}$", "gold": "writing"}
+{"request": "run the db migration on staging and tell me if it breaks", "gold": "act"}
+{"request": "drop any of these emails that are newsletters? yes or no for each", "gold": "one_question"}
+{"request": "write a python script that renames all jpgs in ./photos by date taken", "gold": "act"}
+{"request": "add the new vendor row to the procurement sheet, name Halvorsen Ltd, net 30", "gold": "act"}
+{"request": "make this sound less rude: you clearly didnt read the doc", "gold": "writing"}
+{"request": "make a calendar invite for the retro friday 2pm and add the whole eng list", "gold": "act"}
+{"request": "summarize this thread in 3 bullets: Ana: deploy is blocked on the cert. Ben: cert renewed, waiting on DNS. Ana: ok ship after DNS", "gold": "writing"}

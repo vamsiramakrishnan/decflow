@@ -109,7 +109,7 @@ pub struct FrontierResponse {
     pub model: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ToolOutput {
     pub evidence: Option<String>,
     /// Pictures that belong with `evidence`.

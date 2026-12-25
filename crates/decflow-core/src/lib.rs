@@ -63,6 +63,7 @@ pub use provider::{
 pub use refine::{judge, parse_proposals, refine_prompt, Example, Proposals, Verdict};
 pub use registry::{pack_schema, parse_node_pack, ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
 pub use router::{
+    fill_args,
     replay_router, replay_router_with_hooks, run_router, run_router_ctx, run_router_with_resume,
     RouterResult, RouterStep, ShadowHookEvent, ShadowReplayReport,
 };

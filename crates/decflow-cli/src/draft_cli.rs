@@ -2,6 +2,8 @@
 use crate::config_cli::load_resolved;
 use crate::filter_cli::{self, pick_one, use_settings, Items, Verb};
 use crate::human_cli::{exec_ask, read_file};
+use crate::work::{self, Limits};
+use crate::links;
 use anyhow::{anyhow, bail, Result};
 use decflow_core::{CascadeConfig, CascadePack, CheckSpec, ConfigOverrides, NodeRef, FrontierProvider, FrontierRequest, Input, ProvenanceLedger};
 use decflow_providers::MultiFrontierProvider;
@@ -9,6 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::process;
 
 /// Characters of each text sample that the model sees.
 const SAMPLE_CHARS: usize = 8000;
@@ -43,11 +46,13 @@ Rules:
 const SAVED: &str = ".decflow/packs";
 
 /// Let the decision model choose the command for a request, then run it.
-pub fn run_request(request: String, items: Items, profile: Option<String>) -> Result<()> {
+pub fn run_request(request: String, mut items: Items, limits: Limits, profile: Option<String>) -> Result<()> {
+    items.files.extend(links::in_text(&request));
     let kinds = BTreeMap::from([
         ("keep", "One yes-or-no question about each item. Also: find, show or keep the items that meet one condition."),
         ("drop", "Leave out, hide, remove or skip the items that meet one condition."),
         ("questions", "Give each item a label, a rating, a kind, a topic or a group, or answer several questions about each item."),
+        ("act", "Something must be looked up, sent or changed in another system, or files or programs must be written, changed, fixed or run."),
         ("writing", "Something must be written, worked out or copied out: a text, a summary, a translation, a reply, an explanation, names, a sum, extracted details."),
     ].map(|(route, means)| (route.to_string(), means.to_string())));
     let mut route = pick_one(KIND.into(), kinds, &request, profile.clone())?;
@@ -59,7 +64,11 @@ pub fn run_request(request: String, items: Items, profile: Option<String>) -> Re
             route = pick_one(COVERED.into(), packs, &request, profile.clone())?;
         }
     }
+    if limits.check.is_some() {
+        route = "act".into();
+    }
     let (told, verb) = match route.as_str() {
+        "act" => process::exit(if work::run(&request, &items, &limits, saved_packs()?, profile)? { 0 } else { 1 }),
         "keep" => (format!("is \"{request}\""), Verb::Is(request, false)),
         "drop" => {
             let question = format!("Is this item one of those that this request is about? It does not matter what should happen to them. Request: {request}");
@@ -95,6 +104,9 @@ fn saved_packs() -> Result<BTreeMap<String, String>> {
     let mut packs = BTreeMap::new();
     for file in fs::read_dir(SAVED).into_iter().flatten().flatten() {
         let path = file.path();
+        if path.extension().is_none_or(|e| e != "toml") {
+            continue; // lessons and older versions, from `teach`
+        }
         let NodeRef::Cascade(pack) = crate::load_pack(&path)? else { continue };
         // The folder may be somebody else's, and nobody named this pack.
         if pack.config.frontier_url.is_some() || pack.config.frontier_auth_env.is_some() {

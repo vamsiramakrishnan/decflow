@@ -3,10 +3,10 @@ use crate::config_cli::{
     interactive_hooks, interactive_mcp, interactive_model, interactive_profile, key_badge, load_resolved,
 };
 use crate::inline_ui::{print_status_banner, read_prompt_line};
-use crate::Vcr;
+use crate::{links, work, Vcr};
 use anyhow::{anyhow, bail, Context, Result};
 use decflow_core::{
-    build_pack_from_registries, run_router_ctx, ConfigOverrides, EvidenceItem,
+    run_router_ctx, ConfigOverrides, EvidenceItem,
     FrontierProvider, FrontierRequest, HookChain, HookContext, HookSpec,
     HookVerdict, Media, Input, NodeRef, ProvenanceLedger, ResolvedConfig, RouterPack, RuntimeContext, SessionRecorder,
 };
@@ -57,6 +57,10 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
             items.push(EvidenceItem::new("stdin", buf));
             continue;
         }
+        if links::is_link(target) {
+            items.push(links::read(target)?);
+            continue;
+        }
         let is_path = !target.contains('\n') && !target.contains('\0') && target.len() <= 4096 && {
             Path::new(target).exists()
         };
@@ -85,6 +89,9 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
 
 /// A file as text or, going by its extension, as a picture, PDF, sound or video.
 pub fn read_file(p: &Path) -> Result<EvidenceItem> {
+    if let Some(url) = p.to_str().filter(|p| links::is_link(p)) {
+        return links::read(url);
+    }
     let bytes = fs::read(p).with_context(|| format!("reading file {}", p.display()))?;
     let source = format!("file:{}", p.file_name().and_then(|s| s.to_str()).unwrap_or("file"));
     Ok(match p.extension().and_then(|e| e.to_str()).and_then(Media::mime_for_extension) {
@@ -141,7 +148,7 @@ fn frontier_provider(res: &ResolvedConfig) -> MultiFrontierProvider {
     )
 }
 
-fn frontier_request(res: &ResolvedConfig, input: Input) -> FrontierRequest {
+pub fn frontier_request(res: &ResolvedConfig, input: Input) -> FrontierRequest {
     FrontierRequest {
         model: res.frontier_model.value.clone(),
         input,
@@ -360,7 +367,7 @@ pub fn exec_chat(
             }
             Some(p)
         } else if has_registered_tools {
-            Some(build_pack_from_registries(&resolved, &mcp_reg, &ag_reg))
+            Some(work::connected(&resolved))
         } else {
             None
         };

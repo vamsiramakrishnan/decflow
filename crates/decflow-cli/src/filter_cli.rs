@@ -5,7 +5,7 @@ use crate::human_cli::read_file;
 use anyhow::{anyhow, bail, Context, Error, Result};
 use clap::Args;
 use decflow_core::{CascadeConfig, CascadePack, CheckSpec, ConfigOverrides, EvidenceItem, NodeRef, ProvenanceLedger, ProviderError, Telemetry};
-use decflow_providers::{GeminiProvider, MultiFrontierProvider};
+use decflow_providers::{GeminiProvider, MultiFrontierProvider, Together};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -38,6 +38,10 @@ pub struct Items {
     /// Items to judge at the same time.
     #[arg(long, short, default_value_t = 16)]
     jobs: usize,
+    /// Judge up to this many short texts in one call. Several times faster, but a model then sees
+    /// other items beside the one it judges.
+    #[arg(long, default_value_t = 1)]
+    batch: usize,
 }
 
 pub enum Verb {
@@ -58,7 +62,7 @@ struct Job {
     json: bool,
     /// One piped text: print its answer alone.
     single: bool,
-    provider: MultiFrontierProvider,
+    provider: Together<MultiFrontierProvider>,
 }
 
 struct Judged {
@@ -74,11 +78,11 @@ pub fn exit(verb: Verb, items: Items, profile: Option<String>) -> ! {
     if items.files.is_empty() && io::stdin().is_terminal() {
         fail(anyhow!("nothing to judge: name some files, or pipe text in"));
     }
-    let job = Job { verb, node, json: items.json, single, provider: MultiFrontierProvider::from_env() };
+    let job = Job { verb, node, json: items.json, single, provider: Together::new(MultiFrontierProvider::from_env(), items.batch, items.jobs) };
     let queue = Mutex::new(open(items.files, items.lines).enumerate());
     let (send, receive) = mpsc::channel();
     thread::scope(|s| {
-        for _ in 0..items.jobs.max(1) {
+        for _ in 0..items.jobs.max(1) * items.batch.clamp(1, 20) {
             let (send, queue, job) = (send.clone(), &queue, &job);
             s.spawn(move || loop {
                 let Some((n, item)) = queue.lock().ok().and_then(|mut q| q.next()) else { return };
@@ -98,7 +102,7 @@ pub fn exit(verb: Verb, items: Items, profile: Option<String>) -> ! {
 pub fn answer_all(question: String, labels: Option<String>, texts: Vec<String>, files: Vec<String>) -> Result<String> {
     let verb = labels.map_or(Verb::Is(question.clone(), false), |l| Verb::Pick(question, l));
     let node = build_pack(&verb, None)?;
-    let job = Job { verb, node, json: true, single: false, provider: MultiFrontierProvider::from_env() };
+    let job = Job { verb, node, json: true, single: false, provider: Together::new(MultiFrontierProvider::from_env(), 1, 16) };
     let items = texts.into_iter().map(|text| Item { text, is_file: false });
     let items: Vec<Item> = items.chain(files.into_iter().map(|text| Item { text, is_file: true })).collect();
     let line = |item: &Item| match job.judge(item) {
@@ -118,7 +122,7 @@ pub fn answer_all(question: String, labels: Option<String>, texts: Vec<String>, 
 /// Which of `options`, a map from name to meaning, fits the text.
 pub fn pick_one(question: String, options: BTreeMap<String, String>, text: &str, profile: Option<String>) -> Result<String> {
     let node = set_models(one_choice(question, options), true, profile)?;
-    let job = Job { verb: Verb::Pick(String::new(), String::new()), node, json: false, single: true, provider: MultiFrontierProvider::from_env() };
+    let job = Job { verb: Verb::Pick(String::new(), String::new()), node, json: false, single: true, provider: Together::new(MultiFrontierProvider::from_env(), 1, 16) };
     Ok(job.judge(&Item { text: text.into(), is_file: false })?.line.unwrap_or_default())
 }
 

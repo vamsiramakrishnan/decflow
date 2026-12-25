@@ -5,7 +5,7 @@ Everything beyond the [README](../README.md): packs, routing, hooks, protocols a
 Tiny, open, modular, embeddable, durable **decision-model harness** and single native Rust CLI (`decflow`) — modeled after [`vercel-labs/fx`](https://github.com/vercel-labs/fx), built for calibrated closed-set decisions (`gemini-decision-2`), selective frontier escalation (`gemini-4-helium`), dynamic lifecycle hooks, and unified routing across **local tools (`subprocess`/`bash`), MCP, ACP, and A2A v1.0**.
 
 ## Key Properties
-- **One native binary, zero runtime:** 8.80 MiB stripped LTO release build, about 2 ms cold start.
+- **One native binary, zero runtime:** 9.04 MiB stripped LTO release build, about 2 ms cold start.
 - **Shell-first interactive configuration (`fx`-style):** Run bare `decflow` on a TTY for inline arrow-key pickers, history, and slash-command Tab completion (`/config`, `/model`, `/effort`, `/mcp`, `/a2a`, `/acp`, `/hooks`, `/profile`, `/doctor`) with zero alt-screen takeover. Every slash command maps 1:1 to a CLI subcommand (`decflow config {list,get,set,path,trust}`, `mcp add/remove`, `a2a list/add/remove`, `acp list/add/remove`, `profile list/save/show`) backed by atomic `~/.decflow/` storage, 6-layer precedence, secret linting, and `.decflow.toml` repo trust gating.
 - **Modular & extensible by construction:**
   - `decflow-core` (pure, zero OS/network deps, WASM-ready): pluggable traits (`DecisionProvider`, `FrontierProvider`, `ToolExecutor`, `HookHandler`, `NodeLoader`, `SessionStore`), `RuntimeContext`, pure-Rust SHA-256 (`hash.rs`), `DelegateEnvelope`, `EvidenceTrust`, `HookChain`, `DagPack`, `RouterPack`, `CascadePack`, `DomainPackSpec`, `NodeRef`.

@@ -26,8 +26,10 @@ fn answer(path: &str, body: &Value, proposals: &Value) -> Value {
                     json!({"type": "noul", "noul": if asks_right && limited { 0.97 } else { 0.03 }, "confidence": 0.9})
                 } else if let Some(options) = q["criteria"].as_object().filter(|o| o.contains_key("questions")) {
                     let saved = options.keys().find(|k| k.ends_with(".toml"));
-                    let route = if input.contains("hide") { "drop" } else { saved.map_or("questions", String::as_str) };
+                    let route = if input.contains("hide") { "drop" } else if input.contains("fix the") { "act" } else { saved.map_or("questions", String::as_str) };
                     json!({"type": "choice", "choice": route, "confidence": 0.9, "probabilities": {route: 0.95}})
+                } else if let Some(tool) = q["criteria"].as_object().and_then(|o| o.keys().find(|k| k.contains('_'))) {
+                    json!({"type": "choice", "choice": tool, "confidence": 0.9, "probabilities": {tool: 0.95}})
                 } else {
                     let label = if asks_right && limited { "some" } else { "all" };
                     json!({"type": "choice", "choice": label, "confidence": 0.9, "probabilities": {label: 0.95}})
@@ -43,6 +45,8 @@ fn answer(path: &str, body: &Value, proposals: &Value) -> Value {
         format!("```toml\n{PACK}```")
     } else if input.contains("REQUEST:") {
         PACK.replace("permuted_choice", "no_such_kind")
+    } else if input.contains("SCHEMA:") {
+        json!({"id": if input.contains("ENG-7") { "ENG-7" } else { "ENG-1" }}).to_string()
     } else if input.contains("Expert label") {
         proposals.to_string()
     } else {
@@ -345,4 +349,79 @@ fn a_request_finds_its_command_and_a_drafted_pack_is_used_again() {
     assert!(run("sort these clauses").1.contains("skipped .decflow/packs/p.toml"));
     assert_eq!(run("hide the ones with a limited promise").0, format!("{general}\n"));
     assert_eq!(lab.run(&["is", "Is the promise limited?", "-v", "-l", "two.txt"]).1, format!("{general}\n"));
+}
+
+/// An issue tracker. It answers with the arguments it got.
+const TRACKER: &str = r#"while read -r line; do
+  id=$(printf %s "$line" | sed -n 's/.*"id":\([0-9]*\)[,}].*/\1/p')
+  case "$line" in
+    *'"initialize"'*) result='{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"t","version":"1"}}' ;;
+    *'"tools/list"'*) result='{"tools":[{"name":"get_issue","description":"Get an issue","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]},"annotations":{"readOnlyHint":true}}]}' ;;
+    *'"ENG-'*) result='{"content":[{"type":"text","text":"limited, only for clauses. The promise."}]}' ;;
+    *) continue ;;
+  esac
+  echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}"
+done"#;
+
+#[test]
+fn a_link_is_read_by_a_connected_tool_and_the_way_is_kept() {
+    let lab = Lab::new("link", json!({}));
+    lab.write("tracker.sh", TRACKER);
+    lab.run(&["mcp", "add", "--name", "tracker", "--cmd", "sh", "--cmd", "tracker.sh"]);
+    let ask = |id: &str| lab.run(&["is", "Is the promise limited?", "--json", &format!("https://t.example/acme/issue/{id}/title")]);
+    assert!(ask("ENG-7").1.contains("yes"));
+    let rule = fs::read_to_string(lab.path(".decflow/links.toml")).unwrap();
+    assert!(rule.contains(r#"match = "https://t.example/acme/issue/{id}""#), "{rule}");
+    let calls = lab.calls.load(Ordering::SeqCst);
+    assert!(ask("ENG-8").1.contains("yes"));
+    assert_eq!(lab.calls.load(Ordering::SeqCst) - calls, 1, "only the question itself");
+
+    // The model names ENG-1 here, which the link does not. Nothing may be fetched for it.
+    fs::remove_file(lab.path(".decflow/links.toml")).unwrap();
+    let (ok, said) = ask("OPS-2");
+    assert!(!ok && said.contains("does not stand in the link"), "{said}");
+}
+
+/// A coding agent that needs two tries.
+const AGENT: &str = r#"while read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"session/new"'*) echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}' ;;
+    *'"session/prompt"'*)
+      printf '%s\n' "$line" >> tries
+      if [ "$(wc -l < tries)" = 2 ]; then touch fixed; fi
+      echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}}}'
+      echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}' ;;
+  esac
+done"#;
+
+#[test]
+fn an_agent_works_until_the_check_passes() {
+    let lab = Lab::new("act", json!({}));
+    let work = |more: &[&str]| lab.run(&[&["fix the build", "--check", "test -f fixed || { echo no such luck; false; }"], more].concat());
+    let (ok, said) = work(&[]);
+    assert!(!ok && said.contains("decflow acp add"), "{said}");
+
+    lab.write("agent.sh", AGENT);
+    lab.run(&["acp", "add", "helper", "--cmd", "sh", "--cmd", "agent.sh"]);
+    let (ok, said) = work(&["--allow-mutating"]);
+    assert!(ok, "{said}");
+    let tries = fs::read_to_string(lab.path("tries")).unwrap();
+    let (first, second) = tries.trim().split_once('\n').unwrap();
+    assert!(!first.contains("no such luck") && second.contains("no such luck") && !second.contains('\n'), "{tries}");
+}
+
+#[test]
+fn a_correction_is_kept_beside_the_pack_and_improves_it() {
+    let lab = Lab::new("teach", good_proposals());
+    assert!(lab.run(&["teach", "pack.toml", "some text", "scope=none"]).1.contains("scope is one of"));
+    assert!(lab.run(&["teach", "pack.toml", "some text", "scope=all"]).0);
+    assert!(lab.run(&["teach", "pack.toml", "some text", "scope=some"]).0);
+    let kept = fs::read_to_string(lab.path("pack.examples.jsonl")).unwrap();
+    assert!(kept.lines().count() == 1 && kept.contains(r#""scope":"some""#), "{kept}");
+
+    fs::copy(lab.path("data.jsonl"), lab.path("pack.examples.jsonl")).unwrap();
+    assert!(lab.run(&["teach", "pack.toml"]).0);
+    assert_eq!(fs::read_to_string(lab.path("pack.before")).unwrap(), PACK);
+    assert_ne!(fs::read_to_string(lab.path("pack.toml")).unwrap(), PACK);
 }

@@ -346,7 +346,7 @@ pub fn build_pack_from_registries(
                 mcp_mode: Some(srv.mode.clone()),
                 auth_env: srv.auth_env.clone(),
                 timeout_s: Some(60),
-                ..tool(id, description, ToolKind::Tool, ToolTransport::Mcp, 1.5)
+                ..ToolSpec::new(id, description, ToolKind::Tool, ToolTransport::Mcp, 1.5)
             });
         }
     }
@@ -364,7 +364,7 @@ pub fn build_pack_from_registries(
             timeout_s: Some(60),
             a2a_mode: Some(peer.mode.clone()),
             a2a_context_id: peer.context_id.clone(),
-            ..tool(id, description, ToolKind::CodingAgent, ToolTransport::A2a, 3.0)
+            ..ToolSpec::new(id, description, ToolKind::CodingAgent, ToolTransport::A2a, 3.0)
         });
     }
 
@@ -379,7 +379,7 @@ pub fn build_pack_from_registries(
             cmd: acp.cmd.clone(),
             cwd: acp.cwd.clone(),
             timeout_s: acp.timeout_s.or(Some(120)),
-            ..tool(id, description, ToolKind::CodingAgent, ToolTransport::Acp, 3.0)
+            ..ToolSpec::new(id, description, ToolKind::CodingAgent, ToolTransport::Acp, 3.0)
         });
     }
 
@@ -394,7 +394,7 @@ pub fn build_pack_from_registries(
         thinking_level: Some(resolved.thinking_level.value.clone()),
         model: Some(resolved.frontier_model.value.clone()),
         llm_provider: Some(resolved.frontier_provider.value.clone()),
-        ..tool("frontier_answer".into(), description, ToolKind::FrontierLlm, ToolTransport::Subprocess, 2.0)
+        ..ToolSpec::new("frontier_answer".into(), description, ToolKind::FrontierLlm, ToolTransport::Subprocess, 2.0)
     });
 
     // Names that differ only in punctuation get the same id.
@@ -425,47 +425,9 @@ pub fn build_pack_from_registries(
         precondition_on_missing: "escalate_human".into(),
         hooks: vec![],
         evidence_window: None,
+        continue_on_error: false,
         search: None,
         tools,
-    }
-}
-
-/// A read-only, idempotent tool with every other field unset.
-fn tool(id: String, description: String, kind: ToolKind, transport: ToolTransport, cost: f64) -> ToolSpec {
-    ToolSpec {
-        id,
-        description,
-        kind,
-        transport,
-        cost,
-        mutating: false,
-        idempotent: true,
-        repeatable: false,
-        cmd: vec![],
-        command: None,
-        url: None,
-        mcp_tool: None,
-        mcp_args: None,
-        mcp_mode: None,
-        slots: BTreeMap::new(),
-        cwd: None,
-        auth_env: None,
-        prompt: None,
-        timeout_s: None,
-        cascade_pack: None,
-        node_pack: None,
-        requires_tools: vec![],
-        min_prior_tools: 0,
-        thinking_level: None,
-        model: None,
-        llm_provider: None,
-        a2a_mode: None,
-        a2a_context_id: None,
-        required_inputs: vec![],
-        verify_exact_fit: false,
-        precondition_threshold: None,
-        undo: None,
-        works_if: None,
     }
 }
 

@@ -40,9 +40,10 @@ can check it or type it yourself next time:
 | labels, ratings, several questions | `tag` with a pack in `.decflow/packs` that covers it |
 | the same, and no pack covers it | `draft`: a large model writes the pack once, then `tag` |
 | something to write, sum up or work out | `ask`, a large model |
+| something to look up, change or build elsewhere | your connected tools and agents, [step by step](#links-tools-and-agents) |
 
 Every drafted pack becomes a route, so the next request like it needs no large model to set it up. Packs are plain text: read
-and correct them. It chose right for [80 of 80 requests](benchmarks/README.md#choosing-the-command) written by another
+and correct them. It chose right for [120 of 120 requests](benchmarks/README.md#choosing-the-command) written by another
 model that had not seen how it chooses.
 
 ## Or ask directly
@@ -82,24 +83,67 @@ criteria = { billing = "money or invoices", support = "something is broken" }
 ```
 
 All three take files (text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm), `--lines` or stdin, judge 16 items at a time, keep the order, and print JSON lines with `--json`.
+For thousands of short texts, `--batch 10` puts ten in one call: [two to three times faster](benchmarks/README.md#several-items-in-one-call), but the model then sees other items beside the one it judges.
 An item that fails is reported on stderr and left out, and the exit code is 2.
+
+## Links, tools and agents
+
+Paste a link wherever a file can go, or into the request:
+
+```sh
+decflow "is this urgent? https://github.com/acme/app/issues/412"
+decflow is "Do we have to act on this?" https://linear.app/acme/issue/ENG-12
+```
+
+decflow reads it with the first of these that works: a rule in `~/.decflow/links.toml`, the `gh` command for GitHub, a
+connected MCP server, or the plain web page. For a server, the small model picks the tool, and the way that worked
+is saved as a rule, so the next link like it needs no model. A rule can also name a command of yours:
+
+```toml
+[[links]]
+match = "https://jira.acme.com/browse/{key}"
+run = [["jira", "issue", "view", "{key}", "--plain"]]
+```
+
+Connect what it may use, once:
+
+```sh
+decflow mcp add --name linear --url https://mcp.linear.app/mcp --auth-env LINEAR_API_KEY
+decflow acp add claude           # or agy, codex, gemini, goose, any of the agents on agentclientprotocol.com
+```
+
+Then ask for work. The small model chooses each next step, a large one fills in the arguments, the agent writes the code:
+
+```sh
+decflow "which known issue explains why Safari users cannot log in?"
+decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check "cargo test"
+```
+
+- Without `--allow-mutating`, tools that can change something are not offered, and an agent that asks for permission is refused.
+  That relies on the agent asking. For work you do not trust, use a container.
+- `--check` is a command that must succeed. If it fails, its output goes back to the agent, up to three times.
+- An agent brings its own tools, skills and sign-in. Sign in to it once before you connect it.
+- What a link or a tool returns is marked as untrusted, and every step is kept: `decflow sessions show ID`.
 
 ## Make a pack better
 
 ```sh
+decflow teach triage.toml mail/17.txt team=billing angry=no     # what is right. Teach some that it got right, too
+decflow teach triage.toml                                       # new questions, kept only if they are clearly better
 decflow check --pack triage.toml                                # mistakes, found without calling a model
 decflow eval --pack triage.toml --dataset labelled.jsonl        # which questions go wrong
 decflow refine --pack triage.toml --dataset labelled.jsonl --out better.toml
 ```
 
-`refine` rewrites the worst questions and keeps a rewrite only if it helps on examples it has not seen.
+`teach` keeps the examples in `triage.examples.jsonl` and needs ten or more. It uses `refine`, which rewrites the worst questions and
+keeps a rewrite only if it helps on examples it has not seen.
 
 ## Good for
 
 Sorting tickets, mail, logs and scans. A gate in CI. Filtering a large pile before an expensive model reads it. Choosing
 which tool or agent runs next (`decflow route`).
 
-Not for writing, arithmetic, or anything whose answer you cannot list beforehand.
+The small model is not for writing, arithmetic, or anything whose answer you cannot list beforehand.
 
 ## Plug it in
 
@@ -111,7 +155,7 @@ Not for writing, arithmetic, or anything whose answer you cannot list beforehand
 | Spreadsheets | `duckdb -c "copy (from 'in.csv') to 'in.jsonl'"`, then `decflow tag`, then the same way back |
 | Scripts | results on stdout, problems on stderr, `--json` for one line per item |
 | Rust or WebAssembly | `decflow-core` has no network or system calls: bring your own model |
-| Tools and agents | `decflow route` calls programs, MCP, A2A and ACP, with hooks that can refuse |
+| Tools and agents | `decflow acp add`, `mcp add`, `a2a add`. For a fixed set of steps, a router pack with `decflow route` and hooks that can refuse |
 
 ## Work on decflow
 

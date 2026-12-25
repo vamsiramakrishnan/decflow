@@ -58,10 +58,10 @@ pub fn run_mcp_tool(
     for (k, v) in &envelope.args {
         args.insert(k.clone(), v.clone());
     }
-    args.insert(
-        "context".to_string(),
-        serde_json::to_value(envelope).unwrap_or(Value::Null),
-    );
+    // A server that lists its arguments may refuse others.
+    if tool.input_schema.is_none() {
+        args.insert("context".to_string(), serde_json::to_value(envelope).unwrap_or(Value::Null));
+    }
     let params = json!({
         "name": tool_name,
         "arguments": Value::Object(args),

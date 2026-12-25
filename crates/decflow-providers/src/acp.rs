@@ -49,7 +49,7 @@ pub fn run_acp_tool(
     );
     let advertise_write = ctx.allow_mutating || has_perm_hook;
 
-    acp.call(
+    let agent = acp.call(
         1,
         "initialize",
         json!({
@@ -66,7 +66,14 @@ pub fn run_acp_tool(
         .clone()
         .or_else(|| std::env::current_dir().ok().map(|p| p.display().to_string()))
         .unwrap_or_else(|| ".".into());
-    let sess = acp.call(2, "session/new", json!({ "cwd": cwd, "mcpServers": [] }))?;
+    let session = json!({ "cwd": cwd, "mcpServers": [] });
+    let sess = acp.call(2, "session/new", session.clone()).or_else(|refused| {
+        // Not signed in. A key from the environment is the only way that needs no person.
+        let methods = agent["authMethods"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str());
+        let Some(method) = methods.into_iter().find(|id| id.contains("api-key")) else { return Err(refused) };
+        acp.call(4, "authenticate", json!({ "methodId": method }))?;
+        acp.call(5, "session/new", session)
+    })?;
     let session_id = sess
         .get("sessionId")
         .and_then(|s| s.as_str())
@@ -272,6 +279,10 @@ fn evaluate_permission_hook(
 
 fn extract_update_text(params: &Value) -> Option<String> {
     let upd = params.get("update").unwrap_or(params);
+    // Thoughts, plans and tool output are not the answer.
+    if upd.get("sessionUpdate").is_some_and(|kind| kind != "agent_message_chunk") {
+        return None;
+    }
     if let Some(txt) = upd.get("content").and_then(|c| c.get("text")).and_then(|t| t.as_str()) {
         return Some(txt.to_string());
     }

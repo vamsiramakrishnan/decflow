@@ -30,11 +30,23 @@ One plain sentence per set, no examples, no tuning. `decflow draft` wrote the pa
 
 ## Choosing the Command
 
-`decflow do` lets the decision model pick the command in one or two decisions: what kind of request is this, and does a saved pack already answer it? `python3 benchmarks/routing.py` runs 80 requests for made-up office workers (`routing.jsonl`) with three saved packs present. A language model wrote them, with what each one needs, without seeing how decflow chooses. Eight ask for something close to a saved pack that it does not hold.
+`decflow do` lets the decision model pick the command in one or two decisions: what kind of request is this, and does a saved pack already answer it? `python3 benchmarks/routing.py` runs 120 requests for made-up office workers (`routing.jsonl`) with three saved packs present. A language model wrote them, with what each one needs, without seeing how decflow chooses. Eight ask for something close to a saved pack that it does not hold.
 
-All 80 took the right route: 20 single questions, 20 writing tasks, 20 that need a new pack, 20 that a saved pack covers.
+All 120 took the right route: 25 single questions, 30 writing tasks, 25 that need a new pack, 20 that a saved pack covers, 20 that need a tool or an agent. The last 40 requests were written after that fifth route was built, and only the choice is tested, not the work.
 
 An earlier set of 80 shaped the design. It scored 78 with one decision instead of two, though that version often drafted a new pack where a saved one would do. The final version scores 79 on it. The requests are clear ones: expect more mistakes on vague requests, and with many similar packs.
+
+## Several Items in One Call
+
+`--batch 10` lets up to ten short texts share a call. The items below were labelled with 16 calls at a time, each pack over a pile of 600 (news: 2,000) made by repeating the test items.
+
+| Pile | Seconds, one by one | Seconds, `--batch 10` | Right, one by one | Right, `--batch 10` |
+|---|---|---|---|---|
+| news | 22.0 | 6.6 | 90% | 91% |
+| law | 14.3 | 4.7 | 88% | 86% |
+| medicine | 9.7 | 5.4 | 71% | 74% |
+
+News is one run, the others the mean of two. The rest of the time goes to the few items that a large model has to settle. Token use hardly changes. A text that tells the model how to label its neighbours did not change any of them in 800 tries (two such texts, news and mail, groups of 5 and 10). That is no proof that none ever will, so the default is one item per call.
 
 ## Authoritative Rust-Binary Results (`bb5f914`, `./target/release/decflow`)
 

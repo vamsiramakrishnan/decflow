@@ -14,9 +14,12 @@ decflow draft "which team, how urgent?" sample.txt > triage.toml    # a pack fro
 decflow is "asks for a refund" --lines tickets.txt           # prints the lines that are yes
 decflow pick "What is this?" "invoice,receipt=proof of payment" scans/*.png  # label, tab, item
 decflow tag triage.toml --lines tickets.jsonl                # adds the answers of a pack to each record
+decflow is "Is this urgent?" https://github.com/acme/app/issues/412   # a link can stand for a file (gh, connected MCP servers, web)
+decflow teach triage.toml mail.txt team=billing              # keep a correction; `decflow teach triage.toml` improves the pack from them
+decflow "fix the date bug" --allow-mutating --check "cargo test"   # works through connected tools and agents (`decflow acp add claude`)
 ```
 
-stdout holds results only. `--json` gives one JSON line per item, in order. `--jobs` sets how many run at once (16).
+stdout holds results only. `--json` gives one JSON line per item, in order. `--jobs` sets how many run at once (16), `--batch 10` judges ten short texts per call.
 Ask about one thing per question, and say what counts as yes.
 
 For everything else there is:

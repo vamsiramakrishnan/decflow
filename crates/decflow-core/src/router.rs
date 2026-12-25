@@ -9,13 +9,13 @@ use crate::input::{Media, Input};
 use crate::ledger::{DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, UNABLE_TO_DETERMINE};
 use crate::provider::{
     Criteria, DecisionAnswer, DecisionProvider, DecisionQuestion, DecisionRequest, ExecutionContext,
-    FrontierProvider, FrontierRequest, ProviderError, ToolExecutor,
+    FrontierProvider, FrontierRequest, ProviderError, ToolExecutor, ToolOutput,
 };
 use crate::registry::{ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
 use crate::search::{Judge, Outlook, Search, SearchSpec};
 use crate::session::{SessionEvent, SessionRecorder};
-use crate::spec::{AxisSpec, CascadePack, RouterPack, SlotSpec, ToolKind, ToolSpec};
-use crate::telemetry::Telemetry;
+use crate::spec::{AxisSpec, CascadePack, RouterPack, SlotSpec, ToolKind, ToolSpec, ToolTransport};
+use crate::telemetry::{ApiUsage, Telemetry};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1229,6 +1229,54 @@ fn verify_tool_preconditions(
     Ok(PreconditionOutcome { missing, scores, min_score })
 }
 
+/// Let the large model write the arguments of a tool, and check them against its schema.
+/// The inner error says what is missing or wrong. `request.input` holds the goal and the evidence.
+#[allow(clippy::type_complexity)]
+pub fn fill_args(
+    description: &str,
+    schema: &Value,
+    mut request: FrontierRequest,
+    frontier: &dyn FrontierProvider,
+) -> Result<(Result<BTreeMap<String, Value>, String>, ApiUsage), ProviderError> {
+    request.input.push_text(&format!(
+        "\n\nWrite the arguments for one call of this tool, as the next step towards the goal.\nTOOL: {description}\nSCHEMA: {schema}\n\
+         Reply with ONLY a JSON object. Take names, numbers and links from the goal and the evidence, never invent them. \
+         Leave out optional arguments that are not needed. If a required one is not known, reply {{\"UNKNOWN\": \"its name\"}}."
+    ));
+    let reply = frontier.generate(&request)?;
+    let args: BTreeMap<String, Value> = match extract_json_object(&reply.text) {
+        Some(o) => o.into_iter().collect(),
+        None => return Ok((Err("arguments that are JSON".into()), reply.usage)),
+    };
+    Ok((check_args(schema, &args).map(|()| args), reply.usage))
+}
+
+fn check_args(schema: &Value, args: &BTreeMap<String, Value>) -> Result<(), String> {
+    if let Some(name) = args.get("UNKNOWN") {
+        return Err(name.as_str().unwrap_or("an argument").to_string());
+    }
+    let required = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    if let Some(name) = required.into_iter().find(|r| !args.contains_key(*r)) {
+        return Err(name.to_string());
+    }
+    for (name, value) in args {
+        let spec = &schema["properties"][name];
+        let fits = match spec["type"].as_str() {
+            Some("string") => value.is_string(),
+            Some("integer") => value.is_i64() || value.is_u64(),
+            Some("number") => value.is_number(),
+            Some("boolean") => value.is_boolean(),
+            Some("array") => value.is_array(),
+            Some("object") => value.is_object(),
+            _ => !spec.is_null(),
+        };
+        if !fits || spec["enum"].as_array().is_some_and(|e| !e.contains(value)) {
+            return Err(format!("a valid {name}"));
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn finalize_tool_output(
     tool: &ToolSpec,
@@ -1360,6 +1408,8 @@ fn finalize_tool_output(
 #[derive(Default)]
 struct RunState {
     visited: BTreeSet<String>,
+    /// Calls whose arguments were filled in, so that none is made twice.
+    calls: BTreeSet<String>,
     blocked_tools: BTreeSet<String>,
     history: Vec<String>,
     resolved: BTreeMap<String, Value>,
@@ -1453,7 +1503,7 @@ fn authorize_call<'t>(
     pack: &RouterPack,
     input_id: &str,
     step: usize,
-    call: ToolCall<'t>,
+    mut call: ToolCall<'t>,
     ledger: &mut ProvenanceLedger,
     st: &mut RunState,
     ctx: &mut RuntimeContext<'_, '_>,
@@ -1473,7 +1523,32 @@ fn authorize_call<'t>(
         ledger.log(ev.clone());
         let _ = record(ctx, ledger, "precondition_checked", ev);
     }
-    let missing = precond.missing;
+    let mut missing = precond.missing;
+    // A resumed call keeps the arguments it started with.
+    if let (true, true, Some(schema)) = (missing.is_empty(), call.args.is_empty(), &tool.input_schema) {
+        let mut evidence = ledger.render_input();
+        evidence.push_text(&format!("\n\nGOAL: {}", pack.goal));
+        let request = FrontierRequest {
+            model: pack.frontier_model.clone(),
+            input: evidence,
+            thinking_level: Some("low".into()),
+            provider: pack.frontier_provider.clone(),
+            base_url: pack.frontier_url.clone(),
+            auth_env: pack.frontier_auth_env.clone(),
+        };
+        let (args, usage) = fill_args(&tool.description, schema, request, ctx.frontier)?;
+        st.telemetry.record_frontier(&pack.frontier_model, &usage);
+        match args {
+            Ok(args) => call.args = args,
+            Err(why) => missing.push(why),
+        }
+        let written = json!([tool.id, call.args]).to_string();
+        if missing.is_empty() && !st.calls.insert(written) {
+            // The same question gets the same answer: offer the other tools instead.
+            st.blocked_tools.insert(tool.id.clone());
+            return Ok(Gate::Skip);
+        }
+    }
     if !missing.is_empty() {
         let ev = json!({
             "node": "ToolRouterPrecondition",
@@ -1496,7 +1571,8 @@ fn authorize_call<'t>(
     let env = ledger
         .delegate_envelope(
             input_id,
-            if tool.mutating { "mutating" } else { "readonly" },
+            // An ACP agent does what the mode says, and asks before each change.
+            if tool.mutating || (tool.transport == ToolTransport::Acp && pack.allow_mutating) { "mutating" } else { "readonly" },
             &st.resolved,
         )
         .with_execution_id(call.execution_id.clone())
@@ -1814,7 +1890,11 @@ fn execute_single_tool(
                 hooks: ctx.hooks,
                 hook_handler: ctx.hook_handler,
             };
-            let out = ctx.executor.execute_with_context(tool, &env, &exec_ctx)?;
+            let out = match ctx.executor.execute_with_context(tool, &env, &exec_ctx) {
+                // What went wrong is evidence too: the next step can correct it.
+                Err(e) if pack.continue_on_error => ToolOutput { evidence: Some(format!("FAILED: {e}")), ..Default::default() },
+                out => out?,
+            };
             return Ok(finalize_tool_output(tool, &env, &exec_id, &args, out, ledger, st, ctx));
         }
         ToolKind::SelfRecurse => {
@@ -1966,41 +2046,8 @@ mod tests {
     use std::cell::RefCell;
 
     fn mk_tool(id: &str, mutating: bool, cost: f64) -> ToolSpec {
-        ToolSpec {
-            id: id.into(),
-            description: id.into(),
-            kind: ToolKind::Tool,
-            transport: ToolTransport::Subprocess,
-            cost,
-            mutating,
-            idempotent: !mutating,
-            repeatable: false,
-            cmd: vec![],
-            command: None,
-            url: None,
-            mcp_tool: None,
-            mcp_args: None,
-            mcp_mode: None,
-            slots: BTreeMap::new(),
-            cwd: None,
-            auth_env: None,
-            prompt: None,
-            timeout_s: None,
-            cascade_pack: None,
-            node_pack: None,
-            requires_tools: vec![],
-            min_prior_tools: 0,
-            thinking_level: None,
-            model: None,
-            llm_provider: None,
-            a2a_mode: None,
-            a2a_context_id: None,
-            required_inputs: vec![],
-            verify_exact_fit: false,
-            precondition_threshold: None,
-            undo: None,
-            works_if: None,
-        }
+        let tool = ToolSpec::new(id.into(), id.into(), ToolKind::Tool, ToolTransport::Subprocess, cost);
+        ToolSpec { mutating, idempotent: !mutating, ..tool }
     }
 
     struct MenuDec;
@@ -2094,6 +2141,7 @@ mod tests {
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
             evidence_window: None,
+            continue_on_error: false,
             search: None,
             tools: vec![calc, mk_tool("nuke_db", true, 0.1)],
         };
@@ -2206,6 +2254,7 @@ mod tests {
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
             evidence_window: None,
+            continue_on_error: false,
             search: None,
             tools: vec![mk_tool("a", false, 1.0), mk_tool("b", false, 1.0)],
         };
@@ -2271,6 +2320,7 @@ mod tests {
             precondition_on_missing: "escalate_human".into(),
             hooks: vec![],
             evidence_window: None,
+            continue_on_error: false,
             search: None,
             tools: vec![t],
         };

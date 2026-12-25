@@ -557,6 +557,10 @@ pub struct ToolSpec {
     /// Yes/no question for `[search]`: would this tool work in the current state?
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub works_if: Option<String>,
+    /// JSON Schema of the arguments. The large model fills them in from the goal and the evidence
+    /// once this tool is chosen. Arguments that do not fit the schema stop the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_schema: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -614,6 +618,9 @@ pub struct RouterPack {
     /// counts as one result. The ledger and the session log still keep everything. Unset sends it all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_window: Option<usize>,
+    /// Keep the error of a failed tool as evidence and go on, instead of ending the run.
+    #[serde(default)]
+    pub continue_on_error: bool,
     /// Let the harness remember what was tried and backtrack, instead of asking a model to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<crate::search::SearchSpec>,
@@ -753,6 +760,46 @@ impl CascadeConfig {
 }
 
 impl ToolSpec {
+    /// A read-only, idempotent tool with every other field unset.
+    pub fn new(id: String, description: String, kind: ToolKind, transport: ToolTransport, cost: f64) -> Self {
+        Self {
+            id,
+            description,
+            kind,
+            transport,
+            cost,
+            mutating: false,
+            idempotent: true,
+            repeatable: false,
+            cmd: vec![],
+            command: None,
+            url: None,
+            mcp_tool: None,
+            mcp_args: None,
+            mcp_mode: None,
+            slots: BTreeMap::new(),
+            cwd: None,
+            auth_env: None,
+            prompt: None,
+            timeout_s: None,
+            cascade_pack: None,
+            node_pack: None,
+            requires_tools: vec![],
+            min_prior_tools: 0,
+            thinking_level: None,
+            model: None,
+            llm_provider: None,
+            a2a_mode: None,
+            a2a_context_id: None,
+            required_inputs: vec![],
+            verify_exact_fit: false,
+            precondition_threshold: None,
+            undo: None,
+            works_if: None,
+            input_schema: None,
+        }
+    }
+
     /// The pack that a `self_recurse` tool runs.
     pub fn called_pack(&self) -> Option<&str> {
         self.node_pack.as_deref().or(self.cascade_pack.as_deref()).filter(|_| self.kind == ToolKind::SelfRecurse)

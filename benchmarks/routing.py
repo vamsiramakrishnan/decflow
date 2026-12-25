@@ -1,5 +1,5 @@
-"""Does `decflow do` choose the right command? 80 requests by a writer who had not seen the routes. Costs about $0.20."""
-import json,subprocess,tempfile,re,sys,collections
+"""Does `decflow do` choose the right command? 120 requests by a writer who had not seen the routes. Costs about $0.10."""
+import json,os,subprocess,tempfile,re,sys,collections
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 HERE = Path(__file__).parent
@@ -16,10 +16,12 @@ def go(r):
         d=Path(t)/".decflow/packs"; d.mkdir(parents=True)
         for n, asks in P.items():
             (d/f"{n}.toml").write_text(f'name = "{n}"\n' + "".join(f'[[checks]]\nkind = "noul"\nkey = "{k}"\ninstructions = "{q}"\n' for k, q in asks.items()))
-        o=subprocess.run([D,"do","--",r["request"]],input="Dear team, please see the attached invoice 4471.",capture_output=True,text=True,cwd=t)
-        e=o.stderr.strip().splitlines(); f=e[0] if e else ""
-        got="one_question" if f.startswith("decflow: is") else "writing" if f.startswith("decflow: ask") or "no fixed set" in o.stderr else "questions" if "(new:" in f else next((n for n in P if n in f),"ERR "+f)
-        return got,o.returncode,f
+        p = subprocess.Popen([D, "do", "--", r["request"]], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=t, env={**os.environ, "DECFLOW_HOME": t})
+        p.stdin.write("Dear team, please see the attached invoice 4471."); p.stdin.close()
+        f = p.stderr.readline().strip()  # the choice; the work itself is not needed
+        p.kill(); p.wait()
+        got="act" if "needs a tool or an agent" in f else "one_question" if f.startswith("decflow: is") else "writing" if f.startswith("decflow: ask") or "no fixed set" in f else "questions" if "(new:" in f else next((n for n in P if n in f),"ERR "+f)
+        return got,0,f
 with ThreadPoolExecutor(12) as p: res=list(p.map(go,rows))
 c=collections.Counter()
 for r,(g,code,f) in zip(rows,res):
