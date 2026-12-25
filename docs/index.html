@@ -131,7 +131,7 @@ footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
 </div>
 <div data-scene="learn">
 <h2>Your answers remove mistakes</h2>
-<p>On 34 questions about contracts, 32 short answers cut the small model's mistakes from 253 to 164, out of 1,937.</p>
+<p>On 34 questions about contracts, 32 short answers cut the small model's mistakes from 253 to 164, out of 1,937. In this test, experts' labels gave the answers.</p>
 <code>decflow sharpen triage.toml mail/*.txt > better.toml</code>
 <p>If nobody answers, three wordings vote, and a split vote goes to the large model. That leaves 165.</p>
 <p class="soft">It cannot see a mistake that every wording makes.</p>
@@ -186,6 +186,7 @@ footer { padding: 28px var(--pad); border-top: 1px dotted var(--soft) }
 <details><summary><b>Which failures are real?</b><i></i><span>CI, before a coding agent starts</span></summary><div><p>Sort the logs first, so the agent opens only the broken tests and not the broken network.</p><code>decflow pick "Why did it fail?" "bug=the code or a test is wrong,network=a timeout or an outage,setup=something is not installed or configured" logs/*.txt</code></div></details>
 <details><summary><b>Which changes need a second look?</b><i></i><span>pull requests</span></summary><div><p>It exits 0 for yes and 1 for no, so a script can act on it.</p><code>git diff main | decflow is "Does it change how people log in?"</code></div></details>
 <details><summary><b>Which files should the model read?</b><i></i><span>before RAG or a long prompt</span></summary><div><p>Read the whole folder with the small model. Give the large one only what bears on the question.</p><code>decflow is "Does it say who pays for delays?" contracts/ --where</code></div></details>
+<details><summary><b>Which contracts say this?</b><i></i><span>legal, procurement</span></summary><div><p>Ask one question of every contract, and see the line that gives the answer. On 34 questions about contracts, decflow made as few mistakes as the large model with the same wording: 87 in 1,937.</p><code>decflow is "Does it renew by itself?" contracts/ --where</code></div></details>
 <details><summary><b>Who answers this mail?</b><i></i><span>support, finance, legal</span></summary><div><p>Several questions in one call for each item: a team, a mood, a yes or no on leaving.</p><code>decflow tag triage.toml --lines tickets.jsonl</code></div></details>
 </div>
 </section>
