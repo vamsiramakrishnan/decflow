@@ -79,6 +79,8 @@ pub fn run_cascade(
 
     let mut outcomes: BTreeMap<String, CheckOutcome> = BTreeMap::new();
     let mut flagged: Vec<String> = Vec::new();
+    // What was read of a text that is too long to read at once.
+    let mut found = None;
     let check_map: BTreeMap<&str, &CheckSpec> = pack.checks.iter().map(|ch| (ch.key(), ch)).collect();
 
     if bypassed {
@@ -103,10 +105,17 @@ pub fn run_cascade(
         for ch in &pack.checks {
             questions.extend(fast_questions(ch));
         }
+        for (i, wording) in cfg.wordings.iter().enumerate() {
+            questions.extend(fast_questions(wording).into_iter().map(|(id, q)| (format!("{id}__w{i}"), q)));
+        }
 
+        if cfg.slice_chunks && !ledger.has_images() && ledger.evidence().iter().map(|e| e.text.len()).sum::<usize>() > cfg.read_bytes {
+            let keys: Vec<String> = pack.checks.iter().map(|c| c.key().to_string()).collect();
+            found = Some(slice_evidence(ledger, &keys, &check_map, cfg, decision_provider, &mut telemetry)?);
+        }
         let req = DecisionRequest {
             model: cfg.decision_model.clone(),
-            input: ledger.render_input(),
+            input: found.as_ref().map_or_else(|| ledger.render_input(), |(passages, ..)| Input::from(passages.clone())),
             questions,
         };
         let res = decision_provider.decide(&req)?;
@@ -120,7 +129,7 @@ pub fn run_cascade(
         // 2. Apply answers & select uncertain subset U
         for ch in &pack.checks {
             let key = ch.key().to_string();
-            let mut fast = read_fast_answer(ch, &res.answers, cfg);
+            let (mut fast, split) = vote(ch, &res.answers, cfg);
             let confidence = fast.scores.get("confidence").copied().unwrap_or(0.0);
             let tension = fast.scores.get("tension").copied();
             if fast.value != UNRESOLVED {
@@ -154,6 +163,9 @@ pub fn run_cascade(
                     fast.escalate_because
                         .get_or_insert_with(|| format!("confidence {confidence:.2} is below {min:.2}"));
                 }
+            }
+            if split && cfg.escalation_policy.get(&key) != Some(&crate::spec::EscalationRule::Never) {
+                fast.escalate_because.get_or_insert_with(|| "the wordings of the question disagree".to_string());
             }
             if fast.escalate_because.is_some() {
                 flagged.push(key.clone());
@@ -234,8 +246,10 @@ pub fn run_cascade(
             sent_chars = raw_chars;
             (ledger.render_input(), false)
         } else {
-            let (sliced, rc, sc, ws) =
-                slice_evidence(ledger, &flagged, &check_map, cfg, decision_provider, &mut telemetry)?;
+            let (sliced, rc, sc, ws) = match found {
+                Some(passages) => passages,
+                None => slice_evidence(ledger, &flagged, &check_map, cfg, decision_provider, &mut telemetry)?,
+            };
             raw_chars = rc;
             sent_chars = sc;
             // Slicing drops text no check needs. Pictures cannot be cut that way, so all are kept.
@@ -408,6 +422,24 @@ fn noul_answer(answers: &BTreeMap<String, DecisionAnswer>, id: &str) -> Option<f
         Some(DecisionAnswer::Noul { noul, .. }) if noul.is_finite() => Some(*noul),
         _ => None,
     }
+}
+
+/// The answer most wordings of a check give, and whether any gave another. The check's own wording wins a tie.
+fn vote(ch: &CheckSpec, answers: &BTreeMap<String, DecisionAnswer>, cfg: &crate::spec::CascadeConfig) -> (FastAnswer, bool) {
+    let mut read = vec![read_fast_answer(ch, answers, cfg)];
+    for (i, wording) in cfg.wordings.iter().enumerate().filter(|(_, w)| w.key() == ch.key()) {
+        let end = format!("__w{i}");
+        let own = answers.iter().filter_map(|(id, a)| Some((id.strip_suffix(&end)?.to_string(), a.clone()))).collect();
+        read.push(read_fast_answer(wording, &own, cfg));
+    }
+    let votes = |i: usize| read.iter().filter(|r| r.value == read[i].value).count();
+    let most = (0..read.len()).rev().max_by_key(|i| votes(*i)).unwrap_or(0);
+    let (agree, of) = (votes(most), read.len());
+    let mut fast = read.swap_remove(most);
+    if of > 1 {
+        fast.scores.insert("agreement".to_string(), round4(agree as f64 / of as f64));
+    }
+    (fast, agree < of)
 }
 
 fn read_fast_answer(
@@ -659,6 +691,79 @@ fn slice_evidence(
         })
         .collect();
 
+    // One window at a time, each as much as the decision model can read at once.
+    let mut keep_chunks: BTreeSet<usize> = BTreeSet::new();
+    let mut start = 0;
+    while start < chunks.len() {
+        let mut bytes = 0;
+        let fits = chunks[start..].iter().take_while(|(_, c)| { bytes += c.len(); bytes <= cfg.read_bytes }).count();
+        let end = start + fits.max(1);
+        let kept = keep_sections(&chunks[start..end], &hints, per_check, max_q, cfg, decision_provider, telemetry)?;
+        keep_chunks.extend(kept.into_iter().map(|i| start + i));
+        start = end;
+    }
+
+    // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
+    // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
+    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs).
+    let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
+    if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
+        let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
+        let (refined, rounds) = refine_chunks_recursive(
+            fine_list,
+            chunks.as_slice(),
+            &hints,
+            cfg,
+            max_q,
+            decision_provider,
+            telemetry,
+        )?;
+        if !refined.is_empty() {
+            ledger.log(json!({
+                "node": "CascadeStageB",
+                "candidates_in": keep_chunks.len(),
+                "chunks_out": refined.len(),
+                "rounds": rounds,
+                "max_q": max_q,
+            }));
+            keep_chunks = refined;
+        }
+    }
+
+    let was_sliced = keep_chunks.len() < chunks.len();
+    let mut parts: Vec<String> = Vec::with_capacity(keep_chunks.len() + 3);
+    if ledger.evidence().iter().any(|e| e.trust != EvidenceTrust::Trusted) {
+        parts.push(lane1_heading(ledger.evidence()));
+    }
+    if was_sliced && cfg.slice_preamble_anchor && !keep_chunks.contains(&0) && !chunks.is_empty() {
+        parts.push(format!("[DOC PREAMBLE / CHUNK 0 | source={}]\n{}", chunks[0].0, chunks[0].1));
+    }
+    for i in keep_chunks {
+        parts.push(format!("[CHUNK {i} | source={}]\n{}", chunks[i].0, chunks[i].1));
+    }
+    let lane2_extra = if lane2.is_empty() { 0 } else { lane2.chars().count() + 2 };
+    if !lane2.is_empty() {
+        parts.push(lane2);
+    }
+    let sliced = parts.join("\n\n");
+    let raw_total = raw_ev_chars + lane2_extra;
+    let sent_total = sliced.chars().count();
+    Ok((sliced, raw_total, sent_total, was_sliced))
+}
+
+/// The chunks of one window that bear on the checks, found by asking about at most `max_q` sections of it.
+#[allow(clippy::too_many_arguments)]
+fn keep_sections(
+    chunks: &[(String, String)],
+    hints: &[(String, String)],
+    per_check: bool,
+    max_q: usize,
+    cfg: &crate::spec::CascadeConfig,
+    decision_provider: &dyn DecisionProvider,
+    telemetry: &mut Telemetry,
+) -> Result<std::collections::BTreeSet<usize>, ProviderError> {
+    use std::collections::BTreeSet;
+
     // Stage A: Use fine chunks directly when within budget, else group into balanced
     // full-text sections, with nothing truncated.
     let groups: Vec<(Vec<usize>, String)> = if chunks.len() <= max_q {
@@ -668,7 +773,7 @@ fn slice_evidence(
             .map(|(i, (src, ch))| (vec![i], format!("[CHUNK {i} | source={src}]\n{ch}")))
             .collect()
     } else {
-        group_chunks_balanced(&chunks, max_q)
+        group_chunks_balanced(chunks, max_q)
     };
     let coarse_input = groups
         .iter()
@@ -783,59 +888,7 @@ fn slice_evidence(
         .collect()
     };
 
-    let mut keep_chunks: BTreeSet<usize> = BTreeSet::new();
-    for gi in &keep_groups {
-        for &ci in &groups[*gi].0 {
-            keep_chunks.insert(ci);
-        }
-    }
-
-    // Stage B (coarse-to-fine recursive refinement): when Stage A grouped >1 chunk per section
-    // and kept >12k chars, recursively refine down to individual overlapping chunks inside the
-    // selected sections — even when `keep_chunks.len() > max_q` (e.g. single-check 300k docs).
-    let coarse_kept_chars: usize = keep_chunks.iter().map(|&ci| chunks[ci].1.chars().count()).sum();
-    if chunks.len() > max_q && coarse_kept_chars > 12_000 && keep_chunks.len() > 4 {
-        let fine_list: Vec<usize> = keep_chunks.iter().copied().collect();
-        let (refined, rounds) = refine_chunks_recursive(
-            fine_list,
-            chunks.as_slice(),
-            &hints,
-            cfg,
-            max_q,
-            decision_provider,
-            telemetry,
-        )?;
-        if !refined.is_empty() {
-            ledger.log(json!({
-                "node": "CascadeStageB",
-                "candidates_in": keep_chunks.len(),
-                "chunks_out": refined.len(),
-                "rounds": rounds,
-                "max_q": max_q,
-            }));
-            keep_chunks = refined;
-        }
-    }
-
-    let was_sliced = keep_chunks.len() < chunks.len();
-    let mut parts: Vec<String> = Vec::with_capacity(keep_chunks.len() + 3);
-    if ledger.evidence().iter().any(|e| e.trust != EvidenceTrust::Trusted) {
-        parts.push(lane1_heading(ledger.evidence()));
-    }
-    if was_sliced && cfg.slice_preamble_anchor && !keep_chunks.contains(&0) && !chunks.is_empty() {
-        parts.push(format!("[DOC PREAMBLE / CHUNK 0 | source={}]\n{}", chunks[0].0, chunks[0].1));
-    }
-    for i in keep_chunks {
-        parts.push(format!("[CHUNK {i} | source={}]\n{}", chunks[i].0, chunks[i].1));
-    }
-    let lane2_extra = if lane2.is_empty() { 0 } else { lane2.chars().count() + 2 };
-    if !lane2.is_empty() {
-        parts.push(lane2);
-    }
-    let sliced = parts.join("\n\n");
-    let raw_total = raw_ev_chars + lane2_extra;
-    let sent_total = sliced.chars().count();
-    Ok((sliced, raw_total, sent_total, was_sliced))
+    Ok(keep_groups.iter().flat_map(|gi| groups[*gi].0.iter().copied()).collect())
 }
 
 /// Recursively refine candidate chunk indices via balanced fine-chunk tournament batching.
@@ -1135,6 +1188,82 @@ mod tests {
             })
         }
     }
+    #[test]
+    fn a_text_too_long_to_read_at_once_is_searched_in_full() {
+        /// Knows the word, and refuses more than it can read.
+        struct Reader(usize, RefCell<usize>);
+        impl DecisionProvider for Reader {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                *self.1.borrow_mut() += 1;
+                let text = req.input.text();
+                assert!(text.len() < self.0, "{}", text.len());
+                let part = |q: &DecisionQuestion| {
+                    let DecisionQuestion::Noul { instructions } = q else { return text.to_string() };
+                    let Some(name) = instructions.split_once('[').and_then(|(_, r)| r.split_once(']')).map(|(n, _)| n) else { return text.to_string() };
+                    let from = text.find(&format!("[{name}")).unwrap();
+                    let kind = &name[..name.find(' ').unwrap()];
+                    let len = text[from + 1..].find(&format!("\n\n[{kind} ")).unwrap_or(text.len() - from - 1);
+                    text[from..from + 1 + len].to_string()
+                };
+                let answers = req.questions.iter().map(|(k, q)| (k.clone(), DecisionAnswer::Noul { noul: if part(q).contains("lemon soup") { 0.97 } else { 0.03 }, confidence: 0.9 }));
+                Ok(DecisionResponse { answers: answers.collect(), usage: ApiUsage::default() })
+            }
+        }
+        let ask = CheckSpec::Noul { key: "soup".into(), instructions: "Is there soup?".into(), threshold: 0.5 };
+        let pack = CascadePack { name: "p".into(), description: String::new(), config: CascadeConfig::default(), checks: vec![ask] };
+        let run = |soup: bool| {
+            let mut lines = vec!["Nothing of note is said in this line, though it is not short."; 40_000];
+            lines[31_000] = if soup { "On Thursdays there is lemon soup." } else { lines[0] };
+            let mut ledger = ProvenanceLedger::new();
+            ledger.add_evidence(EvidenceItem::new("long", lines.join("\n")));
+            let reader = Reader(pack.config.read_bytes * 11 / 10, RefCell::new(0));
+            let answer = run_cascade(&pack, &mut ledger, &reader, &FakeFront).unwrap().outcomes["soup"].final_value.clone();
+            (answer, reader.1.into_inner())
+        };
+        let (answer, calls) = run(true);
+        assert!(answer == "yes" && calls < 60, "{answer} {calls}");
+        assert_eq!(run(false).0, "no");
+    }
+
+    #[test]
+    fn wordings_vote_in_one_call_and_a_split_is_escalated() {
+        let ask = |key: &str| CheckSpec::Noul { key: key.into(), instructions: "q".into(), threshold: 0.5 };
+        let pack = |keys: &[&str]| {
+            let mut pack = CascadePack { name: "p".into(), description: String::new(), config: CascadeConfig::default(), checks: vec![ask("a")] };
+            pack.config.wordings = keys.iter().map(|k| ask(k)).collect();
+            pack
+        };
+        let says = |own: f64, others: [f64; 2]| {
+            let noul = |noul| DecisionAnswer::Noul { noul, confidence: 0.9 };
+            let answers = BTreeMap::from([("a".to_string(), noul(own)), ("a__w0".to_string(), noul(others[0])), ("a__w1".to_string(), noul(others[1]))]);
+            let pack = pack(&["a", "a"]);
+            let (fast, split) = vote(&pack.checks[0], &answers, &pack.config);
+            (fast.value, split, fast.scores["agreement"])
+        };
+        assert_eq!(says(0.9, [0.9, 0.9]), ("yes".to_string(), false, 1.0));
+        assert_eq!(says(0.9, [0.1, 0.1]), ("no".to_string(), true, 0.6667));
+        assert!(pack(&["a"]).validate().is_ok() && pack(&["b"]).validate().unwrap_err().contains("wording for 'b'"));
+
+        // A check with one wording against it is tied: its own answer stands, and it is passed on.
+        struct Torn;
+        impl DecisionProvider for Torn {
+            fn decide(&self, req: &DecisionRequest) -> Result<DecisionResponse, ProviderError> {
+                assert_eq!(req.questions.len(), 2);
+                let answers = req.questions.keys().map(|k| (k.clone(), DecisionAnswer::Noul { noul: if k == "a" { 0.99 } else { 0.01 }, confidence: 0.99 })).collect();
+                Ok(DecisionResponse { answers, usage: ApiUsage::default() })
+            }
+        }
+        let run = |pack: &CascadePack| {
+            let mut ledger = ProvenanceLedger::new();
+            run_cascade(pack, &mut ledger, &Torn, &FakeFront).unwrap().outcomes["a"].clone()
+        };
+        let mut torn = pack(&["a"]);
+        let out = run(&torn);
+        assert!(out.fast_value == "yes" && out.escalation_reason.unwrap().contains("wordings"));
+        torn.config.escalation_policy.insert("a".into(), crate::spec::EscalationRule::Never);
+        assert!(!run(&torn).escalated);
+    }
+
     struct FakeFront;
     impl FrontierProvider for FakeFront {
         fn generate(&self, _req: &FrontierRequest) -> Result<FrontierResponse, ProviderError> {

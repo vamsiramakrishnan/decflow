@@ -82,9 +82,23 @@ instructions = "Who should answer?"
 criteria = { billing = "money or invoices", support = "something is broken" }
 ```
 
-All three take files (text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm), `--lines` or stdin, judge 16 items at a time, keep the order, and print JSON lines with `--json`.
+All three take files (text, PDF, png, jpg, webp, gif, mp3, wav, ogg, flac, mp4, mov, webm), folders, `--lines` or stdin, judge 16 items at a time, keep the order, and print JSON lines with `--json`.
+`--sure` adds how sure the small model was, from 0 to 1, so you can check only the rest: `decflow tag triage.toml -l mail.txt --sure | jq -c 'select(.sure < 0.9)'`.
 For thousands of short texts, `--batch 10` puts ten in one call: [two to three times faster](benchmarks/README.md#several-items-in-one-call), but the model then sees other items beside the one it judges.
 An item that fails is reported on stderr and left out, and the exit code is 2.
+
+### Big piles
+
+```sh
+decflow is "Does it renew by itself?" contracts/ --estimate    # tries 50, then says about what all of them cost, and how long they take
+decflow is "Does it renew by itself?" contracts/ > renews.txt  # stopped halfway? Run it again, and it goes on from there
+decflow is "Does it renew by itself?" contracts/ --where       # contracts/acme.txt:812: This Agreement renews for successive terms …
+```
+
+- **Nothing is left out in silence.** A folder means every file in it and below. A file that cannot be read is named. Hidden files, `target`, `node_modules` and `__pycache__` are not read.
+- **Nothing is paid for twice.** decflow keeps every answer in `~/.decflow/answers`, under a hash of the model, the text and the question, without the text. A text that comes up again costs nothing, and next month only the new files do. `--fresh` asks again.
+- **A file can be longer than the model can read.** Up to 600 KB is read whole. In a longer file the small model first searches all of it for the passages that bear on the question.
+- **Every answer can show its line.** `--where` narrows the file down to the sentence that gives the answer. That reads each file a second time.
 
 ## Links, tools and agents
 
@@ -128,12 +142,22 @@ decflow "fix https://github.com/acme/app/issues/412" --allow-mutating --check "c
 ## Make a pack better
 
 ```sh
+decflow sharpen triage.toml mail/*.txt > better.toml            # no labels needed: it asks you what the questions leave open
 decflow teach triage.toml mail/17.txt team=billing angry=no     # what is right. Teach some that it got right, too
 decflow teach triage.toml                                       # new questions, kept only if they are clearly better
 decflow check --pack triage.toml                                # mistakes, found without calling a model
 decflow eval --pack triage.toml --dataset labelled.jsonl        # which questions go wrong
 decflow refine --pack triage.toml --dataset labelled.jsonl --out better.toml
 ```
+
+`sharpen` has a large model write other versions of each question and lets all of them answer the same items. Where they
+disagree, your question is ambiguous, so it shows you the one item that divides them most, at most two for each question. On 34
+questions about merger contracts, at most two answers each cut the mistakes on 59 contracts it had not seen
+from 253 to 164 ([how it was tested](benchmarks/sharpen/README.md)). It cannot see a mistake that every version makes.
+
+If nobody is there to answer (`--ask 0`), `sharpen` keeps your question and two of its versions. The three vote in one call, which costs about
+twice as much as one question. An item on which they disagree goes to the large model. On the same contracts mistakes fell from 253 to 186
+by voting, and to 158 with 15% of the items passed on.
 
 `teach` keeps the examples in `triage.examples.jsonl` and needs ten or more. It uses `refine`, which rewrites the worst questions and
 keeps a rewrite only if it helps on examples it has not seen.

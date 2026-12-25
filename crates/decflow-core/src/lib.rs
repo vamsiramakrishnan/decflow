@@ -9,6 +9,7 @@ pub mod hash;
 pub mod hooks;
 pub mod input;
 pub mod ledger;
+pub mod locate;
 pub mod math;
 pub mod provider;
 pub mod refine;
@@ -16,6 +17,7 @@ pub mod registry;
 pub mod router;
 pub mod search;
 pub mod session;
+pub mod sharpen;
 pub mod spec;
 pub mod telemetry;
 
@@ -46,6 +48,7 @@ pub use hooks::{
     StaticHookHandler, HOOK_PROTOCOL,
 };
 pub use input::{ContentBlock, Media, Input};
+pub use locate::{locate, Place};
 pub use ledger::{
     DelegateEnvelope, EvidenceItem, EvidenceTrust, ProvenanceLedger, DELEGATE_PROTOCOL,
     UNABLE_TO_DETERMINE,
@@ -60,6 +63,7 @@ pub use provider::{
     ExecutionContext, FrontierProvider, FrontierRequest, FrontierResponse, ProviderError,
     ToolExecutor, ToolOutput,
 };
+pub use sharpen::{best_reading, most_divisive, sharpen_prompt, Reading};
 pub use refine::{judge, parse_proposals, refine_prompt, Example, Proposals, Verdict};
 pub use registry::{pack_schema, parse_node_pack, ClosureCascadeLoader, NodeLoader, NodeRef, RuntimeContext};
 pub use router::{

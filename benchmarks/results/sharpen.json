@@ -1,0 +1,219 @@
+{
+ "answers_from_the_author": 31,
+ "usd_to_sharpen": 1.76,
+ "decisions": 1937,
+ "wrong_before": 251,
+ "wrong_after": 155,
+ "contracts": {
+  "better": 53,
+  "worse": 5,
+  "same": 1
+ },
+ "p": 3.4964767192668944e-11,
+ "questions": {
+  "ability_to_consummate_carveouts": {
+   "asked": 0,
+   "wrong_before": 2,
+   "wrong_after": 2,
+   "of": 59
+  },
+  "fundamental_reps_standard": {
+   "asked": 2,
+   "wrong_before": 36,
+   "wrong_after": 6,
+   "of": 55
+  },
+  "capitalization_reps_standard": {
+   "asked": 1,
+   "wrong_before": 4,
+   "wrong_after": 4,
+   "of": 59
+  },
+  "general_reps_timing": {
+   "asked": 1,
+   "wrong_before": 2,
+   "wrong_after": 1,
+   "of": 58
+  },
+  "cor_additional_matching_period": {
+   "asked": 0,
+   "wrong_before": 1,
+   "wrong_after": 1,
+   "of": 57
+  },
+  "consent_scope": {
+   "asked": 2,
+   "wrong_before": 5,
+   "wrong_after": 5,
+   "of": 59
+  },
+  "consent_ordinary_course": {
+   "asked": 0,
+   "wrong_before": 0,
+   "wrong_after": 0,
+   "of": 59
+  },
+  "law_change_disproportionate": {
+   "asked": 1,
+   "wrong_before": 2,
+   "wrong_after": 1,
+   "of": 59
+  },
+  "accounting_change_disproportionate": {
+   "asked": 0,
+   "wrong_before": 0,
+   "wrong_after": 0,
+   "of": 59
+  },
+  "cor_for_intervening_event": {
+   "asked": 0,
+   "wrong_before": 0,
+   "wrong_after": 0,
+   "of": 59
+  },
+  "cor_on_fiduciary_determination_only": {
+   "asked": 1,
+   "wrong_before": 5,
+   "wrong_after": 0,
+   "of": 59
+  },
+  "cor_standard_intervening_event": {
+   "asked": 1,
+   "wrong_before": 1,
+   "wrong_after": 1,
+   "of": 53
+  },
+  "cor_standard_superior_offer": {
+   "asked": 2,
+   "wrong_before": 4,
+   "wrong_after": 4,
+   "of": 59
+  },
+  "intervening_event_knowledge": {
+   "asked": 2,
+   "wrong_before": 4,
+   "wrong_after": 4,
+   "of": 48
+  },
+  "superior_offer_asset_deals": {
+   "asked": 2,
+   "wrong_before": 9,
+   "wrong_after": 5,
+   "of": 57
+  },
+  "superior_offer_stock_deals": {
+   "asked": 2,
+   "wrong_before": 7,
+   "wrong_after": 12,
+   "of": 57
+  },
+  "no_shop_board_standard": {
+   "asked": 0,
+   "wrong_before": 22,
+   "wrong_after": 22,
+   "of": 58
+  },
+  "no_shop_board_trigger": {
+   "asked": 0,
+   "wrong_before": 1,
+   "wrong_after": 1,
+   "of": 58
+  },
+  "financial_view_only": {
+   "asked": 2,
+   "wrong_before": 3,
+   "wrong_after": 3,
+   "of": 50
+  },
+  "mae_forward_looking_standard": {
+   "asked": 2,
+   "wrong_before": 8,
+   "wrong_after": 8,
+   "of": 59
+  },
+  "economy_disproportionate": {
+   "asked": 0,
+   "wrong_before": 9,
+   "wrong_after": 9,
+   "of": 59
+  },
+  "consistent_with_past_practice": {
+   "asked": 2,
+   "wrong_before": 15,
+   "wrong_after": 1,
+   "of": 59
+  },
+  "cor_initial_matching_period": {
+   "asked": 0,
+   "wrong_before": 0,
+   "wrong_after": 0,
+   "of": 57
+  },
+  "ftr_initial_matching_period": {
+   "asked": 0,
+   "wrong_before": 0,
+   "wrong_after": 0,
+   "of": 50
+  },
+  "intervening_event_timing": {
+   "asked": 1,
+   "wrong_before": 4,
+   "wrong_after": 1,
+   "of": 48
+  },
+  "knowledge_definition": {
+   "asked": 1,
+   "wrong_before": 23,
+   "wrong_after": 1,
+   "of": 59
+  },
+  "no_shop_breach_liability": {
+   "asked": 2,
+   "wrong_before": 13,
+   "wrong_after": 13,
+   "of": 54
+  },
+  "ordinary_course_efforts_standard": {
+   "asked": 1,
+   "wrong_before": 11,
+   "wrong_after": 1,
+   "of": 59
+  },
+  "pandemic_disproportionate": {
+   "asked": 0,
+   "wrong_before": 0,
+   "wrong_after": 0,
+   "of": 59
+  },
+  "pandemic_government_measures": {
+   "asked": 1,
+   "wrong_before": 12,
+   "wrong_after": 1,
+   "of": 59
+  },
+  "mae_relational_language_scope": {
+   "asked": 1,
+   "wrong_before": 45,
+   "wrong_after": 45,
+   "of": 59
+  },
+  "specific_performance": {
+   "asked": 0,
+   "wrong_before": 1,
+   "wrong_after": 1,
+   "of": 57
+  },
+  "tail_period_length": {
+   "asked": 1,
+   "wrong_before": 0,
+   "wrong_after": 0,
+   "of": 58
+  },
+  "type_of_consideration": {
+   "asked": 0,
+   "wrong_before": 2,
+   "wrong_after": 2,
+   "of": 59
+  }
+ }
+}

@@ -1,5 +1,5 @@
 //! Runs the real binary against a small local stand-in for the Gemini API, to test `eval`,
-//! `refine`, `do`, `draft`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
+//! `refine`, `sharpen`, `do`, `draft`, `is`, `pick` and `tag` end to end. The stand-in follows fixed rules. It says nothing about model quality.
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -47,7 +47,7 @@ fn answer(path: &str, body: &Value, proposals: &Value) -> Value {
         PACK.replace("permuted_choice", "no_such_kind")
     } else if input.contains("SCHEMA:") {
         json!({"id": if input.contains("ENG-7") { "ENG-7" } else { "ENG-1" }}).to_string()
-    } else if input.contains("Expert label") {
+    } else if input.contains("Expert label") || input.contains("Nobody has labelled") {
         proposals.to_string()
     } else {
         json!({"scope": "all"}).to_string()
@@ -241,6 +241,8 @@ fn filters_keep_order_and_exit_like_grep() {
     let records = |key: &str| (0, format!("{}\n{}\n", json!({"id": 7, "body": limited, key: "some"}), json!({"id": 8, "body": general, key: "all"})));
     let pick = ["pick", "What does the promise cover?", "some=named covenants, all", "-l", "records.jsonl"];
     assert_eq!(run(&[&pick[..], &["--json"]].concat()), records("answer"));
+    let sure = run(&[&pick[..], &["--sure"]].concat()).1;
+    assert!(sure.lines().all(|l| (0.0..=1.0).contains(&serde_json::from_str::<Value>(l).unwrap()["sure"].as_f64().unwrap())), "{sure}");
     assert!(run(&pick).1.starts_with("some\t{"));
     lab.write("promise.toml", &PACK.replace("Which covenants need consent?", "What does the promise cover?"));
     assert_eq!(run(&["tag", "promise.toml", "-l", "records.jsonl"]), records("scope"));
@@ -259,6 +261,37 @@ fn a_filter_stops_early_when_nothing_works() {
 }
 
 #[test]
+fn a_big_pile_is_read_in_full_and_paid_for_once() {
+    let lab = Lab::new("pile", json!({}));
+    let limited = "limited, only for clauses (a)";
+    for folder in ["pile/sub", "pile/.hidden"] {
+        fs::create_dir_all(lab.path(folder)).unwrap();
+    }
+    for i in 0..60 {
+        lab.write(&format!("pile/{}{i:02}.txt", if i % 2 == 0 { "sub/" } else { "" }), &format!("Contract {i} is {}", if i < 50 { limited } else { "general" }));
+    }
+    fs::write(lab.path("pile/scan.bin"), [0xff, 0xfe]).unwrap();
+    let run = |args: &[&str]| {
+        let calls = lab.calls.load(Ordering::SeqCst);
+        let out = lab.command(&[&["is", "Is the promise limited?"], args].concat()).output().unwrap();
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap(), lab.calls.load(Ordering::SeqCst) - calls)
+    };
+    let (told, _, calls) = run(&["pile", "--estimate"]);
+    assert!(told.contains("61 items") && told.contains("all of them: about $") && told.contains("tried 50"), "{told}");
+    let (out, err, rest) = run(&["pile"]);
+    assert!(out.lines().count() == 50 && out.contains("pile/sub/00.txt") && err.contains("scan.bin"), "{out}{err}");
+    assert!(calls >= 49 && calls + rest == 60, "what the estimate tried is not asked again: {calls} {rest}");
+    assert_eq!(run(&["pile"]), (out, err, 0));
+    assert_eq!(run(&["pile", "--fresh"]).2, 60);
+    assert_eq!(run(&["pile/sub/00.txt", "--where"]).0, format!("pile/sub/00.txt:1: Contract 0 is {limited}\n"));
+
+    // A pack that judges a folder as one item gets all of it, too.
+    let out = lab.command(&["cascade", "--pack", "pack.toml", "--input", "pile"]).output().unwrap();
+    let (result, err): (Value, _) = (serde_json::from_slice(&out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap());
+    assert!(result["result"]["raw_chars"].as_u64().unwrap() > 60 * 20 && err.contains("not read") && err.contains("scan.bin"), "{result}{err}");
+}
+
+#[test]
 fn a_filter_reports_a_bad_item_and_goes_on() {
     let lab = Lab::new("filter_bad_items", json!({}));
     let limited = "limited, only for clauses (a)";
@@ -272,8 +305,8 @@ fn a_filter_reports_a_bad_item_and_goes_on() {
         let out = lab.command(&[&["is", "Is the promise limited?"], args].concat()).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
-    let (code, out, err) = run(&["binary", "empty", ".", "limited, only for clauses", "binary", "binary", "good"]);
-    assert_eq!((code, out.as_str(), err.lines().count()), (2, "good\n", 6), "{err}");
+    let (code, out, err) = run(&["binary", "empty", "limited, only for clauses", "binary", "binary", "good"]);
+    assert_eq!((code, out.as_str(), err.lines().count()), (2, "good\n", 5), "{err}");
     let (code, out, err) = run(&["-l", "--json", "taken.jsonl", "nowhere", "big.jsonl"]);
     assert_eq!((code, out), (2, format!("{},\"answer\":\"yes\"}}\n", big.strip_suffix('}').unwrap())));
     assert!(err.contains("already has a field 'answer'") && err.contains("nowhere"), "{err}");
@@ -343,7 +376,7 @@ fn a_request_finds_its_command_and_a_drafted_pack_is_used_again() {
     let calls = lab.calls.load(Ordering::SeqCst);
     let (second, told) = run("sort these clauses");
     assert!(second == first && told.contains("packs/p.toml") && !told.contains("new"), "{told}");
-    assert_eq!(lab.calls.load(Ordering::SeqCst) - calls, 4, "two for the route, one for each line, none to a large model");
+    assert_eq!(lab.calls.load(Ordering::SeqCst) - calls, 1, "the route, which now has a saved pack to choose. The lines have their answers");
     let foreign = format!("{PACK}[config]\nfrontier_url = \"http://127.0.0.1:1\"\n");
     fs::write(lab.path(".decflow/packs/p.toml"), foreign).unwrap();
     assert!(run("sort these clauses").1.contains("skipped .decflow/packs/p.toml"));
@@ -409,6 +442,29 @@ fn an_agent_works_until_the_check_passes() {
     let tries = fs::read_to_string(lab.path("tries")).unwrap();
     let (first, second) = tries.trim().split_once('\n').unwrap();
     assert!(!first.contains("no such luck") && second.contains("no such luck") && !second.contains('\n'), "{tries}");
+}
+
+#[test]
+fn sharpen_asks_about_the_item_that_divides_the_versions() {
+    let lab = Lab::new("sharpen", good_proposals());
+    let items: Vec<String> = (0..12).map(|i| format!("Contract {i}. The promise is {}.", if i == 7 { "limited, only for clauses (a)" } else { "given in general" })).collect();
+    lab.write("items.txt", &items.join("\n"));
+    let sharpen = |typed: &str| {
+        lab.write("typed", typed);
+        let out = lab.command(&["sharpen", "pack.toml", "-l", "items.txt"]).stdin(fs::File::open(lab.path("typed")).unwrap()).output().unwrap();
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let (pack, said) = sharpen("neither\nsome\n");
+    assert!(said.contains("Contract 7") && !said.contains("Contract 6") && said.contains("'neither' is not one of"), "{said}");
+    assert!(said.contains("1 of 12 answers change") && pack.contains("What does the promise cover?"), "{said}{pack}");
+    // Nobody there, or no answer fits: the question is its author's, so it stays. Only in the first case do wordings vote.
+    for (typed, says, vote) in [("", "nobody settled", true), ("\n", "do not cover this item", false)] {
+        let (pack, said) = sharpen(typed);
+        assert!(said.contains(says) && pack.contains("Which covenants need consent?"), "{said}{pack}");
+        assert_eq!(pack.contains("config.wordings"), vote, "{pack}");
+        lab.write("voting.toml", &pack);
+        assert!(lab.run(&["eval", "--pack", "voting.toml", "--dataset", "data.jsonl", "--vcr", "off", "--resamples", "10"]).0);
+    }
 }
 
 #[test]

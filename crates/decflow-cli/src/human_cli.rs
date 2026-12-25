@@ -18,11 +18,10 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
+use std::iter::once;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const MAX_DIR_FILES: usize = 32;
-const MAX_FILE_BYTES: u64 = 256 * 1024;
 const SLASH_COMMANDS: &[&str] = &[
     "/config", "/model", "/effort", "/mcp", "/a2a", "/acp", "/hooks", "/profile", "/doctor",
     "/file", "/attest", "/status", "/trace", "/help", "/quit",
@@ -75,7 +74,13 @@ pub fn load_inputs(targets: &[String]) -> Result<(String, Vec<EvidenceItem>)> {
                 if idx == 0 {
                     primary_id = p.file_name().and_then(|s| s.to_str()).unwrap_or("dir").to_string();
                 }
-                collect_dir_evidence(p, p, &mut items)?;
+                for file in files_in(p.to_path_buf()) {
+                    let file = file?;
+                    match fs::read_to_string(&file) {
+                        Ok(text) => items.push(EvidenceItem::new(format!("file:{}", file.strip_prefix(p).unwrap_or(&file).display()), text)),
+                        Err(e) => eprintln!("decflow: not read: {}: {e}", file.display()),
+                    }
+                }
             }
         } else {
             if idx == 0 {
@@ -100,32 +105,29 @@ pub fn read_file(p: &Path) -> Result<EvidenceItem> {
     })
 }
 
-fn collect_dir_evidence(root: &Path, dir: &Path, out: &mut Vec<EvidenceItem>) -> Result<()> {
-    let Ok(rd) = fs::read_dir(dir) else { return Ok(()) };
-    let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
-    entries.sort();
-    for path in entries {
-        if out.len() >= MAX_DIR_FILES {
-            return Ok(());
-        }
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if matches!(name, ".git" | "target" | "node_modules" | ".venv" | "__pycache__") {
-            continue;
-        }
-        if path.is_dir() {
-            collect_dir_evidence(root, &path, out)?;
-        } else if path.is_file() {
-            let meta = fs::metadata(&path).ok();
-            if meta.map(|m| m.len() > MAX_FILE_BYTES).unwrap_or(true) {
-                continue;
-            }
-            if let Ok(text) = fs::read_to_string(&path) {
-                let rel = path.strip_prefix(root).unwrap_or(&path).display().to_string();
-                out.push(EvidenceItem::new(format!("file:{rel}"), text));
-            }
-        }
+/// The path itself, or every file in a folder and its subfolders, in order. Hidden files and build folders are left out.
+pub fn files_in(path: PathBuf) -> Box<dyn Iterator<Item = Result<PathBuf>> + Send> {
+    if !path.is_dir() {
+        return Box::new(once(Ok(path)));
     }
-    Ok(())
+    let list = || -> std::io::Result<Vec<PathBuf>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(&path)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let hidden = name.to_string_lossy().starts_with('.') || matches!(name.to_str(), Some("target" | "node_modules" | "__pycache__"));
+            // A link to a folder could lead back to this one.
+            if !hidden && !(entry.file_type()?.is_symlink() && entry.path().is_dir()) {
+                found.push(entry.path());
+            }
+        }
+        found.sort();
+        Ok(found)
+    };
+    match list().with_context(|| format!("reading folder {}", path.display())) {
+        Ok(found) => Box::new(found.into_iter().flat_map(files_in)),
+        Err(e) => Box::new(once(Err(e))),
+    }
 }
 
 /// Parse `key=value` Lane-2 authoritative human attestations.

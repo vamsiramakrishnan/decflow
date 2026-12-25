@@ -5,6 +5,7 @@ mod draft_cli;
 mod filter_cli;
 mod human_cli;
 mod links;
+mod sharpen_cli;
 mod teach_cli;
 mod work;
 mod refine_cli;
@@ -102,6 +103,11 @@ enum Cmd {
         #[command(flatten)]
         items: filter_cli::Items,
     },
+    /// Find what a pack's questions leave open. Prints a better pack.
+    ///
+    /// Needs typical items but no labels. A large model writes other versions of each question. Where their
+    /// answers disagree, the question is ambiguous, and you are asked about the one item that divides them most.
+    Sharpen(sharpen_cli::SharpenArgs),
     /// Correct a pack: `teach PACK ITEM key=label`. Then `teach PACK` rewrites its questions, if that is clearly better.
     ///
     /// Teach some items that it got right, too. Half of the examples are kept back to test the new questions.
@@ -864,6 +870,7 @@ fn main() -> Result<()> {
         Cmd::Do { request, items, limits } => draft_cli::run_request(request, items, limits, global_profile)?,
         Cmd::Is { question, not, items } => filter_cli::exit(filter_cli::Verb::Is(question, not), items, global_profile),
         Cmd::Pick { question, labels, items } => filter_cli::exit(filter_cli::Verb::Pick(question, labels), items, global_profile),
+        Cmd::Sharpen(args) => sharpen_cli::run(args)?,
         Cmd::Teach { pack, item, answers } => teach_cli::run(pack, item, answers)?,
         Cmd::Tag { pack, items } => filter_cli::exit(filter_cli::Verb::Tag(pack), items, global_profile),
         Cmd::Config { sub } => {
