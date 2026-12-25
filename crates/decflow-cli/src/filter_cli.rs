@@ -225,7 +225,7 @@ fn estimate(job: &Job, items: Items) -> Result<()> {
     let ((usd, usd_most), (work, work_most)) = (total(&|i| i.1), total(&|i| i.2 / jobs));
     let answers: Vec<String> = answers.iter().filter(|(a, _)| !a.is_empty()).map(|(a, n)| format!("{n} {a}")).collect();
     println!("{count} items, {:.1} MB", bytes as f64 / 1e6);
-    println!("all of them: about ${usd:.2} and {}, probably under ${usd_most:.2} and {}", time(work), time(work_most));
+    println!("all of them: about ${:.2} and {}, probably under ${:.2} and {}", usd.max(0.01), time(work), usd_most.max(0.01), time(work_most));
     println!("tried {}: ${spent:.4}{}", tried.len(), if answers.is_empty() { String::new() } else { format!(", {}", answers.join(", ")) });
     if unread > 0 {
         println!("{unread} could not be read");
