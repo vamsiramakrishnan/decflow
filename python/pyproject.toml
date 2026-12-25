@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "decflow"
-version = "0.2.0"
+version = "0.2.1"
 description = "Small decisions for Google ADK and LangGraph: which agent, which branch, may this tool run"
 readme = "README.md"
 license = "Apache-2.0"
